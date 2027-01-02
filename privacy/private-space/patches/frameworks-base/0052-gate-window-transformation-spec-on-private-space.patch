@@ -1,4 +1,4 @@
-From e0bce8e0e09565723dd9a0a1dc8172d6aafe6698 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 20 Dec 2026 20:48:36 +0100
 Subject: [PATCH] Gate getWindowTransformationSpec on Private Space windows
@@ -10,15 +10,17 @@ windowId, including Private Space windows. Check Private Space ownership
 and accessibility block under mLock, check UserManagerInternal.hidesProfileFromCaller
 outside mLock for non-system/root cross-user callers, and return the same
 identity matrix and nop MagnificationSpec as an unknown windowId.
+
+Patch-File: privacy/private-space/0052-gate-window-transformation-spec-on-private-space
 ---
  .../AccessibilityManagerService.java          | 31 +++++++++++++++++++
  1 file changed, 31 insertions(+)
 
 diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java b/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
-index d0be18c..e021e57 100644
+index 354b497a612c2d53cd7c55a48675aa6f16f3b00d..db13e5a9f0291c0f5c26043efd4475e641c6e203 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
-@@ -981,6 +981,37 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+@@ -1066,6 +1066,37 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
      @RequiresNoPermission
      public IAccessibilityManager.WindowTransformationSpec getWindowTransformationSpec(
              int windowId) {
@@ -56,5 +58,3 @@ index d0be18c..e021e57 100644
          IAccessibilityManager.WindowTransformationSpec windowTransformationSpec =
                  new IAccessibilityManager.WindowTransformationSpec();
          Pair<float[], MagnificationSpec> result =
--- 
-2.47.3

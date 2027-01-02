@@ -1,4 +1,4 @@
-From 8f1df25324de2e8fd631e644feed61b436be1056 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sat, 26 Dec 2026 03:54:00 +0100
 Subject: [PATCH] fix(app-profiles): ask for no hidden user in the storage
@@ -21,13 +21,15 @@ name, and with the general text in the decoy (ADR-068). No stop of a user is in
 this path; a space that is locked during the wizard is seen by the next question.
 Failures: a user that goes counts as hidden, and the wizard goes on.
 Test: storageWizardsAskForNoHiddenUser in settings-apps/test.
+
+Patch-File: privacy/app-profiles/0024-ask-for-no-hidden-user-in-the-storage-wizards
 ---
  .../settings/deviceinfo/StorageWizardMigrateConfirm.java     | 5 +++++
  .../settings/deviceinfo/StorageWizardMoveConfirm.java        | 5 +++++
  2 files changed, 10 insertions(+)
 
 diff --git a/src/com/android/settings/deviceinfo/StorageWizardMigrateConfirm.java b/src/com/android/settings/deviceinfo/StorageWizardMigrateConfirm.java
-index c42e05f..5c098b8 100644
+index c42e05f8e1de112c903ed6a4edd22e09f35a38c9..5c098b8910e6451cf9d9d7ec28c1ac9d61ae594f 100644
 --- a/src/com/android/settings/deviceinfo/StorageWizardMigrateConfirm.java
 +++ b/src/com/android/settings/deviceinfo/StorageWizardMigrateConfirm.java
 @@ -34,6 +34,7 @@ import com.android.internal.widget.LockPatternUtils;
@@ -50,7 +52,7 @@ index c42e05f..5c098b8 100644
                      Log.d(TAG, "Secured user " + user.id + " is currently locked; requesting "
                              + "manual unlock");
 diff --git a/src/com/android/settings/deviceinfo/StorageWizardMoveConfirm.java b/src/com/android/settings/deviceinfo/StorageWizardMoveConfirm.java
-index ead402f..d6073e2 100644
+index ead402f6442e04baf37b81a9ae3d8d0bbce6bce9..d6073e26dfbf8f56c1338e6a67af36e9374c08c3 100644
 --- a/src/com/android/settings/deviceinfo/StorageWizardMoveConfirm.java
 +++ b/src/com/android/settings/deviceinfo/StorageWizardMoveConfirm.java
 @@ -36,6 +36,7 @@ import com.android.internal.util.Preconditions;
@@ -72,6 +74,3 @@ index ead402f..d6073e2 100644
                  } else {
                      Log.d(TAG, "Secured user " + user.id + " is currently locked; requesting "
                              + "manual unlock");
--- 
-2.47.3
-

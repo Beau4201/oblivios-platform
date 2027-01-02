@@ -33,3 +33,13 @@ Upstream lines touched: one `static_libs` entry of `Android.bp`, the root elemen
 - Module build `m -j6 -k LatinIME PasswordsApp` for `lynx-cur-userdebug` (`tools/build/build-chips-modules.sh`, `OFFICIAL_BUILD=true`, ccache), exit code 0: `LatinIME.apk` (`2ef4be5e...`) has `supportsInlineSuggestions` true in `method.xml`, no touch-exploration attribute, no permission beyond the stock list (no `INTERNET`), and its dex holds `androidx.autofill.inline.UiVersions`, `AutofillChipController`, `AutofillChipRow` and `onCreateInlineSuggestionsRequest`.
 - With `0002` (local repository, 2026-10-30): `host checks passed: AutofillChipPolicy 35`, the guard self-test catches all 14 broken trees (new guard `G6`: the controller offers again after typing only when the editor is empty, and does so somewhere) and passes the clean one, `chip guards: OK`, `25 killed, 0 survived, 0 errors` (three new mutants of `onFieldEmpty`), and the two mutations of the real controller (the empty check removed, the call removed) are caught by `G6`; `typecheck: OK` on the tree, and a copy without the new `isFieldEmpty` override fails with `is not abstract and does not override` (`typecheck: FAILED (javac)`). The existing check `also after the field was emptied again` had pinned the old behaviour and now reads `also for one chip`.
 - `ACH-007` passed on `lynx` `2026110203` with `0002` (2026-11-03). Not run for `0001` to `0003`: rows `ACH-006` and `ACH-008` to `ACH-016` of the validation matrix.
+
+## Folded patches
+
+Folded by the conversion to git branches on 2026122600 (ADR-575); `-`: a later patch took all of it back, so neither
+is left. A number above that is listed here names a file that is gone; `retired-patches.tsv` holds the whole list.
+
+| Gone | Now in |
+|---|---|
+| `patches/packages-inputmethods-latinime/0002-offer-chips-when-field-empty.patch` | `patches/packages-inputmethods-latinime/0001-inline-autofill-chips-in-strip.patch` |
+| `patches/packages-inputmethods-latinime/0003-chips-take-strip-from-contact-notice.patch` | `patches/packages-inputmethods-latinime/0001-inline-autofill-chips-in-strip.patch` |

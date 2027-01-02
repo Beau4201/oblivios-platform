@@ -1,4 +1,4 @@
-From 6b80c5c9f0b162753f9c5128843003ef24a5b909 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 17:24:41 +0100
 Subject: [PATCH] app-profiles: name no other user in the notification of a
@@ -20,15 +20,17 @@ Consumers: handleUninstallResult is the one caller of both and tests for null al
 Same pattern: removesFromAppSlot and getAppDataSize keep every user: they decide about data and show no name. UninstallFinish and
 television/UninstallAppProgress have the two loops and do not run on a phone with this SDK.
 No test: no test of the module builds UninstallRepository on a host. Type-checked with a planted error.
+
+Patch-File: privacy/app-profiles/0056-name-no-other-user-in-a-failed-uninstall
 ---
  .../v2/model/UninstallRepository.kt             | 17 ++++++++++++++---
  1 file changed, 14 insertions(+), 3 deletions(-)
 
 diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
-index 45f51c4..f3e2067 100644
+index a52783de477dc513a33edd840369c615be3a5619..a3b5a22a62e7ea4e42b9425ce7de06433763768b 100644
 --- a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
 +++ b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
-@@ -795,16 +795,27 @@ class UninstallRepository(private val context: Context) {
+@@ -771,16 +771,27 @@ class UninstallRepository(private val context: Context) {
          }
      }
  
@@ -58,7 +60,7 @@ index 45f51c4..f3e2067 100644
                  continue
              }
              val dpm = contextOfUserToRead(otherUserHandle)
-@@ -822,7 +833,7 @@ class UninstallRepository(private val context: Context) {
+@@ -798,7 +809,7 @@ class UninstallRepository(private val context: Context) {
       * @return [UserHandle] of the user in which a package is blocked from being uninstalled.
       */
      private fun findBlockingUser(packageName: String): UserHandle? {
@@ -67,6 +69,3 @@ index 45f51c4..f3e2067 100644
              // TODO (b/307399586): Add a negation when the logic of the method is fixed
              if (packageManager.canUserUninstall(packageName, otherUserHandle)) {
                  return otherUserHandle
--- 
-2.47.3
-

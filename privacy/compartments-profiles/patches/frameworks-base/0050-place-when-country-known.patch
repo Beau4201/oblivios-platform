@@ -1,8 +1,8 @@
-From 26357d86d72b858101739ca83bea971bbb249c10 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 15:59:49 +0100
-Subject: [PATCH 3/4] compartments: place Automatic apps when the country
- becomes known (CMP-AUD-13)
+Subject: [PATCH] compartments: place Automatic apps when the country becomes
+ known (CMP-AUD-13)
 
 After a boot without a network, or with the SIM still locked, the country is
 empty, so an app new to Automatic got no place and no location permission, and
@@ -18,15 +18,17 @@ No host run reaches the service (broadcasts and TelephonyManager): read only.
 
 Consumers: applyPersona alone writes mCountry and the receiver alone reads it; systemReady is called at the system-services-ready boot phase only; reapply is the boot and package path, unchanged.
 Same pattern: the other inputs of the table are watched already (packages, users, profiles) or come with a fix (registerFixListener).
+
+Patch-File: privacy/compartments-profiles/0050-place-when-country-known
 ---
  .../compartments/CompartmentsPolicyService.java  | 16 ++++++++++++++++
  1 file changed, 16 insertions(+)
 
 diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
-index 233ef0a..aabd06e 100644
+index 2f591dcaf61a0c95e0f0d02fb9e0f06f76e361c2..81558b777e55cef9dcf6242cc7a4d234d4f70c51 100644
 --- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 +++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
-@@ -134,6 +134,8 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+@@ -135,6 +135,8 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
  
      /** The persona table that was last made; the services of this process read it, the others read the file. */
      private volatile PersonaFile mPersona;
@@ -35,7 +37,7 @@ index 233ef0a..aabd06e 100644
      private final ConcurrentHashMap<Integer, Track> mTracks = new ConcurrentHashMap<>();
      /** App ids that are given no position at delivery (P4); set with the persona table, before the permissions are taken. */
      private volatile Set<Integer> mWithheld = Collections.emptySet();
-@@ -574,6 +576,7 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+@@ -575,6 +577,7 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
      private void applyPersona(PolicyStore previous, PolicyStore next) {
          Places places = placesForAutomatic();
          String country = realCountry();
@@ -43,7 +45,7 @@ index 233ef0a..aabd06e 100644
          double lat = mRealLat;
          double lon = mRealLon;
          PersonaFile last = mPersona;
-@@ -844,6 +847,19 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+@@ -845,6 +848,19 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
                  }
              }
          }, userRemoved, null, handler);
@@ -63,6 +65,3 @@ index 233ef0a..aabd06e 100644
          registerFixListener();
          reapply();
          // read the place and cell data on the handler thread, so that no Binder call has to parse them (P24)
--- 
-2.47.3
-

@@ -1,4 +1,4 @@
-From db44ff0f7c64360506fbb36737a034b9913d39ca Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Mon, 16 Nov 2026 03:03:59 +0100
 Subject: [PATCH] compartments: the header of ICompartmentsPolicy names every
@@ -8,12 +8,14 @@ The header said the first eight methods need MANAGE_COMPARTMENTS, but the
 place methods (searchPlaces, getPlace, setPlace, getPlaceId,
 getPersonaPlaceId) enforce it too. Only getProfile and getIdentity also
 accept READ_COMPARTMENT_PROFILE (enforceManageOrReadProfile). Comment only.
+
+Patch-File: privacy/compartments-profiles/0034-policy-header-names-manage-methods
 ---
  .../android/internal/compartments/ICompartmentsPolicy.aidl    | 4 ++--
  1 file changed, 2 insertions(+), 2 deletions(-)
 
 diff --git a/core/java/com/android/internal/compartments/ICompartmentsPolicy.aidl b/core/java/com/android/internal/compartments/ICompartmentsPolicy.aidl
-index 77ec25d..812e2e5 100644
+index 77ec25da889c1077fae71c06d00a446e66e8c490..812e2e5c22649ceaf1bf126d5b47de86eb11d72e 100644
 --- a/core/java/com/android/internal/compartments/ICompartmentsPolicy.aidl
 +++ b/core/java/com/android/internal/compartments/ICompartmentsPolicy.aidl
 @@ -9,8 +9,8 @@ import com.android.internal.compartments.CompartmentsPlace;
@@ -27,6 +29,3 @@ index 77ec25d..812e2e5 100644
   * org.oblivios.permission.READ_COMPARTMENT_PROFILE, which only the Settings app holds.
   *
   * <p>The transaction order is part of the contract with the app, which compiles its own copy of
--- 
-2.47.3
-

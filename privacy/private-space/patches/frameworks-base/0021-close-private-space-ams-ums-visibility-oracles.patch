@@ -1,9 +1,10 @@
-From 1df119c0ca4c6d8aac2ae07962bf90bb81155053 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: oblivios <dev@invalid>
 Date: Thu, 17 Dec 2026 15:24:52 +0100
-Subject: [PATCH 21/22] close remaining private space visibility oracles in AMS
- and UMS
+Subject: [PATCH] close remaining private space visibility oracles in AMS and
+ UMS
 
+Patch-File: privacy/private-space/0021-close-private-space-ams-ums-visibility-oracles
 ---
  .../server/am/ActivityManagerService.java        | 14 ++++++++++++--
  .../android/server/pm/UserManagerInternal.java   |  6 ++++++
@@ -11,7 +12,7 @@ Subject: [PATCH 21/22] close remaining private space visibility oracles in AMS
  3 files changed, 33 insertions(+), 3 deletions(-)
 
 diff --git a/services/core/java/com/android/server/am/ActivityManagerService.java b/services/core/java/com/android/server/am/ActivityManagerService.java
-index e18e44dd2..6afbb9cfe 100644
+index e18e44dd2a8728a32bb39c11790037c3c7f9d8b3..6afbb9cfe01dec98ceffb014482d07cb3b4c66a7 100644
 --- a/services/core/java/com/android/server/am/ActivityManagerService.java
 +++ b/services/core/java/com/android/server/am/ActivityManagerService.java
 @@ -18237,12 +18237,22 @@ public class ActivityManagerService extends IActivityManager.Stub
@@ -40,7 +41,7 @@ index e18e44dd2..6afbb9cfe 100644
              Slog.w(TAG, msg);
              throw new SecurityException(msg);
 diff --git a/services/core/java/com/android/server/pm/UserManagerInternal.java b/services/core/java/com/android/server/pm/UserManagerInternal.java
-index ac9b77e69..ef6b9dae4 100644
+index ac9b77e69ec54a41d9afb84f439451851127617c..ef6b9dae40f3acaefc3fd74734d9f1b9fa674305 100644
 --- a/services/core/java/com/android/server/pm/UserManagerInternal.java
 +++ b/services/core/java/com/android/server/pm/UserManagerInternal.java
 @@ -785,6 +785,12 @@ public abstract class UserManagerInternal {
@@ -57,10 +58,10 @@ index ac9b77e69..ef6b9dae4 100644
       * Checks whether to show a notification for sounds (e.g., alarms, timers, etc.) from background
       * users.
 diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
-index f0fe763ca..cd7bb8196 100644
+index 6922df966bd7f4fa85e1a39b3a9cc98c2ee6dab9..cf231139db19da9ea17d6fa7bd568814d5504def 100644
 --- a/services/core/java/com/android/server/pm/UserManagerService.java
 +++ b/services/core/java/com/android/server/pm/UserManagerService.java
-@@ -2868,6 +2868,7 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -2870,6 +2870,7 @@ public class UserManagerService extends IUserManager.Stub {
       */
      private void ensureCanModifyQuietMode(String callingPackage, int callingUid,
              @UserIdInt int targetUserId, boolean startIntent, boolean dontAskCredential) {
@@ -68,7 +69,7 @@ index f0fe763ca..cd7bb8196 100644
          verifyCallingPackage(callingPackage, callingUid);
  
          if (hasManageUsersPermission()) {
-@@ -2881,7 +2882,10 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -2883,7 +2884,10 @@ public class UserManagerService extends IUserManager.Stub {
              throw new SecurityException("MANAGE_USERS permission is required to disable quiet "
                      + "mode without credentials.");
          }
@@ -80,7 +81,7 @@ index f0fe763ca..cd7bb8196 100644
              throw new SecurityException("MANAGE_USERS permission is required to modify quiet mode "
                      + "for a different profile group.");
          }
-@@ -10169,6 +10173,16 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -10173,6 +10177,16 @@ public class UserManagerService extends IUserManager.Stub {
              return targetUserId;
          }
  
@@ -97,6 +98,3 @@ index f0fe763ca..cd7bb8196 100644
      } // class LocalService
  
      // =========================================================================
--- 
-2.47.3
-

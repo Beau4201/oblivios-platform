@@ -1,35 +1,30 @@
-From 34d911de175ba574de897b6427f006754bda2625 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 29 Oct 2026 18:56:08 +0100
 Subject: [PATCH] oblivios: show inline autofill suggestions as chips in the
  suggestion strip
 
 The keyboard now declares inline suggestion support and shows the chips of the autofill service in a new row of the suggestion strip, which has priority over the paste actions and the word suggestions. The system draws the chip in another process from the content of the service and a style that this keyboard sends in its request; the keyboard receives a surface only, sets an exact size for every chip (260 dp alone, 158 dp when several share the strip) so that the width tells nothing about the text, and never reads, logs or captures a suggestion. A typed or deleted character ends the offer for the field until the next request. The request is built without the input view, because the platform may ask before the view exists. The strip is hidden on password fields today; it is now shown while chips are there, so that the login of a password field can be offered. No supportsInlineSuggestionsWithTouchExploration: with TalkBack on, the system list is used. ADR-191.
+
+Patch-File: keyboard/autofill-chips/0001-inline-autofill-chips-in-strip
 ---
  java/Android.bp                               |   2 +
- .../oblivios_autofill_chip_dark.xml         |   6 +
- .../oblivios_autofill_chip_light.xml        |   6 +
+ .../drawable/oblivios_autofill_chip_dark.xml  |   6 +
+ .../drawable/oblivios_autofill_chip_light.xml |   6 +
  java/res/layout/suggestions_strip.xml         |   8 ++
- java/res/values/oblivios_autofill_chips.xml |  22 ++++
+ java/res/values/oblivios_autofill_chips.xml   |  22 +++
  java/res/xml/method.xml                       |   3 +-
- .../android/inputmethod/latin/LatinIME.java   |  38 ++++++
- .../suggestions/AutofillChipController.java   | 124 ++++++++++++++++++
- .../latin/suggestions/AutofillChipPolicy.java |  62 +++++++++
- .../latin/suggestions/AutofillChipRow.java    |  81 ++++++++++++
+ .../android/inputmethod/latin/LatinIME.java   |  38 +++++
+ .../suggestions/AutofillChipController.java   | 133 ++++++++++++++++++
+ .../latin/suggestions/AutofillChipPolicy.java |  70 +++++++++
+ .../latin/suggestions/AutofillChipRow.java    |  81 +++++++++++
  .../latin/suggestions/AutofillChipStyle.java  |  71 ++++++++++
  .../SuggestionStripPasteController.java       |  32 ++++-
- .../suggestions/SuggestionStripView.java      |  36 ++++-
- 13 files changed, 484 insertions(+), 7 deletions(-)
- create mode 100644 java/res/drawable/oblivios_autofill_chip_dark.xml
- create mode 100644 java/res/drawable/oblivios_autofill_chip_light.xml
- create mode 100644 java/res/values/oblivios_autofill_chips.xml
- create mode 100644 java/src/com/android/inputmethod/latin/suggestions/AutofillChipController.java
- create mode 100644 java/src/com/android/inputmethod/latin/suggestions/AutofillChipPolicy.java
- create mode 100644 java/src/com/android/inputmethod/latin/suggestions/AutofillChipRow.java
- create mode 100644 java/src/com/android/inputmethod/latin/suggestions/AutofillChipStyle.java
+ .../suggestions/SuggestionStripView.java      |  45 +++++-
+ 13 files changed, 510 insertions(+), 7 deletions(-)
 
 diff --git a/java/Android.bp b/java/Android.bp
-index 33d67d5..1fb372b 100644
+index 33d67d546580f872c195e074a2b13d957e41b712..1d00383108838cd2f7853eb1be6ed79071937eee 100644
 --- a/java/Android.bp
 +++ b/java/Android.bp
 @@ -45,6 +45,8 @@ android_app {
@@ -43,7 +38,7 @@ index 33d67d5..1fb372b 100644
      // Do not compress dictionary files to mmap dict data runtime
 diff --git a/java/res/drawable/oblivios_autofill_chip_dark.xml b/java/res/drawable/oblivios_autofill_chip_dark.xml
 new file mode 100644
-index 0000000..a533bb8
+index 0000000000000000000000000000000000000000..02a0bc92d3c71c1d623cb5451888abf642b26434
 --- /dev/null
 +++ b/java/res/drawable/oblivios_autofill_chip_dark.xml
 @@ -0,0 +1,6 @@
@@ -55,7 +50,7 @@ index 0000000..a533bb8
 +</shape>
 diff --git a/java/res/drawable/oblivios_autofill_chip_light.xml b/java/res/drawable/oblivios_autofill_chip_light.xml
 new file mode 100644
-index 0000000..07dfcd0
+index 0000000000000000000000000000000000000000..94950c132a05cf20176d83ed69a55ea20501f592
 --- /dev/null
 +++ b/java/res/drawable/oblivios_autofill_chip_light.xml
 @@ -0,0 +1,6 @@
@@ -66,7 +61,7 @@ index 0000000..07dfcd0
 +    <corners android:radius="@dimen/oblivios_autofill_chip_radius" />
 +</shape>
 diff --git a/java/res/layout/suggestions_strip.xml b/java/res/layout/suggestions_strip.xml
-index a9fc2fd..aeb8d88 100644
+index a9fc2fdb40f7d6f6123751de6c0e175bd1f2ffc9..7faeef20a68841c761b60d103a1074ecfbcc4228 100644
 --- a/java/res/layout/suggestions_strip.xml
 +++ b/java/res/layout/suggestions_strip.xml
 @@ -52,6 +52,14 @@
@@ -86,7 +81,7 @@ index a9fc2fd..aeb8d88 100644
          android:layout_width="match_parent"
 diff --git a/java/res/values/oblivios_autofill_chips.xml b/java/res/values/oblivios_autofill_chips.xml
 new file mode 100644
-index 0000000..386c41f
+index 0000000000000000000000000000000000000000..d502953a0c3511935ac7e7c69addfbba34bbb249
 --- /dev/null
 +++ b/java/res/values/oblivios_autofill_chips.xml
 @@ -0,0 +1,22 @@
@@ -113,7 +108,7 @@ index 0000000..386c41f
 +    <color name="oblivios_autofill_chip_text_dark">#CCFFFFFF</color>
 +</resources>
 diff --git a/java/res/xml/method.xml b/java/res/xml/method.xml
-index c663e29..df47a48 100644
+index c663e29061c4a9a0518ee0acb9b1c06af35c041b..df47a48c85ad2e7ee544c1c8d0bf8324fe8717f1 100644
 --- a/java/res/xml/method.xml
 +++ b/java/res/xml/method.xml
 @@ -115,7 +115,8 @@
@@ -127,7 +122,7 @@ index c663e29..df47a48 100644
              android:label="@string/subtype_en_US"
              android:subtypeId="0xc9194f98"
 diff --git a/java/src/com/android/inputmethod/latin/LatinIME.java b/java/src/com/android/inputmethod/latin/LatinIME.java
-index 681da39..678d812 100644
+index cd81f90fb7b04eebae9afdb84149d127a3335e4d..1011e5d0ab937b895c4210a5a686b5610a750f60 100644
 --- a/java/src/com/android/inputmethod/latin/LatinIME.java
 +++ b/java/src/com/android/inputmethod/latin/LatinIME.java
 @@ -36,6 +36,7 @@ import android.graphics.drawable.Drawable;
@@ -163,7 +158,7 @@ index 681da39..678d812 100644
  import com.android.inputmethod.latin.suggestions.SuggestionStripView;
  import com.android.inputmethod.latin.suggestions.SuggestionStripViewAccessor;
  import com.android.inputmethod.latin.touchinputconsumer.GestureConsumer;
-@@ -1171,6 +1176,7 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
+@@ -1201,6 +1206,7 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
          // Should do the following in onFinishInputInternal but until JB MR2 it's not called :(
          mInputLogic.finishInput();
          if (hasSuggestionStripView()) {
@@ -171,11 +166,11 @@ index 681da39..678d812 100644
              mSuggestionStripView.resetPasteActionState();
          }
      }
-@@ -1549,6 +1555,11 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
+@@ -1580,6 +1586,11 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
      // This method is public for testability of LatinIME, but also in the future it should
      // completely replace #onCodeInput.
      public void onEvent(@Nonnull final Event event) {
-+        // oblivios: a typed or deleted character ends the autofill offer for this field.
++        // oblivios: a typed or deleted character ends the autofill offer for this field until it is empty again (ADR-207).
 +        if (hasSuggestionStripView()
 +                && (!event.isFunctionalKeyEvent() || event.mKeyCode == Constants.CODE_DELETE)) {
 +            mSuggestionStripView.onUserTyped();
@@ -183,7 +178,7 @@ index 681da39..678d812 100644
          if (Constants.CODE_SHORTCUT == event.mKeyCode) {
              mRichImm.switchToShortcutIme(this);
          }
-@@ -1582,6 +1593,9 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
+@@ -1613,6 +1624,9 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
      @Override
      public void onTextInput(final String rawText) {
          // TODO: have the keyboard pass the correct key code when we need it.
@@ -193,7 +188,7 @@ index 681da39..678d812 100644
          final Event event = Event.createSoftwareTextEvent(rawText, Constants.CODE_OUTPUT_TEXT);
          final InputTransaction completeInputTransaction =
                  mInputLogic.onTextInput(mSettings.getCurrent(), event,
-@@ -1605,6 +1619,9 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
+@@ -1641,6 +1655,9 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
      @Override
      public void onStartBatchInput() {
          mBatchInputUiActive = true;
@@ -203,7 +198,7 @@ index 681da39..678d812 100644
          mInputLogic.onStartBatchInput(mSettings.getCurrent(), mKeyboardSwitcher, mHandler);
          if (hasSuggestionStripView()) {
              updatePasteActionStateAndStripVisibility(
-@@ -1726,6 +1743,7 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
+@@ -1762,6 +1779,7 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
      private boolean updateSuggestionStripVisibility(final SettingsValues settingsValues,
              final boolean shouldShowImportantNotice, final boolean hasPasteAction) {
          final boolean shouldShow = hasPasteAction
@@ -211,7 +206,7 @@ index 681da39..678d812 100644
                  || (!settingsValues.mInputAttributes.mIsPasswordField
                          && (shouldShowImportantNotice
                                  || settingsValues.mShowsVoiceInputKey
-@@ -1780,6 +1798,26 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
+@@ -1816,6 +1834,26 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
          }
      }
  
@@ -240,10 +235,10 @@ index 681da39..678d812 100644
          if (!hasSuggestionStripView() || !onEvaluateInputViewShown()) {
 diff --git a/java/src/com/android/inputmethod/latin/suggestions/AutofillChipController.java b/java/src/com/android/inputmethod/latin/suggestions/AutofillChipController.java
 new file mode 100644
-index 0000000..06779a4
+index 0000000000000000000000000000000000000000..cf31737542c5ddcb6d6e830932b2d34a950089cd
 --- /dev/null
 +++ b/java/src/com/android/inputmethod/latin/suggestions/AutofillChipController.java
-@@ -0,0 +1,124 @@
+@@ -0,0 +1,133 @@
 +package com.android.inputmethod.latin.suggestions;
 +
 +import android.content.Context;
@@ -271,6 +266,9 @@ index 0000000..06779a4
 +final class AutofillChipController {
 +    interface Listener {
 +        void onAutofillChipsChanged(boolean shown);
++
++        /** True when the editor holds no text at all. */
++        boolean isFieldEmpty();
 +    }
 +
 +    private final Context mContext;
@@ -297,7 +295,7 @@ index 0000000..06779a4
 +        show(Collections.<InlineContentView>emptyList());
 +    }
 +
-+    /** A character was typed or deleted: the chips go and stay away until the next request. */
++    /** A character was typed or deleted: the chips go and stay away until the next request or until the field is empty. */
 +    void onTyped() {
 +        mPolicy.onTyped();
 +        show(Collections.<InlineContentView>emptyList());
@@ -310,6 +308,12 @@ index 0000000..06779a4
 +    }
 +
 +    void onResponse(final InlineSuggestionsResponse response) {
++        // oblivios: a response after the user typed is shown again when the field is empty (ADR-207). The platform sends
++        // it because it filters nothing out of an empty field (InlineFillUi.includeDataset); the editor is asked only
++        // after typing, so a response without typing costs no call into the app.
++        if (mPolicy.typed() && mListener.isFieldEmpty()) {
++            mPolicy.onFieldEmpty();
++        }
 +        final List<InlineSuggestion> suggestions = response.getInlineSuggestions();
 +        final int shown = AutofillChipPolicy.visibleCount(suggestions.size());
 +        final int token = mPolicy.begin(shown);
@@ -370,10 +374,10 @@ index 0000000..06779a4
 +}
 diff --git a/java/src/com/android/inputmethod/latin/suggestions/AutofillChipPolicy.java b/java/src/com/android/inputmethod/latin/suggestions/AutofillChipPolicy.java
 new file mode 100644
-index 0000000..16ae6d3
+index 0000000000000000000000000000000000000000..84015783ff9cdfb8c9177afe1e99d7ccba68af8c
 --- /dev/null
 +++ b/java/src/com/android/inputmethod/latin/suggestions/AutofillChipPolicy.java
-@@ -0,0 +1,62 @@
+@@ -0,0 +1,70 @@
 +package com.android.inputmethod.latin.suggestions;
 +
 +/**
@@ -396,10 +400,18 @@ index 0000000..16ae6d3
 +        mGeneration++;
 +    }
 +
-+    /** A character was typed or deleted: the offer ends for this field until the next request. */
++    /** A character was typed or deleted: the offer ends for this field until the next request or until the field is empty. */
 +    void onTyped() {
 +        mTyped = true;
 +        mGeneration++;
++    }
++
++    /**
++     * The field holds no text again (ADR-207): the offer may start again with the next response, which the platform sends
++     * when the text of the field changes and the filter text is empty. Text left in the field keeps the offer ended.
++     */
++    void onFieldEmpty() {
++        mTyped = false;
 +    }
 +
 +    /** The chips were cleared (the keyboard went away, or the response is empty): what was in flight is dropped. */
@@ -438,7 +450,7 @@ index 0000000..16ae6d3
 +}
 diff --git a/java/src/com/android/inputmethod/latin/suggestions/AutofillChipRow.java b/java/src/com/android/inputmethod/latin/suggestions/AutofillChipRow.java
 new file mode 100644
-index 0000000..885ef56
+index 0000000000000000000000000000000000000000..0b7921a5793c54972f2ef067291aff825b3d38f9
 --- /dev/null
 +++ b/java/src/com/android/inputmethod/latin/suggestions/AutofillChipRow.java
 @@ -0,0 +1,81 @@
@@ -525,7 +537,7 @@ index 0000000..885ef56
 +}
 diff --git a/java/src/com/android/inputmethod/latin/suggestions/AutofillChipStyle.java b/java/src/com/android/inputmethod/latin/suggestions/AutofillChipStyle.java
 new file mode 100644
-index 0000000..6a9687c
+index 0000000000000000000000000000000000000000..458e53c8b3b71e944fbcba031b57507a3282a5e4
 --- /dev/null
 +++ b/java/src/com/android/inputmethod/latin/suggestions/AutofillChipStyle.java
 @@ -0,0 +1,71 @@
@@ -601,7 +613,7 @@ index 0000000..6a9687c
 +    }
 +}
 diff --git a/java/src/com/android/inputmethod/latin/suggestions/SuggestionStripPasteController.java b/java/src/com/android/inputmethod/latin/suggestions/SuggestionStripPasteController.java
-index 6aaa8fc..72e6d2a 100644
+index 6aaa8fc22a2791de54ee5cc14c1f9db05346c7f3..3bea08903e30c1b0e5adea206516b4af7191cba4 100644
 --- a/java/src/com/android/inputmethod/latin/suggestions/SuggestionStripPasteController.java
 +++ b/java/src/com/android/inputmethod/latin/suggestions/SuggestionStripPasteController.java
 @@ -27,12 +27,15 @@ final class SuggestionStripPasteController
@@ -655,8 +667,8 @@ index 6aaa8fc..72e6d2a 100644
 +            return;
 +        }
 +        mAutofillChipsShown = shown;
-+        if (mImportantNoticeStrip.getVisibility() != View.VISIBLE
-+                && mPasteActions.getVisibility() != View.VISIBLE) {
++        // oblivios: chips take the cell of the contact notice too (owner, 2026-12-15).
++        if (mPasteActions.getVisibility() != View.VISIBLE) {
 +            showSuggestionsStrip();
 +        }
 +    }
@@ -693,7 +705,7 @@ index 6aaa8fc..72e6d2a 100644
              mPasteActions.setVisibility(View.VISIBLE);
              if (shouldRealign) {
 diff --git a/java/src/com/android/inputmethod/latin/suggestions/SuggestionStripView.java b/java/src/com/android/inputmethod/latin/suggestions/SuggestionStripView.java
-index bc12e40..efd5f03 100644
+index bc12e407b87b47dfe15b6f0556fae49b0b76ed3b..695b82835dd6fdf3ed32223b3c39bf292c63d0f9 100644
 --- a/java/src/com/android/inputmethod/latin/suggestions/SuggestionStripView.java
 +++ b/java/src/com/android/inputmethod/latin/suggestions/SuggestionStripView.java
 @@ -33,6 +33,7 @@ import android.view.View.OnLongClickListener;
@@ -721,7 +733,7 @@ index bc12e40..efd5f03 100644
                  (HorizontalScrollView)findViewById(R.id.paste_actions),
                  (ImageButton)findViewById(R.id.suggestions_strip_paste_key),
                  findViewById(R.id.paste_button),
-@@ -144,6 +146,17 @@ public final class SuggestionStripView extends RelativeLayout implements
+@@ -144,6 +146,22 @@ public final class SuggestionStripView extends RelativeLayout implements
                      }
                  });
  
@@ -735,11 +747,16 @@ index bc12e40..efd5f03 100644
 +                            mListener.onPasteActionAvailabilityChanged();
 +                        }
 +                    }
++
++                    @Override
++                    public boolean isFieldEmpty() {
++                        return mListener != null && mListener.isTextFieldEmpty();
++                    }
 +                });
          final Resources res = context.getResources();
          mMoreSuggestionsModalTolerance = res.getDimensionPixelOffset(
                  R.dimen.config_more_suggestions_modal_tolerance);
-@@ -220,6 +233,27 @@ public final class SuggestionStripView extends RelativeLayout implements
+@@ -220,6 +238,27 @@ public final class SuggestionStripView extends RelativeLayout implements
          return mPasteController.updateState(eligible, suggestionsTakePriority);
      }
  
@@ -767,3 +784,14 @@ index bc12e40..efd5f03 100644
      public void closeTemporaryPasteMode() {
          mPasteController.closeTemporaryMode();
      }
+@@ -236,6 +275,10 @@ public final class SuggestionStripView extends RelativeLayout implements
+     // it has been shown once already or not, and if in the setup wizard). If applicable, it shows
+     // the notice. In all cases, it returns true if it was shown, false otherwise.
+     public boolean maybeShowImportantNoticeTitle() {
++        // oblivios: autofill chips come before the contact notice; it may show again when they are gone.
++        if (hasAutofillChips()) {
++            return false;
++        }
+         final SettingsValues currentSettingsValues = Settings.getInstance().getCurrent();
+         if (!ImportantNoticeUtils.shouldShowImportantNotice(getContext(), currentSettingsValues)) {
+             return false;

@@ -1,9 +1,10 @@
-From 2afc87b11525c313fdeb712fa57e841081b7ed91 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Sun, 13 Dec 2026 20:33:35 +0100
-Subject: [PATCH 1/3] tripwire: add Binder interface, permissions, and EventLog
+Subject: [PATCH] tripwire: add Binder interface, permissions, and EventLog
  tags (ADR-449)
 
+Patch-File: privacy/tripwire/0001-binder-interface-permissions-event-log
 ---
  .../internal/tripwire/ITripwireService.aidl   | 52 +++++++++++++++++++
  .../internal/tripwire/TripwireAppDetail.aidl  | 22 ++++++++
@@ -15,16 +16,10 @@ Subject: [PATCH 1/3] tripwire: add Binder interface, permissions, and EventLog
  core/res/res/values/strings.xml               |  6 +++
  .../com/android/server/EventLogTags.logtags   |  5 ++
  9 files changed, 171 insertions(+)
- create mode 100644 core/java/com/android/internal/tripwire/ITripwireService.aidl
- create mode 100644 core/java/com/android/internal/tripwire/TripwireAppDetail.aidl
- create mode 100644 core/java/com/android/internal/tripwire/TripwireAppSummary.aidl
- create mode 100644 core/java/com/android/internal/tripwire/TripwireChannelRecord.aidl
- create mode 100644 core/java/com/android/internal/tripwire/TripwireDecoyConfig.aidl
- create mode 100644 core/java/com/android/internal/tripwire/TripwireSettings.aidl
 
 diff --git a/core/java/com/android/internal/tripwire/ITripwireService.aidl b/core/java/com/android/internal/tripwire/ITripwireService.aidl
 new file mode 100644
-index 0000000..eecef54
+index 0000000000000000000000000000000000000000..eecef54e64a58c7b915cb1b44b71ca0fee28a03d
 --- /dev/null
 +++ b/core/java/com/android/internal/tripwire/ITripwireService.aidl
 @@ -0,0 +1,52 @@
@@ -82,7 +77,7 @@ index 0000000..eecef54
 +}
 diff --git a/core/java/com/android/internal/tripwire/TripwireAppDetail.aidl b/core/java/com/android/internal/tripwire/TripwireAppDetail.aidl
 new file mode 100644
-index 0000000..ee2bb94
+index 0000000000000000000000000000000000000000..ee2bb94e42ae29790cf0d154258e6982d4e15e9a
 --- /dev/null
 +++ b/core/java/com/android/internal/tripwire/TripwireAppDetail.aidl
 @@ -0,0 +1,22 @@
@@ -110,7 +105,7 @@ index 0000000..ee2bb94
 +}
 diff --git a/core/java/com/android/internal/tripwire/TripwireAppSummary.aidl b/core/java/com/android/internal/tripwire/TripwireAppSummary.aidl
 new file mode 100644
-index 0000000..1b83228
+index 0000000000000000000000000000000000000000..1b832288c8f7e00efce1ef1783ac9cd2a2941ad3
 --- /dev/null
 +++ b/core/java/com/android/internal/tripwire/TripwireAppSummary.aidl
 @@ -0,0 +1,19 @@
@@ -135,7 +130,7 @@ index 0000000..1b83228
 +}
 diff --git a/core/java/com/android/internal/tripwire/TripwireChannelRecord.aidl b/core/java/com/android/internal/tripwire/TripwireChannelRecord.aidl
 new file mode 100644
-index 0000000..6229dec
+index 0000000000000000000000000000000000000000..6229dec276398a6d3171d73ef844dfd74373b595
 --- /dev/null
 +++ b/core/java/com/android/internal/tripwire/TripwireChannelRecord.aidl
 @@ -0,0 +1,20 @@
@@ -161,7 +156,7 @@ index 0000000..6229dec
 +}
 diff --git a/core/java/com/android/internal/tripwire/TripwireDecoyConfig.aidl b/core/java/com/android/internal/tripwire/TripwireDecoyConfig.aidl
 new file mode 100644
-index 0000000..0ae5410
+index 0000000000000000000000000000000000000000..0ae5410712aae8035deccdb1c28f001d212099e8
 --- /dev/null
 +++ b/core/java/com/android/internal/tripwire/TripwireDecoyConfig.aidl
 @@ -0,0 +1,11 @@
@@ -178,7 +173,7 @@ index 0000000..0ae5410
 +}
 diff --git a/core/java/com/android/internal/tripwire/TripwireSettings.aidl b/core/java/com/android/internal/tripwire/TripwireSettings.aidl
 new file mode 100644
-index 0000000..6dbe077
+index 0000000000000000000000000000000000000000..6dbe0776ad35b6f349a9eb40eb6c0445ac14e80a
 --- /dev/null
 +++ b/core/java/com/android/internal/tripwire/TripwireSettings.aidl
 @@ -0,0 +1,12 @@
@@ -195,10 +190,10 @@ index 0000000..6dbe077
 +    boolean defaultBaitEnabled;
 +}
 diff --git a/core/res/AndroidManifest.xml b/core/res/AndroidManifest.xml
-index 7ed11ae..8c8365c 100644
+index 75188ec0a92252e91cc25811286d25c881864d1c..9949c92fc03ea21f96d72d547ef9e82944868ab0 100644
 --- a/core/res/AndroidManifest.xml
 +++ b/core/res/AndroidManifest.xml
-@@ -989,6 +989,30 @@
+@@ -1011,6 +1011,30 @@
          android:description="@string/permdesc_obliviosReadAppProfiles"
          android:protectionLevel="signature|privileged" />
  
@@ -230,10 +225,10 @@ index 7ed11ae..8c8365c 100644
          <p>This permission is only granted to system apps.
          <p>Protection level: signature|privileged
 diff --git a/core/res/res/values/strings.xml b/core/res/res/values/strings.xml
-index b359be5..255e93c 100644
+index d867c744647e0b49a2316dc3770e1d6711ec58f4..1855d4ec534ddde1f2740590c649528f7648d02b 100644
 --- a/core/res/res/values/strings.xml
 +++ b/core/res/res/values/strings.xml
-@@ -1321,6 +1321,12 @@
+@@ -1363,6 +1363,12 @@
      <string name="permdesc_obliviosManageAppProfiles">Allows creating, editing, and deleting isolated app profiles and profile slots.</string>
      <string name="permlab_obliviosReadAppProfiles">read app profiles</string>
      <string name="permdesc_obliviosReadAppProfiles">Allows reading app profile labels, badges, and slot assignments.</string>
@@ -247,7 +242,7 @@ index b359be5..255e93c 100644
      <string name="permlab_obliviosManageCompartments">manage how apps are kept apart</string>
      <!-- Description of an application permission. Only the ObliviOS exit app holds it.
 diff --git a/services/core/java/com/android/server/EventLogTags.logtags b/services/core/java/com/android/server/EventLogTags.logtags
-index 01af3ef..2e2745c 100644
+index ab860bc634f48a3ad4c64172a4b4044e67566b87..5fd4c441716cec9cc518b5de487a785d4be8aa86 100644
 --- a/services/core/java/com/android/server/EventLogTags.logtags
 +++ b/services/core/java/com/android/server/EventLogTags.logtags
 @@ -312,3 +312,8 @@ option java_package com.android.server
@@ -259,6 +254,3 @@ index 01af3ef..2e2745c 100644
 +51720 tripwire_history (user|1),(enabled|1),(days|1)
 +51721 tripwire_cleared (user|1)
 +51722 tripwire_decoy_changed (surface|1),(mode|1)
--- 
-2.47.3
-

@@ -1,7 +1,7 @@
-From 70d9e91994bdca26d040411844d28d675e8fab32 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Mon, 28 Dec 2026 04:12:26 +0100
-Subject: [PATCH 21/22] fix: store no notice of an app whose user is removed
+Subject: [PATCH] fix: store no notice of an app whose user is removed
  (PS-REV-160)
 
 A notice or a card about the location can be dismissed after its user was
@@ -23,15 +23,17 @@ locked; own user.
 Failures: none new, the file is replaced as a whole.
 Tests: noMarkOfTheOwnerIsLost of PermissionAppWalkTest, which now also dismisses
 a notice of a removed user, kept in the patch package.
+
+Patch-File: privacy/private-space/0021-store-no-notice-of-a-removed-user
 ---
  .../permission/service/LocationAccessCheck.java          | 9 +++++++--
  1 file changed, 7 insertions(+), 2 deletions(-)
 
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/service/LocationAccessCheck.java b/PermissionController/src/com/android/permissioncontroller/permission/service/LocationAccessCheck.java
-index b40b3d0..b9ad8dd 100644
+index c237955816d2b3742214034c90b2f6ad15a93357..10e8e9e630749a4ea22475825adefff512910d86 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/service/LocationAccessCheck.java
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/service/LocationAccessCheck.java
-@@ -343,10 +343,15 @@ public class LocationAccessCheck {
+@@ -344,10 +344,15 @@ public class LocationAccessCheck {
              int numPkgs = packages.size();
              for (int i = 0; i < numPkgs; i++) {
                  UserPackage userPkg = packages.valueAt(i);
@@ -49,6 +51,3 @@ index b40b3d0..b9ad8dd 100644
                  writer.append(' ');
                  writer.append(Boolean.toString(userPkg.dismissedInSafetyCenter));
                  writer.newLine();
--- 
-2.47.3
-

@@ -1,7 +1,7 @@
-From 778050432ed02cafcaa5eda9acc23d94c132322a Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 05:43:32 +0100
-Subject: [PATCH 2/3] app-profiles: keep a slot that still holds a package
+Subject: [PATCH] app-profiles: keep a slot that still holds a package
  (AP-AUD-18)
 
 A package that could not be closed stays installed in its slot but is not in
@@ -18,13 +18,15 @@ States: empty slot removed as before; one with any app is kept, and the next
 boot takes that app in.
 Kept: nothing new is stored.
 Failures: a slot that cannot be listed is kept.
+
+Patch-File: privacy/app-profiles/0040-keep-a-slot-that-holds-a-package
 ---
  .../appprofiles/AppProfilesController.java    | 13 +++++++++--
  .../AppProfilesControllerTest.java            | 23 +++++++++++++++++++
  2 files changed, 34 insertions(+), 2 deletions(-)
 
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
-index 832152c..9d68821 100644
+index d2ba64b8162c16606c4ab62c0517166e00cb13d0..0d2fc6498c460ed7cf7c35dd8685dfe559ad8f8a 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
 @@ -333,7 +333,7 @@ public final class AppProfilesController {
@@ -62,7 +64,7 @@ index 832152c..9d68821 100644
              next = next.withoutSlot(slotUserId);
          }
 diff --git a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
-index 2cfe600..479a48e 100644
+index 2cfe600f860905360d7049206b01c2969fc87cdf..479a48e6e102df89124aa023c560cdbbb14a14c2 100644
 --- a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
 +++ b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
 @@ -591,7 +591,30 @@ public final class AppProfilesControllerTest {
@@ -96,6 +98,3 @@ index 2cfe600..479a48e 100644
          aProfileForALeftOutPackageStartsIt();
          bootClosesAPackageThatCreationLeftOpen();
          removalHandledAfterReinstall();
--- 
-2.47.3
-

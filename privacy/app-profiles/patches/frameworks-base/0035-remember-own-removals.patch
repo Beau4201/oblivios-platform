@@ -1,4 +1,4 @@
-From 9bd3ed92142b0d286c1bd9163e28fa644ba62e38 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 03:29:06 +0100
 Subject: [PATCH] app-profiles: remember our own removals instead of asking
@@ -14,6 +14,8 @@ Kept: mOwnRemovals is in memory; after a restart the boot reconcile reads
 what is installed. A removal that sends no broadcast leaves a note that
 drops one later removal until then.
 Same pattern: rollbackInstalledProfile uses the same uninstall.
+
+Patch-File: privacy/app-profiles/0035-remember-own-removals
 ---
  .../appprofiles/AppProfilesController.java    | 30 +++++++++++++++----
  .../appprofiles/AppProfilesService.java       | 13 --------
@@ -21,7 +23,7 @@ Same pattern: rollbackInstalledProfile uses the same uninstall.
  3 files changed, 42 insertions(+), 26 deletions(-)
 
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
-index 5a7ed3e..6847495 100644
+index 5a7ed3e239e893b6ee27a185a020c9f418135b7d..6847495e4decd72e0eec91eca4634aa2f9c94bb6 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
 @@ -6,6 +6,7 @@ import com.android.server.appprofiles.AppProfilesStore.SlotRecord;
@@ -105,7 +107,7 @@ index 5a7ed3e..6847495 100644
          }
          mPorts.removeCompartmentsPolicy(rec.packageName, rec.slotUserId);
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
-index 3c0ee44..d0d1588 100644
+index 3c0ee44594100cac2540ce3e9f50256fa162a365..d0d158831ac8f603b5fbf665afbbe63b9cc03491 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 @@ -686,19 +686,6 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
@@ -129,7 +131,7 @@ index 3c0ee44..d0d1588 100644
          public boolean uninstallPackageFromSlot(String packageName, int slotUserId) {
              final IPackageManager ipm = AppGlobals.getPackageManager();
 diff --git a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
-index 912dd39..1abf13d 100644
+index 912dd397dc3027bb694b0e081f2321a018499c08..1abf13d9121b3618769230f5f71e94f185a29843 100644
 --- a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
 +++ b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
 @@ -67,7 +67,6 @@ public final class AppProfilesControllerTest {
@@ -192,6 +194,3 @@ index 912dd39..1abf13d 100644
              check(ctrl.onPackageRemovedFromSlot(11, "com.whatsapp"), "external uninstall synced");
              check(ports.events.contains("removeCompartments:com.whatsapp@11"), "external uninstall clears compartments");
              check(ctrl.isAppSlotUser(11) && ctrl.listProfiles(0).size() == 1, "slot stays alive with remaining app");
--- 
-2.47.3
-

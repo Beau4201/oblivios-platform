@@ -1,4 +1,4 @@
-From 5012ee4260aeb65828ea010082f20e3dfccd114a Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 18 Oct 2026 04:17:40 +0200
 Subject: [PATCH] Permissions: make USE_LOOPBACK_INTERFACE a runtime permission
@@ -6,15 +6,17 @@ Subject: [PATCH] Permissions: make USE_LOOPBACK_INTERFACE a runtime permission
 Squash of former patches:
 
 - 0001 Permissions: make USE_LOOPBACK_INTERFACE a runtime permission
+
+Patch-File: privacy/linkability/0001-loopback-permission-at-runtime
 ---
  core/res/AndroidManifest.xml | 8 ++++++--
  1 file changed, 6 insertions(+), 2 deletions(-)
 
 diff --git a/core/res/AndroidManifest.xml b/core/res/AndroidManifest.xml
-index 0401d679..e2fb4d55 100644
+index ec88448a2c46e236dafbabc950a8a6a21687887d..d46e0e453667b2c7942ddff5205d12766df81f04 100644
 --- a/core/res/AndroidManifest.xml
 +++ b/core/res/AndroidManifest.xml
-@@ -3919,12 +3919,16 @@
+@@ -3990,12 +3990,16 @@
      <!-- Required to be able to interact with other applications via IP packets on the loopback
          interface.
          @FlaggedApi(android.permission.flags.Flags.FLAG_FULL_LOOPBACK_PROTECTIONS_ENABLED)

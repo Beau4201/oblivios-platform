@@ -1,4 +1,4 @@
-From 0488c5ed27b0a5aba76ced0481804b130a976b2c Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 21:11:10 +0100
 Subject: [PATCH] tripwire: drop the clear marks with a wiped history
@@ -6,12 +6,14 @@ Subject: [PATCH] tripwire: drop the clear marks with a wiped history
 
 Consumers: markUser is called by wipeHistoryLocked only; done is called by finishUserUnlockLocked and removeUserOnWorker; markedApps is read by finishUserUnlockLocked, which restores nothing for a user that is marked whole.
 Same pattern: the three marker kinds are wipe-u, wipe-u-package and seen-u-package; all are now dropped by markUser and done.
+
+Patch-File: privacy/tripwire/0041-drop-clear-marks-with-a-wiped-history
 ---
  .../com/android/server/tripwire/PendingWipes.java     | 11 ++++++++---
  1 file changed, 8 insertions(+), 3 deletions(-)
 
 diff --git a/services/core/java/com/android/server/tripwire/PendingWipes.java b/services/core/java/com/android/server/tripwire/PendingWipes.java
-index ad2e266..4adc438 100644
+index ad2e266b6b2dc2b2721ae4ddf14de80ff2c40506..4adc438ddd9c6a8e41b5c4e9479e7cbacffab59a 100644
 --- a/services/core/java/com/android/server/tripwire/PendingWipes.java
 +++ b/services/core/java/com/android/server/tripwire/PendingWipes.java
 @@ -22,7 +22,8 @@ public final class PendingWipes {
@@ -42,6 +44,3 @@ index ad2e266..4adc438 100644
      }
  
      private void forgetDismisses(int userId) {
--- 
-2.47.3
-

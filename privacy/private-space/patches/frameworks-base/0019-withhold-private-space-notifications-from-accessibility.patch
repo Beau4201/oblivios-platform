@@ -1,18 +1,18 @@
-From 2e7db2d09c5261a7fe59e7eea13799e169f2a217 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: oblivios <dev@invalid>
 Date: Thu, 17 Dec 2026 05:17:28 +0100
-Subject: [PATCH 19/19] withhold private space notifications from accessibility
+Subject: [PATCH] withhold private space notifications from accessibility
 
+Patch-File: privacy/private-space/0019-withhold-private-space-notifications-from-accessibility
 ---
  .../systemui/statusbar/StatusBarIconView.java |  6 ++
  .../notification/PrivateSpaceA11y.java        | 69 +++++++++++++++++++
  .../inflation/NotificationRowBinderImpl.java  |  6 ++
  .../com/android/systemui/toast/ToastUI.java   |  4 ++
  4 files changed, 85 insertions(+)
- create mode 100644 packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java
 
 diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/StatusBarIconView.java b/packages/SystemUI/src/com/android/systemui/statusbar/StatusBarIconView.java
-index cbf26cf..a064c23 100644
+index cbf26cf754221ba81066b50bd279dd61259f6d8c..a064c233e23ad79d5e1c392af6523e78a6c76c9a 100644
 --- a/packages/SystemUI/src/com/android/systemui/statusbar/StatusBarIconView.java
 +++ b/packages/SystemUI/src/com/android/systemui/statusbar/StatusBarIconView.java
 @@ -64,6 +64,7 @@ import com.android.systemui.scene.shared.flag.SceneContainerFlag;
@@ -37,7 +37,7 @@ index cbf26cf..a064c23 100644
          }
 diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java
 new file mode 100644
-index 0000000..6cc08c4
+index 0000000000000000000000000000000000000000..6cc08c492c6a86f39f27e98b1f705b40b067766f
 --- /dev/null
 +++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java
 @@ -0,0 +1,69 @@
@@ -111,7 +111,7 @@ index 0000000..6cc08c4
 +    }
 +}
 diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/collection/inflation/NotificationRowBinderImpl.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/collection/inflation/NotificationRowBinderImpl.java
-index b45897a..1dc82a8 100644
+index b45897a46bf0b35133228e0001d92cf3708e22e4..1dc82a8d0378845c1c85113818420b5c2d71c7d1 100644
 --- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/collection/inflation/NotificationRowBinderImpl.java
 +++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/collection/inflation/NotificationRowBinderImpl.java
 @@ -43,6 +43,7 @@ import com.android.systemui.statusbar.NotificationPresenter;
@@ -135,7 +135,7 @@ index b45897a..1dc82a8 100644
  
      /**
 diff --git a/packages/SystemUI/src/com/android/systemui/toast/ToastUI.java b/packages/SystemUI/src/com/android/systemui/toast/ToastUI.java
-index 12f73b8..b258fd5 100644
+index d603bb6aff4bf2da484abc28ce614672bb10965c..636be4454a72feb43c004da52967b11f3033f349 100644
 --- a/packages/SystemUI/src/com/android/systemui/toast/ToastUI.java
 +++ b/packages/SystemUI/src/com/android/systemui/toast/ToastUI.java
 @@ -42,6 +42,7 @@ import androidx.annotation.VisibleForTesting;
@@ -146,7 +146,7 @@ index 12f73b8..b258fd5 100644
  import com.android.systemui.statusbar.policy.ConfigurationController;
  
  import java.util.Objects;
-@@ -147,6 +148,9 @@ public class ToastUI implements
+@@ -148,6 +149,9 @@ public class ToastUI implements
                      mNotificationManager, packageName);
              // Set as trusted overlay so touches can pass through toasts
              mPresenter.getLayoutParams().setTrustedOverlay();
@@ -156,6 +156,3 @@ index 12f73b8..b258fd5 100644
              mToastLogger.logOnShowToast(uid, packageName, text.toString(), token.toString());
              mPresenter.show(mToast.getView(), token, windowToken, duration, mToast.getGravity(),
                      mToast.getXOffset(), mToast.getYOffset(), mToast.getHorizontalMargin(),
--- 
-2.47.3
-

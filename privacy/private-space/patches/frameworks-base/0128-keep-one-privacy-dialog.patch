@@ -1,4 +1,4 @@
-From 0321ef7b7e9c055ba0c8eb1f3d40556a08e16087 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 27 Dec 2026 17:55:26 +0100
 Subject: [PATCH] security: keep one privacy dialog, and close that one at a
@@ -20,13 +20,15 @@ States: in V2 a dialog that is dismissed while it still opens goes at the end
  of that animation, as before.
 Run: PrivacyDialogWalkTest, 1000 walks for each controller; it fails without
  this change.
+
+Patch-File: privacy/private-space/0128-keep-one-privacy-dialog
 ---
  .../privacy/PrivacyDialogController.kt        | 18 ++++++++++++---
  .../privacy/PrivacyDialogControllerV2.kt      | 23 ++++++++++++++-----
  2 files changed, 32 insertions(+), 9 deletions(-)
 
 diff --git a/packages/SystemUI/src/com/android/systemui/privacy/PrivacyDialogController.kt b/packages/SystemUI/src/com/android/systemui/privacy/PrivacyDialogController.kt
-index 23b1499..aca428c 100644
+index 23b14992c8eadfb44a1dd8a7c693f79dc752f9b2..aca428cdfc504adf1906ef7f80e6b84bf7e304a3 100644
 --- a/packages/SystemUI/src/com/android/systemui/privacy/PrivacyDialogController.kt
 +++ b/packages/SystemUI/src/com/android/systemui/privacy/PrivacyDialogController.kt
 @@ -91,11 +91,19 @@ constructor(
@@ -65,7 +67,7 @@ index 23b1499..aca428c 100644
                      privacyLogger.logShowDialogContents(elements)
                      dialog = d
 diff --git a/packages/SystemUI/src/com/android/systemui/privacy/PrivacyDialogControllerV2.kt b/packages/SystemUI/src/com/android/systemui/privacy/PrivacyDialogControllerV2.kt
-index 9366759..da0defe 100644
+index 936675992fd2e4bb4835832776f3f4b37d5e7217..da0defe2714b0b6d3450f4c206ac780c692dfcb0 100644
 --- a/packages/SystemUI/src/com/android/systemui/privacy/PrivacyDialogControllerV2.kt
 +++ b/packages/SystemUI/src/com/android/systemui/privacy/PrivacyDialogControllerV2.kt
 @@ -97,14 +97,21 @@ constructor(

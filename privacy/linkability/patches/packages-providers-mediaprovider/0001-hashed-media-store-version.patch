@@ -1,4 +1,4 @@
-From 4485642a68bb956b7d91dc5b83acaf062e7fc757 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 18 Oct 2026 07:22:02 +0200
 Subject: [PATCH] MediaProvider: give every app the hashed MediaStore version
@@ -9,15 +9,17 @@ uuid of the media database, equal for every app and stable until the
 database is reset, so two such apps could tell they share a device. The
 lockdown is now on for every caller; the value is a hash of the uuid and
 the uid, different per app.
+
+Patch-File: privacy/linkability/0001-hashed-media-store-version
 ---
  src/com/android/providers/media/MediaProvider.java | 7 +++++--
  1 file changed, 5 insertions(+), 2 deletions(-)
 
 diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
-index f5e07ed..6f60ad8 100644
+index e80c0163fbe9ee947bbd0f026dcde600ad79377f..6d4aa7932b9c5eb59ed5c7412a20f6cd377c89d6 100644
 --- a/src/com/android/providers/media/MediaProvider.java
 +++ b/src/com/android/providers/media/MediaProvider.java
-@@ -8638,8 +8638,11 @@ public class MediaProvider extends ContentProvider {
+@@ -8707,8 +8707,11 @@ public class MediaProvider extends ContentProvider {
  
      @VisibleForTesting
      boolean shouldLockdownMediaStoreVersion() {
@@ -31,6 +33,3 @@ index f5e07ed..6f60ad8 100644
      }
  
      @NotNull
--- 
-2.47.3
-

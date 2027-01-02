@@ -1,4 +1,4 @@
-From bb488cfecd79e8aabdadee77e52f18a9e14ee3ec Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 18:03:26 +0100
 Subject: [PATCH] sensorservice: read the mode table before the service lock
@@ -14,12 +14,14 @@ Consumers: threadLoop, processRuntimeSensorEvents and enable are the three place
 that call sendEvents under mLock. SensorDirectConnection configureSensorChannel
 reads the table without mLock.
 Same pattern: the other holders of mLock send no event.
+
+Patch-File: privacy/compartments-profiles/0013-read-mode-table-before-lock
 ---
- services/sensorservice/SensorService.cpp | 7 +++++++
- 1 file changed, 7 insertions(+)
+ services/sensorservice/SensorService.cpp | 8 ++++++++
+ 1 file changed, 8 insertions(+)
 
 diff --git a/services/sensorservice/SensorService.cpp b/services/sensorservice/SensorService.cpp
-index ce0593a..0c314d0 100644
+index f7e5d8aa641f6f400fa623a9357a0cf2ec7bbe90..8740853b5bf39e9a47675378abfdac8840fb67a8 100644
 --- a/services/sensorservice/SensorService.cpp
 +++ b/services/sensorservice/SensorService.cpp
 @@ -68,6 +68,7 @@
@@ -30,7 +32,7 @@ index ce0593a..0c314d0 100644
  #include "SensorRecord.h"
  #include "SensorRegistrationInfo.h"
  #include "SensorServiceUtils.h"
-@@ -1200,6 +1201,8 @@ bool SensorService::threadLoop() {
+@@ -1195,6 +1196,8 @@ bool SensorService::threadLoop() {
          for (int i = 0; i < count; i++) {
               mSensorEventBuffer[i].flags = 0;
          }
@@ -39,7 +41,7 @@ index ce0593a..0c314d0 100644
          ConnectionSafeAutolock connLock = mConnectionHolder.lock(mLock);
  
          // Poll has returned. Hold a wakelock if one of the events is from a wake up sensor. The
-@@ -1365,6 +1368,8 @@ void SensorService::processRuntimeSensorEvents() {
+@@ -1360,6 +1363,8 @@ void SensorService::processRuntimeSensorEvents() {
      }
  
      if (count) {
@@ -48,15 +50,13 @@ index ce0593a..0c314d0 100644
          ConnectionSafeAutolock connLock = mConnectionHolder.lock(mLock);
  
          recordLastValueLocked(mRuntimeSensorEventBuffer, count);
-@@ -2249,6 +2254,8 @@ status_t SensorService::enable(const sp<SensorEventConnection>& connection,
+@@ -2225,6 +2230,9 @@ status_t SensorService::enable(const sp<SensorEventConnection>& connection,
          return BAD_VALUE;
      }
  
-+    // ObliviOS (ADR-208): the flush events sent below read the mode table, which is read before mLock
++    // ObliviOS (ADR-208): the last value of an on-change sensor is sent below under mLock; the mode file is read
++    // here, before the lock
 +    sensorModeSource().table();
      ConnectionSafeAutolock connLock = mConnectionHolder.lock(mLock);
      if (mCurrentOperatingMode != NORMAL &&
          !isInjectionMode(mCurrentOperatingMode) &&
--- 
-2.47.3
-

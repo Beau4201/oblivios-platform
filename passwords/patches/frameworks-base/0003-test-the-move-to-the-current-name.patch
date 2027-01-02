@@ -1,4 +1,4 @@
-From 5eb0d008ad495a9be482df7e08cb277fbc073c8b Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 27 Dec 2026 21:32:27 +0100
 Subject: [PATCH] test: cover the move to the current name, keep the annotation
@@ -8,16 +8,18 @@ The new method stood between the annotation of onUpgradeLocked and the method it
 
 Consumers: none; no behaviour changes.
 Same pattern: none; this is the one method added to UpgradeController.
+
+Patch-File: passwords/0003-test-the-move-to-the-current-name
 ---
  .../providers/settings/SettingsProvider.java    |  3 ++-
  .../settings/UpgradeControllerTest.java         | 17 +++++++++++++++++
  2 files changed, 19 insertions(+), 1 deletion(-)
 
 diff --git a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
-index 4384e8e..9632822 100644
+index a4fc54163bf7e364371a844c1c86583091102981..9d22caccd6d80b34c827359dd5112eab6352e150 100644
 --- a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
 +++ b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
-@@ -4928,13 +4928,13 @@ public class SettingsProvider extends ContentProvider {
+@@ -4992,13 +4992,13 @@ public class SettingsProvider extends ContentProvider {
               *     currentVersion = 119;
               * }
               */
@@ -32,7 +34,7 @@ index 4384e8e..9632822 100644
              private void renameFormerProjectValuesLocked(SettingsState secureSettings) {
                  for (String name : new String[] {Settings.Secure.AUTOFILL_SERVICE,
                          Settings.Secure.CREDENTIAL_SERVICE,
-@@ -4959,6 +4959,7 @@ public class SettingsProvider extends ContentProvider {
+@@ -5023,6 +5023,7 @@ public class SettingsProvider extends ContentProvider {
                  }
              }
  
@@ -41,10 +43,10 @@ index 4384e8e..9632822 100644
                  if (DEBUG) {
                      Slog.w(
 diff --git a/packages/SettingsProvider/test/src/com/android/providers/settings/UpgradeControllerTest.java b/packages/SettingsProvider/test/src/com/android/providers/settings/UpgradeControllerTest.java
-index e94bb56..e826b6d 100644
+index 05e315856882044e11972270feba42fea9ecd15a..cf461931c7812a9339aa49ce507841a3acac21d2 100644
 --- a/packages/SettingsProvider/test/src/com/android/providers/settings/UpgradeControllerTest.java
 +++ b/packages/SettingsProvider/test/src/com/android/providers/settings/UpgradeControllerTest.java
-@@ -277,6 +277,23 @@ public class UpgradeControllerTest {
+@@ -297,6 +297,23 @@ public class UpgradeControllerTest {
                  /* packageName= */ eq(SettingsState.SYSTEM_PACKAGE_NAME));
      }
  
@@ -68,6 +70,3 @@ index e94bb56..e826b6d 100644
      @Test
      public void testUpgrade_adaptiveConnectivity_missing() {
          when(mAdaptiveConnectivitySetting.isNull()).thenReturn(true);
--- 
-2.47.3
-

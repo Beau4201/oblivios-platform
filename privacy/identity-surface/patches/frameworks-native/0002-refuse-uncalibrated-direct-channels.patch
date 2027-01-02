@@ -1,4 +1,4 @@
-From 9b03f90e065d5f387b376795e2b8852af76576c8 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 14 Oct 2026 16:28:33 +0200
 Subject: [PATCH] sensorservice: refuse direct channels for the uncalibrated
@@ -9,12 +9,14 @@ pass SensorEventConnection::sendEvents, so the bias estimate that is folded
 there would still reach the app. An app gets no direct channel for the
 uncalibrated accelerometer, gyroscope and magnetometer. Stopping a channel
 stays allowed.
+
+Patch-File: privacy/identity-surface/0002-refuse-uncalibrated-direct-channels
 ---
  services/sensorservice/SensorDirectConnection.cpp | 9 +++++++++
  1 file changed, 9 insertions(+)
 
 diff --git a/services/sensorservice/SensorDirectConnection.cpp b/services/sensorservice/SensorDirectConnection.cpp
-index 00daa9b..5e1fc1a 100644
+index 00daa9b15625df79913e7cc1e262f3def1cbca37..685ad2489913c13e329395466b4a3c56db978728 100644
 --- a/services/sensorservice/SensorDirectConnection.cpp
 +++ b/services/sensorservice/SensorDirectConnection.cpp
 @@ -19,6 +19,7 @@
@@ -40,6 +42,3 @@ index 00daa9b..5e1fc1a 100644
      int requestedRateLevel = rateLevel;
      // TODO(b/398253250): Create a more robust way to allow VNDK and system clients to be exempted
      if (mService->isSensorInCappedSet(s.getType()) && rateLevel != SENSOR_DIRECT_RATE_STOP &&
--- 
-2.56.0
-

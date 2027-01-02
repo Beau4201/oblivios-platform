@@ -1,13 +1,16 @@
-From e4f980c7bfee6e332e487c155e1f1c0245efaaa7 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 16 Dec 2026 18:21:50 +0100
-Subject: [PATCH] oblivios: write no user-lifecycle statistics for a private space
+Subject: [PATCH] oblivios: write no user-lifecycle statistics for a private
+ space
 
 The two statsd atoms of UserJourneyLogger recorded create, start, unlock, stop and removal of a
 Private Space with its user id, readable in a bug report of user 0. The logger keeps a set of
 Private Space ids, filled by UserManagerService for every user it registers; both loggers skip a
 private id or type, and the create journey passes its type so the begin atom with id -1 is skipped
 too.
+
+Patch-File: privacy/private-space/0005-skip-lifecycle-stats-for-private-space
 ---
  .../android/server/pm/UserJourneyLogger.java  |  72 +++++++-
  .../android/server/pm/UserManagerService.java |   6 +-
@@ -15,7 +18,7 @@ too.
  3 files changed, 225 insertions(+), 10 deletions(-)
 
 diff --git a/services/core/java/com/android/server/pm/UserJourneyLogger.java b/services/core/java/com/android/server/pm/UserJourneyLogger.java
-index 75b7455e1..5a8923751 100644
+index 75b7455e1403e5cb32427c4aa3f4dd889e70782d..5a89237514ea515ceb2d48521e69372933d58d0a 100644
 --- a/services/core/java/com/android/server/pm/UserJourneyLogger.java
 +++ b/services/core/java/com/android/server/pm/UserJourneyLogger.java
 @@ -36,6 +36,7 @@ import android.annotation.UserIdInt;
@@ -140,10 +143,10 @@ index 75b7455e1..5a8923751 100644
              return userJourneySession;
          }
 diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
-index 95c62f310..68c0496e2 100644
+index 0c9f7b8862ea38569456a014c31e0bb51f739ddd..b75dc586afb6bdf8585cc30d2e84240153cf58bc 100644
 --- a/services/core/java/com/android/server/pm/UserManagerService.java
 +++ b/services/core/java/com/android/server/pm/UserManagerService.java
-@@ -6898,7 +6898,7 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -6902,7 +6902,7 @@ public class UserManagerService extends IUserManager.Stub {
          final int noneUserId = -1;
          final TimingsTraceAndSlog t = new TimingsTraceAndSlog();
          t.traceBegin("createUser-" + flags);
@@ -152,7 +155,7 @@ index 95c62f310..68c0496e2 100644
          UserInfo newUser = null;
          try {
              newUser = createUserInternalUncheckedNoTracing(name, userType, flags, parentId,
-@@ -8496,6 +8496,10 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -8500,6 +8500,10 @@ public class UserManagerService extends IUserManager.Stub {
      private void addUserDataLU(UserData userData) {
          UserManager.invalidateCacheOnUserListChange();
          mUsers.put(userData.info.id, userData);
@@ -164,7 +167,7 @@ index 95c62f310..68c0496e2 100644
  
      /**
 diff --git a/services/tests/servicestests/src/com/android/server/pm/UserJourneyLoggerTest.java b/services/tests/servicestests/src/com/android/server/pm/UserJourneyLoggerTest.java
-index 2da554a58..48a914edd 100644
+index 2da554a58345aa604816a3ad4a1aa5316bdfed77..48a914eddf2f2e73f5798b21519aaf00b3589eae 100644
 --- a/services/tests/servicestests/src/com/android/server/pm/UserJourneyLoggerTest.java
 +++ b/services/tests/servicestests/src/com/android/server/pm/UserJourneyLoggerTest.java
 @@ -40,6 +40,10 @@ import static com.android.server.pm.UserJourneyLogger.USER_LIFECYCLE_EVENT_USER_
@@ -338,6 +341,3 @@ index 2da554a58..48a914edd 100644
      static class UserLifecycleJourneyReportedCaptor {
          ArgumentCaptor<Long> mSessionId = ArgumentCaptor.forClass(Long.class);
          ArgumentCaptor<Integer> mJourney = ArgumentCaptor.forClass(Integer.class);
--- 
-2.47.3
-

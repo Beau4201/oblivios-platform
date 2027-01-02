@@ -1,4 +1,4 @@
-From ada43a15ec907968d2f97840688726465526c9f5 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 16:38:15 +0100
 Subject: [PATCH] resolver: let a dot in a wire label not end the walk
@@ -12,12 +12,14 @@ Consumers: masksName is called by masksQuery (res_send.cpp, res_cache.cpp twice)
 and by the host test; isValidQueryDomain is removed, it had no other caller.
 Same pattern: the exit daemon's masklist.rs gets the same change; isValidDomain
 stays strict, it reads the list file.
+
+Patch-File: privacy/exit/0006-mask-dotted-labels
 ---
  ExitMaskList.cpp | 17 ++---------------
  1 file changed, 2 insertions(+), 15 deletions(-)
 
 diff --git a/ExitMaskList.cpp b/ExitMaskList.cpp
-index 8418480..c9edb3a 100644
+index 84184805dd25b74185e4fcec48528509b582cb9b..c9edb3aa27e70f4f7840afbcb120e777cebe6aa7 100644
 --- a/ExitMaskList.cpp
 +++ b/ExitMaskList.cpp
 @@ -35,20 +35,6 @@ bool isValidDomain(std::string_view d) {
@@ -51,6 +53,3 @@ index 8418480..c9edb3a 100644
      for (;;) {
          if (const Row* row = find(rest)) return row->company != 0;
          const size_t dot = rest.find('.');
--- 
-2.47.3
-

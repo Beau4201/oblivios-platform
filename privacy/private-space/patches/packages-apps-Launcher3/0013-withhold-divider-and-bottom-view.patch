@@ -14,6 +14,8 @@ Doors: node, events and counts of the list.
 Kept: the wrapper keeps the view with its profile and asks again at a change of the switch; a view that goes back to a list with sections of its own is released at its bind.
 Failures: a profile that is not known any more counts as closed.
 States: space with and without main sections, hidden (no item), being removed (withheld), opted in (shown).
+
+Patch-File: privacy/private-space/0013-withhold-divider-and-bottom-view
 ---
  .../launcher3/allapps/AllAppsGridAdapter.java |  3 +--
  .../allapps/AlphabeticalAppsList.java         | 14 +++-------
@@ -22,7 +24,7 @@ States: space with and without main sections, hidden (no item), being removed (w
  4 files changed, 49 insertions(+), 17 deletions(-)
 
 diff --git a/src/com/android/launcher3/allapps/AllAppsGridAdapter.java b/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
-index dd71daa..8c94132 100644
+index dd71daad484c144eb6ed19d212c72f4a5ee29841..8c941327a87a68f335762d1b55b54d75c0ddcfc1 100644
 --- a/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
 +++ b/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
 @@ -165,8 +165,7 @@ public class AllAppsGridAdapter extends BaseAllAppsAdapter {
@@ -36,7 +38,7 @@ index dd71daa..8c94132 100644
              } else if (item.itemInfo != null && isViewType(item.viewType, VIEW_TYPE_MASK_ICON)) {
                  user = item.itemInfo instanceof PrivateSpaceInstallAppButtonInfo button
 diff --git a/src/com/android/launcher3/allapps/AlphabeticalAppsList.java b/src/com/android/launcher3/allapps/AlphabeticalAppsList.java
-index 54716e0..09058c3 100644
+index 54716e03f193661ba75d4e32b51df7d66267842b..09058c34d54fe7fe743009e0b1806a9c13026d97 100644
 --- a/src/com/android/launcher3/allapps/AlphabeticalAppsList.java
 +++ b/src/com/android/launcher3/allapps/AlphabeticalAppsList.java
 @@ -126,9 +126,6 @@ public class AlphabeticalAppsList implements AllAppsStore.OnUpdateListener {
@@ -84,7 +86,7 @@ index 54716e0..09058c3 100644
                          mFastScrollerSections.get(mFastScrollerSections.size() - 1).sectionName,
                          position++));
 diff --git a/src/com/android/launcher3/allapps/BaseAllAppsAdapter.java b/src/com/android/launcher3/allapps/BaseAllAppsAdapter.java
-index e77c1f1..398de12 100644
+index e77c1f1cb0705c35070cba96294e7060d29394b6..398de1277453a2d3cb46726971ca2000a6f5b0a6 100644
 --- a/src/com/android/launcher3/allapps/BaseAllAppsAdapter.java
 +++ b/src/com/android/launcher3/allapps/BaseAllAppsAdapter.java
 @@ -49,8 +49,11 @@ import com.android.launcher3.model.data.AppInfo;
@@ -153,7 +155,7 @@ index e77c1f1..398de12 100644
          int layout = mActivityContext.getDeviceProfile().inv.enableTwoLinesInAllApps
                  ? R.layout.all_apps_icon_twoline : R.layout.all_apps_icon;
 diff --git a/tests/multivalentTests/src/com/android/launcher3/allapps/AlphabeticalAppsListTest.java b/tests/multivalentTests/src/com/android/launcher3/allapps/AlphabeticalAppsListTest.java
-index 9e6c69d..25637cf 100644
+index 9e6c69d3efd9ac9371fa695057862c19d74ae5fe..25637cf13ba41fd5604ae0ca86e59b5c5369396f 100644
 --- a/tests/multivalentTests/src/com/android/launcher3/allapps/AlphabeticalAppsListTest.java
 +++ b/tests/multivalentTests/src/com/android/launcher3/allapps/AlphabeticalAppsListTest.java
 @@ -16,6 +16,7 @@
@@ -208,6 +210,3 @@ index 9e6c69d..25637cf 100644
      }
  
      @Test
--- 
-2.47.3
-

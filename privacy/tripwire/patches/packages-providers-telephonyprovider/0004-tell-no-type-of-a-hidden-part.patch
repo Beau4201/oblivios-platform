@@ -1,4 +1,4 @@
-From 127b7199bd78b976f61c1cdb0a48cf2aacc5a2d2 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 17:15:55 +0100
 Subject: [PATCH] tripwire: tell no app the type of an MMS part that it may not
@@ -28,41 +28,27 @@ through the four that ask.
 States: Tripwire off, or an app with a grant for the one part: the real type.
 Failures: a decoy that cannot be built throws, and no real type is told.
 Tests: MessageTypesTest in the package decoy-provider, on the real provider.
+
+Patch-File: privacy/tripwire/0004-tell-no-type-of-a-hidden-part
 ---
- .../android/providers/telephony/MmsProvider.java    | 13 +++++++++++++
- 1 file changed, 13 insertions(+)
+ src/com/android/providers/telephony/MmsProvider.java | 7 +++++++
+ 1 file changed, 7 insertions(+)
 
 diff --git a/src/com/android/providers/telephony/MmsProvider.java b/src/com/android/providers/telephony/MmsProvider.java
-index 22debe3..c22292e 100644
+index 18adabd90a0f86cbcabc4ef2b836df22d2dd42d3..b71bc152f26a01b9e53d75d36a6a711e75bb3f43 100644
 --- a/src/com/android/providers/telephony/MmsProvider.java
 +++ b/src/com/android/providers/telephony/MmsProvider.java
-@@ -630,6 +630,10 @@ public class MmsProvider extends ContentProvider {
+@@ -613,6 +613,13 @@ public class MmsProvider extends ContentProvider {
              case MMS_OUTBOX_ID:
                  return VND_ANDROID_MMS;
              case MMS_PART_ID: {
-+                // ObliviOS Tripwire (ADR-530): the decoy has no MMS part; this is the answer for an unused id
-+                if (TripwireMessages.served(this).isPresent()) {
++                // ObliviOS (ADR-530): the answer for an unused id. The decoy has no MMS part; a caller without
++                // a name is one that may not read the part, or the system, which asks for an intent of any app.
++                // Not TripwireDecoy.callingPackage, which has no name for an app with the uid of this provider
++                // (the MMS service); the provider does not ask itself for a type
++                if (getCallingPackage() == null || TripwireMessages.served(this).isPresent()) {
 +                    return "*/*";
 +                }
                  Cursor cursor = mOpenHelper.getReadableDatabase().query(
                          TABLE_PART, new String[] { Part.CONTENT_TYPE },
                          Part._ID + " = ?", new String[] { uri.getLastPathSegment() },
-@@ -657,6 +661,15 @@ public class MmsProvider extends ContentProvider {
-         }
-     }
- 
-+    /**
-+     * ObliviOS (ADR-530): who may not read a part is not told what it holds, with or without
-+     * Tripwire: the answer is that of an unused id.
-+     */
-+    @Override
-+    public String getTypeAnonymous(Uri uri) {
-+        return sURLMatcher.match(uri) == MMS_PART_ID ? "*/*" : super.getTypeAnonymous(uri);
-+    }
-+
-     @Override
-     public Uri insert(Uri uri, ContentValues values) {
-         long startTime = SystemClock.elapsedRealtime();
--- 
-2.47.3
-

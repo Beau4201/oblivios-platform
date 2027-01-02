@@ -1,4 +1,4 @@
-From 473574279a7888d81b2178948641aa145fbb9e8a Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sat, 26 Dec 2026 04:10:05 +0100
 Subject: [PATCH] tripwire: open the files of the decoy people as real ones
@@ -41,12 +41,14 @@ a served app writes is read to its end and dropped, as other writes are.
 Tests: sameFiles and filesOfTheOwnerStayHidden in PeopleTwinTest. The
 resolver of the vCard on this thread has no run: that of the test host
 goes by the registry of the test.
+
+Patch-File: privacy/tripwire/0017-open-the-files-of-the-decoy-people
 ---
  .../providers/contacts/ContactsProvider2.java | 55 +++++++++++--------
  1 file changed, 33 insertions(+), 22 deletions(-)
 
 diff --git a/src/com/android/providers/contacts/ContactsProvider2.java b/src/com/android/providers/contacts/ContactsProvider2.java
-index e1488b1..104782e 100644
+index e1488b1839180b5ecc61ac83cb3d7bfcc6cc0dfd..104782e39b0e62ccf11fa7e670c4de376cc0e616 100644
 --- a/src/com/android/providers/contacts/ContactsProvider2.java
 +++ b/src/com/android/providers/contacts/ContactsProvider2.java
 @@ -6685,7 +6685,7 @@ public class ContactsProvider2 extends AbstractContactsProvider
@@ -185,6 +187,3 @@ index e1488b1..104782e 100644
          Writer writer = null;
          final Uri rawContactsUri;
          if (mapsToProfileDb(uri)) {
--- 
-2.47.3
-

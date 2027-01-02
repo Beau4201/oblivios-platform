@@ -1,4 +1,4 @@
-From 55de4a80a0c76133b47f84e428a23d3df60e141e Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sat, 2 Jan 2027 02:24:14 +0100
 Subject: [PATCH] fix: let contacts read the scopes of a slot app (PRF-036)
@@ -10,14 +10,15 @@ them for a profile of its own user (ADR-371). It gets no write and no read of an
 Consumers: init in GosPackageStatePermissions.java runs once at boot; the permission answers the reads of ContactsProvider (getCallerGosPackageState, notifyChangeCallbacks), ScopedContactsProvider.checkAccess, ContactScopesUiHelper and TripwirePeople, which took null for no scopes. The init in OverlayManagerServiceImpl.java is another method of that name.
 Same pattern: crossUserPermission in GosPackageStatePermission.java is the setter and is unchanged; the media provider lacks the same read and is fixed as PRF-045.
 Failures: a refused read still answers null.
+
+Patch-File: privacy/app-profiles/0103-let-contacts-read-scopes-of-a-slot-app
 ---
  .../server/pm/GosPackageStatePermissions.java |   2 +
  .../pm/GosPackageStatePermissionsTest.java    | 106 ++++++++++++++++++
  2 files changed, 108 insertions(+)
- create mode 100644 services/tests/servicestests/src/com/android/server/pm/GosPackageStatePermissionsTest.java
 
 diff --git a/services/core/java/com/android/server/pm/GosPackageStatePermissions.java b/services/core/java/com/android/server/pm/GosPackageStatePermissions.java
-index 66a2b81..ed544b7 100644
+index 66a2b817c80a75d0f6bcc8bdaa912d2800536f5a..ed544b738e27fcce8c2cdc9bb803e4dde60a7fba 100644
 --- a/services/core/java/com/android/server/pm/GosPackageStatePermissions.java
 +++ b/services/core/java/com/android/server/pm/GosPackageStatePermissions.java
 @@ -106,6 +106,8 @@ class GosPackageStatePermissions {
@@ -31,7 +32,7 @@ index 66a2b81..ed544b7 100644
                  .readFlags(STORAGE_SCOPES_ENABLED, CONTACT_SCOPES_ENABLED)
 diff --git a/services/tests/servicestests/src/com/android/server/pm/GosPackageStatePermissionsTest.java b/services/tests/servicestests/src/com/android/server/pm/GosPackageStatePermissionsTest.java
 new file mode 100644
-index 0000000..f3e6f2b
+index 0000000000000000000000000000000000000000..f3e6f2bda48c59434f39db58659d729016c5e709
 --- /dev/null
 +++ b/services/tests/servicestests/src/com/android/server/pm/GosPackageStatePermissionsTest.java
 @@ -0,0 +1,106 @@
@@ -141,6 +142,3 @@ index 0000000..f3e6f2b
 +                UserHandle.getUid(SLOT, mAppIds.get(provider)), PID, APP_ID, OWNER, false));
 +    }
 +}
--- 
-2.47.3
-

@@ -1,4 +1,4 @@
-From cb42836b3162e9c3a664ebad2855a0c19e318dde Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: rebase <rebase@invalid>
 Date: Tue, 29 Dec 2026 17:34:33 +0100
 Subject: [PATCH] test: hold what ends a selection of the AirPods (REB-157)
@@ -11,12 +11,14 @@ Consumers: none, tests only.
 Same pattern: the other eleven guards of the tracker have a case already.
 Tests: AirPodsRouteTrackerTest on the host with JUnit: 29 pass, and each of 14
 planted errors fails one.
+
+Patch-File: airpods/0025-test-what-ends-a-selection
 ---
  .../btservice/AirPodsRouteTrackerTest.java    | 34 +++++++++++++++++++
  1 file changed, 34 insertions(+)
 
 diff --git a/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsRouteTrackerTest.java b/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsRouteTrackerTest.java
-index e58c123..3d0e3df 100644
+index e58c12356d73ca551f6da0373cdea66cd333531e..3d0e3dfbc3ed9fd59c2acee2d6ae81dbe0949658 100644
 --- a/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsRouteTrackerTest.java
 +++ b/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsRouteTrackerTest.java
 @@ -314,6 +314,40 @@ public class AirPodsRouteTrackerTest {
@@ -60,6 +62,3 @@ index e58c123..3d0e3df 100644
      @Test
      public void forget_clearsAllConnectGateAndOverrideFlags() {
          mTracker.holdConnectA2dp(A);
--- 
-2.47.3
-

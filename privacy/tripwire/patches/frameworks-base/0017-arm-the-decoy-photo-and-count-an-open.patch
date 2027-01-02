@@ -1,4 +1,4 @@
-From db4f8145c3cce61e01111493c15fbb28a333a7ab Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 23 Dec 2026 20:55:22 +0100
 Subject: [PATCH] tripwire: arm the decoy photo and count an app that opens it
@@ -14,12 +14,14 @@ one more call for user 0; getOverview, read by the Exit app pages, posts
 the arming and returns what it returned before; enqueueTouch is called as
 the other receivers call it.
 Same pattern: the receiver of Passwords checks the sender the same way.
+
+Patch-File: privacy/tripwire/0017-arm-the-decoy-photo-and-count-an-open
 ---
- .../server/tripwire/TripwireService.java      | 67 +++++++++++++++++++
- 1 file changed, 67 insertions(+)
+ .../server/tripwire/TripwireService.java      | 104 ++++++++++++++++++
+ 1 file changed, 104 insertions(+)
 
 diff --git a/services/core/java/com/android/server/tripwire/TripwireService.java b/services/core/java/com/android/server/tripwire/TripwireService.java
-index 22cffe9..eac0555 100644
+index 22cffe997a03f0e3bd34e1f6379d63e76b9d327f..5cf66bd332e7449b3ec7b630ad07e6c370636597 100644
 --- a/services/core/java/com/android/server/tripwire/TripwireService.java
 +++ b/services/core/java/com/android/server/tripwire/TripwireService.java
 @@ -12,6 +12,7 @@ import android.content.BroadcastReceiver;
@@ -46,7 +48,14 @@ index 22cffe9..eac0555 100644
  import android.util.AtomicFile;
  import android.util.EventLog;
  import android.util.Slog;
-@@ -93,6 +96,10 @@ public final class TripwireService extends ITripwireService.Stub {
+@@ -88,11 +91,17 @@ public final class TripwireService extends ITripwireService.Stub {
+ 
+     private static final int MAX_QUEUE_DEPTH = 256;
+     private static final long HISTORY_FLUSH_INTERVAL_MS = 5 * 60_000L;
++    private static final long DECOY_RETRY_MS = 60_000L;
++    private static final int DECOY_RETRY_MAX_MINUTES = 60;
+     private static final String PASSWORDS_PACKAGE = "org.oblivios.passwords";
+     private static final String ACTION_PASSWORDS_DECOY =
              "org.oblivios.action.TRIPWIRE_PASSWORDS_DECOY";
      private static final String EXTRA_TARGET_PACKAGE = "org.oblivios.extra.TARGET_PACKAGE";
      private static final String EXTRA_FILLED = "org.oblivios.extra.FILLED";
@@ -57,7 +66,19 @@ index 22cffe9..eac0555 100644
      private static final int BASELINE_FLAGS = PackageManager.GET_PERMISSIONS
              | PackageManager.MATCH_DIRECT_BOOT_AWARE | PackageManager.MATCH_DIRECT_BOOT_UNAWARE;
  
-@@ -295,6 +302,16 @@ public final class TripwireService extends ITripwireService.Stub {
+@@ -190,6 +199,11 @@ public final class TripwireService extends ITripwireService.Stub {
+         }
+     };
+ 
++    // Worker thread only: a word to MediaProvider that got no answer is said again.
++    private boolean mDecoyArmPending;
++    private int mDecoyFailures;
++    private final Runnable mDecoyRetry = () -> sendDecoyFile(mDecoyArmPending);
++
+     private final Runnable mFlushRunnable = () -> {
+         flushAllHistoryLockedSafe();
+         scheduleHistoryFlush();
+@@ -295,6 +309,16 @@ public final class TripwireService extends ITripwireService.Stub {
              }
          }, new IntentFilter(ACTION_PASSWORDS_DECOY), null, mHandler, Context.RECEIVER_EXPORTED);
  
@@ -74,7 +95,7 @@ index 22cffe9..eac0555 100644
          registerAppOpsWatchers();
          scheduleHistoryFlush();
      }
-@@ -349,6 +366,9 @@ public final class TripwireService extends ITripwireService.Stub {
+@@ -349,6 +373,9 @@ public final class TripwireService extends ITripwireService.Stub {
          mHandler.post(() -> {
              loadUserOnUnlock(userId);
              refreshBaselinesOnWorker(userId);
@@ -84,7 +105,7 @@ index 22cffe9..eac0555 100644
          });
      }
  
-@@ -483,6 +503,7 @@ public final class TripwireService extends ITripwireService.Stub {
+@@ -483,6 +510,7 @@ public final class TripwireService extends ITripwireService.Stub {
          enforceManage();
          long token = Binder.clearCallingIdentity();
          try {
@@ -92,7 +113,16 @@ index 22cffe9..eac0555 100644
              Set<Integer> users = ownerAndSlotUserIds();
              List<TripwireStore.AppSnapshot> snaps = mStore.snapshotForUsers(users);
              TripwireAppSummary[] out = new TripwireAppSummary[snaps.size()];
-@@ -1083,6 +1104,52 @@ public final class TripwireService extends ITripwireService.Stub {
+@@ -626,6 +654,8 @@ public final class TripwireService extends ITripwireService.Stub {
+                 mPolicy = mPolicy.withDefaultBait(enabled);
+                 writeConfigLocked(mPolicy);
+             }
++            // The switch plants or removes the decoy photo at once
++            mHandler.post(() -> pushDecoyFile(enabled));
+             EventLog.writeEvent(EVENT_TRIPWIRE_DECOY_CHANGED, SurfaceCatalog.SURFACE_FILES_MEDIA,
+                     enabled ? DecoyPolicy.DECOY_BAIT : DecoyPolicy.DECOY_OFF);
+         } finally {
+@@ -1083,6 +1113,80 @@ public final class TripwireService extends ITripwireService.Stub {
                  false, filled, filled, false, false);
      }
  
@@ -120,10 +150,24 @@ index 22cffe9..eac0555 100644
 +
 +    /**
 +     * ObliviOS (ADR-472): tells MediaProvider of the owner which apps the decoy photo is kept
-+     * from. With arm the photo is planted: only the owner opening Tripwire does that, whose page
-+     * states what it is. Call on the worker thread.
++     * from. With arm the photo is planted: the owner opening Tripwire does that, whose page
++     * states what it is, and turning the switch on in the settings. With the switch off the
++     * photo is removed (ADR-510). Call on the worker thread.
 +     */
 +    private void pushDecoyFile(boolean arm) {
++        // A new word starts its own count: MediaProvider was away long before it, and may answer the next try.
++        mDecoyFailures = 0;
++        sendDecoyFile(arm);
++    }
++
++    private void sendDecoyFile(boolean arm) {
++        if (!mOwnerUnlocked) {
++            // The switch of the owner is not read yet: nothing is planted on a guess.
++            return;
++        }
++        // an arm that got no answer stays asked for until one does
++        arm |= mDecoyArmPending;
++        final boolean enabled = mPolicy.defaultBaitEnabled();
 +        List<String> hidden = new ArrayList<>();
 +        for (ApplicationInfo app : mContext.getPackageManager()
 +                .getInstalledApplicationsAsUser(0, UserHandle.USER_SYSTEM)) {
@@ -132,13 +176,27 @@ index 22cffe9..eac0555 100644
 +            }
 +        }
 +        Bundle extras = new Bundle();
-+        extras.putBoolean("arm", arm);
++        extras.putBoolean("arm", arm && enabled);
++        // ADR-510: the switch is off, so the photo is to be gone
++        extras.putBoolean("remove", !enabled);
 +        extras.putStringArray("hidden", hidden.toArray(new String[0]));
++        Bundle answer = null;
 +        try {
-+            mContext.getContentResolver()
++            answer = mContext.getContentResolver()
 +                    .call(MediaStore.AUTHORITY, "oblivios_tripwire_arm", null, extras);
 +        } catch (RuntimeException e) {
 +            Slog.w(TAG, "decoy photo not set", e);
++        }
++        mHandler.removeCallbacks(mDecoyRetry);
++        if (answer != null) {
++            mDecoyArmPending = false;
++            mDecoyFailures = 0;
++        } else {
++            // MediaProvider may be restarting: it would keep its older list of hidden apps. Said again until it answers,
++            // a minute later each time and at most an hour apart.
++            mDecoyArmPending |= arm;
++            mDecoyFailures = Math.min(mDecoyFailures + 1, DECOY_RETRY_MAX_MINUTES);
++            mHandler.postDelayed(mDecoyRetry, mDecoyFailures * DECOY_RETRY_MS);
 +        }
 +    }
 +

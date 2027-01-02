@@ -182,3 +182,58 @@ Conflict surface on a new upstream release: `PermissionMonitor` (the lambda of `
 ## Move to `2026122600`: the API check (2027-01-01)
 
 `frameworks-base` `0074` uses `@Hide` for the added method, as upstream's API check refuses the javadoc tag.
+
+## Folded patches
+
+Folded by the conversion to git branches on 2026122600 (ADR-575); `-`: a later patch took all of it back, so neither
+is left. A number above that is listed here names a file that is gone; `retired-patches.tsv` holds the whole list.
+
+| Gone | Now in |
+|---|---|
+| `patches/frameworks-base/0007-persona-salt-without-string-format.patch` | `patches/frameworks-base/0004-persona-location.patch` |
+| `patches/frameworks-base/0010-clear-gone-packages-at-boot.patch` | `patches/frameworks-base/0008-retry-failed-mirrors-keep-automatic-places.patch` |
+| `patches/frameworks-base/0013-withhold-position-when-no-persona.patch` | `patches/frameworks-base/0012-isolated-defaults-for-apps-without-entry.patch` |
+| `patches/frameworks-base/0021-platform-signed-keeps-baseline-sensors.patch` | `patches/frameworks-base/0020-platform-signed-gets-no-persona.patch` |
+| `patches/frameworks-base/0022-allowlist-settings-permission.patch` | `patches/frameworks-base/0003-settings-holds-read-profile-permission.patch` |
+| `patches/frameworks-base/0026-platform-signed-identity-system.patch` | `patches/frameworks-base/0025-identity-answer-custom-on-difference.patch` |
+| `patches/frameworks-base/0028-emergency-holds-standing-fix.patch` | `patches/frameworks-base/0027-standing-fix-without-real-fix.patch` |
+| `patches/frameworks-base/0032-stops-at-once-and-after-retry.patch` | `patches/frameworks-base/0030-revoked-ledger-gives-back.patch` |
+| `patches/frameworks-base/0033-successful-mirror-stops-leftovers.patch` | `patches/frameworks-base/0030-revoked-ledger-gives-back.patch` |
+| `patches/frameworks-base/0045-broadcast-asks-twice.patch` | `patches/frameworks-base/0044-persona-service-state-broadcast.patch` |
+| `patches/frameworks-base/0049-geofence-outside-lock.patch` | `patches/frameworks-base/0037-audit-fixes-round-one.patch` |
+| `patches/frameworks-base/0055-read-no-place-file-in-delivery-check.patch` | `patches/frameworks-base/0043-one-position-rule.patch` |
+| `patches/frameworks-base/0056-ask-withheld-on-both-sides.patch` | `patches/frameworks-base/0052-withhold-network-broadcasts.patch` |
+| `patches/frameworks-base/0059-name-decision-in-space-comment.patch` | `patches/frameworks-base/0042-location-one-set.patch` |
+| `patches/frameworks-base/0060-keep-every-value-of-merge-window.patch` | `patches/frameworks-base/0054-own-entry-notices.patch` |
+| `patches/frameworks-base/0063-read-no-data-file-in-a-query.patch` | `patches/frameworks-base/0062-answer-app-from-one-rule-state.patch` |
+| `patches/frameworks-base/0066-tell-no-entry-of-another-list.patch` | `patches/frameworks-base/0061-send-each-notice-with-its-change.patch` |
+| `patches/frameworks-base/0070-leave-system-uids-their-permission.patch` | `patches/frameworks-base/0068-hold-back-before-apply.patch` |
+| `patches/frameworks-base/0073-correct-persona-format-comment.patch` | `patches/frameworks-base/0036-key-by-full-uid-resolve-all-users.patch` |
+| `patches/frameworks-base/0074-hide-added-method-with-the-annotation.patch` | `patches/frameworks-base/0011-no-real-operator-in-persona-broadcasts.patch` |
+| `patches/frameworks-native/0012-say-what-direct-check-misses.patch` | `patches/frameworks-native/0006-substituted-air-pressure-and-phase.patch` |
+| `patches/frameworks-native/0014-read-no-mode-file-while-sending.patch` | `patches/frameworks-native/0010-sensor-mode-file-bound-and-lock.patch` |
+| `patches/frameworks-native/0015-name-what-enable-sends.patch` | `patches/frameworks-native/0013-read-mode-table-before-lock.patch` |
+| `patches/packages-modules-bluetooth/0002-persona-salt-without-string-format.patch` | `patches/packages-modules-bluetooth/0001-no-scan-result-for-persona-apps.patch` |
+| `patches/packages-modules-bluetooth/0003-keep-last-persona-table-on-read-error.patch` | `patches/packages-modules-bluetooth/0001-no-scan-result-for-persona-apps.patch` |
+| `patches/packages-modules-bluetooth/0006-periodic-sync-request-fails-for-persona.patch` | `patches/packages-modules-bluetooth/0005-persona-without-place-is-persona.patch` |
+| `patches/packages-modules-bluetooth/0011-trusted-chain-only.patch` | `patches/packages-modules-bluetooth/0009-walk-attribution-chain.patch` |
+| `patches/packages-modules-bluetooth/0013-correct-persona-format-comment.patch` | `patches/packages-modules-bluetooth/0007-key-persona-file-by-full-uid.patch` |
+| `patches/packages-modules-connectivity/0003-persona-without-place-is-persona.patch` | `patches/packages-modules-connectivity/0002-redact-wifi-details-for-persona.patch` |
+| `patches/packages-modules-connectivity/0005-sync-persona-file-and-reader.patch` | `patches/packages-modules-connectivity/0002-redact-wifi-details-for-persona.patch` |
+| `patches/packages-modules-connectivity/0007-correct-persona-format-comment.patch` | `patches/packages-modules-connectivity/0004-key-preferences-by-full-uid.patch` |
+| `patches/packages-modules-uwb/0002-walk-attribution-chain.patch` | `patches/packages-modules-uwb/0001-refuse-uwb-ranging-for-persona.patch` |
+| `patches/packages-modules-uwb/0003-correct-persona-format-comment.patch` | `patches/packages-modules-uwb/0001-refuse-uwb-ranging-for-persona.patch` |
+| `patches/packages-modules-wifi/0002-persona-salt-without-string-format.patch` | `patches/packages-modules-wifi/0001-no-real-access-points-for-persona.patch` |
+| `patches/packages-modules-wifi/0003-keep-last-persona-table-on-read-error.patch` | `patches/packages-modules-wifi/0001-no-real-access-points-for-persona.patch` |
+| `patches/packages-modules-wifi/0005-drop-stray-work-note.patch` | `patches/packages-modules-wifi/0004-refuse-location-gated-access-for-persona.patch` |
+| `patches/packages-modules-wifi/0006-refuse-nearby-wifi-devices-for-persona.patch` | `patches/packages-modules-wifi/0004-refuse-location-gated-access-for-persona.patch` |
+| `patches/packages-modules-wifi/0011-trusted-chain-only.patch` | `patches/packages-modules-wifi/0010-walk-attribution-chain.patch` |
+| `patches/packages-modules-wifi/0012-persona-country-app-op.patch` | `patches/packages-modules-wifi/0009-audit-fixes.patch` |
+| `patches/packages-modules-wifi/0013-correct-persona-format-comment.patch` | `patches/packages-modules-wifi/0008-key-persona-file-by-full-uid.patch` |
+| `patches/packages-services-Telephony/0002-persona-salt-without-string-format.patch` | `patches/packages-services-Telephony/0001-persona-gets-cells-of-its-place.patch` |
+| `patches/packages-services-Telephony/0003-keep-last-persona-table-on-read-error.patch` | `patches/packages-services-Telephony/0001-persona-gets-cells-of-its-place.patch` |
+| `patches/packages-services-Telephony/0005-parse-cell-data-without-regex.patch` | `patches/packages-services-Telephony/0001-persona-gets-cells-of-its-place.patch` |
+| `patches/packages-services-Telephony/0010-pad-three-digit-mnc-per-mcc.patch` | `patches/packages-services-Telephony/0009-audit-fixes.patch` |
+| `patches/packages-services-Telephony/0012-correct-persona-format-comment.patch` | `patches/packages-services-Telephony/0008-key-persona-file-by-full-uid.patch` |
+| `patches/system-sepolicy/0002-telephony-and-bluetooth-read-persona-file.patch` | `patches/system-sepolicy/0001-policy-service-and-data-file-type.patch` |
+| `patches/system-sepolicy/0004-init-outside-data-file-neverallow.patch` | `patches/system-sepolicy/0001-policy-service-and-data-file-type.patch` |

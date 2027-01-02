@@ -1,16 +1,17 @@
-From 1aaa1ea1a7c9aea6a08d03ea32bf36f253f84904 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Tue, 15 Dec 2026 05:27:13 +0100
-Subject: [PATCH 2/3] oblivios: default immediate session end on lock for
- private space
+Subject: [PATCH] oblivios: default immediate session end on lock for private
+ space
 
+Patch-File: privacy/private-space/0002-end-session-on-lock-by-default
 ---
  .../android/ext/settings/BoolSetting.java     | 34 +++++++++++++++++--
  .../android/ext/settings/ExtSettings.java     | 32 +++++++++++++++--
  2 files changed, 62 insertions(+), 4 deletions(-)
 
 diff --git a/core/java/android/ext/settings/BoolSetting.java b/core/java/android/ext/settings/BoolSetting.java
-index 7b59d0fdf..a1ef8b6e8 100644
+index 7b59d0fdf0d183f3ebef46cb1d642a30f868547f..a1ef8b6e8fc4f663643e4b338277c2356aecd515 100644
 --- a/core/java/android/ext/settings/BoolSetting.java
 +++ b/core/java/android/ext/settings/BoolSetting.java
 @@ -9,21 +9,44 @@ import android.annotation.NonNull;
@@ -90,7 +91,7 @@ index 7b59d0fdf..a1ef8b6e8 100644
          Function<Context, Boolean> supplier = defaultValueSupplier;
          if (supplier != null) {
 diff --git a/core/java/android/ext/settings/ExtSettings.java b/core/java/android/ext/settings/ExtSettings.java
-index 9eee71c88..9b9fea48f 100644
+index 9eee71c88064ed33d8d348391718ebbce50103b4..9b9fea48f54aa3acd5f8319a6e39609db6c7cc77 100644
 --- a/core/java/android/ext/settings/ExtSettings.java
 +++ b/core/java/android/ext/settings/ExtSettings.java
 @@ -5,7 +5,10 @@ import android.annotation.Hide;
@@ -145,6 +146,3 @@ index 9eee71c88..9b9fea48f 100644
 +        }
 +    }
  }
--- 
-2.47.3
-

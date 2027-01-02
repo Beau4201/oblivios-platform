@@ -1,7 +1,8 @@
-From ff71fed64b4ef58fe47f361096da7dc88f25a50a Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sat, 26 Dec 2026 05:31:59 +0100
-Subject: [PATCH] fix(app-profiles): make no group of certificates for a hidden profile (AP-AUD-75)
+Subject: [PATCH] fix(app-profiles): make no group of certificates for a hidden
+ profile (AP-AUD-75)
 
 The page of trusted credentials made an empty group for each profile and took
 its headings and the open or closed list from the number of groups. With a
@@ -18,12 +19,14 @@ Doors: both tabs, which share the code.
 Kept: nothing.
 Failures: a profile that goes in between counts as hidden.
 Test: certificatesHaveNoGroupOfAHiddenProfile in settings-apps/test.
+
+Patch-File: privacy/app-profiles/0037-make-no-group-of-certificates-for-a-hidden-profile
 ---
  src/com/android/settings/TrustedCredentialsFragment.java | 3 +++
  1 file changed, 3 insertions(+)
 
 diff --git a/src/com/android/settings/TrustedCredentialsFragment.java b/src/com/android/settings/TrustedCredentialsFragment.java
-index 669e9ce..8ebca52 100644
+index 669e9ceb904c96ae0f1a9beaf32838eead14fb56..8ebca520ecf828fe5b4b596d93e1c6ba688de675 100644
 --- a/src/com/android/settings/TrustedCredentialsFragment.java
 +++ b/src/com/android/settings/TrustedCredentialsFragment.java
 @@ -712,6 +712,9 @@ public class TrustedCredentialsFragment extends ObservableFragment
@@ -36,6 +39,3 @@ index 669e9ce..8ebca52 100644
                      mCertHoldersByUserId.put(profile.getIdentifier(), new ArrayList<>());
                  }
              }
--- 
-2.47.3
-

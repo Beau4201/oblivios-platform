@@ -1,8 +1,8 @@
-From aae10d5840613fbbfef70446fb000151331f06c4 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 16 Dec 2026 05:00:04 +0100
-Subject: [PATCH 3/3] oblivios: prune legacy domain verification state of a
- removed user or package
+Subject: [PATCH] oblivios: prune legacy domain verification state of a removed
+ user or package
 
 DomainVerificationService.clearUser, clearPackage and clearPackageForUser
 removed state from mSettings and mAttachedPkgStates but never from
@@ -20,13 +20,15 @@ state array.
 clearUser also runs for a new user id and for reset of app preferences; the
 legacy state of that user is dropped there too. It only feeds a one-time
 migration that the class documents as best effort.
+
+Patch-File: privacy/private-space/0003-prune-legacy-domain-verification-on-removal
 ---
- .../domain/DomainVerificationLegacySettings.java   | 49 +++++++++++++++++++++-
- .../verify/domain/DomainVerificationService.java   |  3 ++
+ .../DomainVerificationLegacySettings.java     | 49 ++++++++++++++++++-
+ .../domain/DomainVerificationService.java     |  3 ++
  2 files changed, 51 insertions(+), 1 deletion(-)
 
 diff --git a/services/core/java/com/android/server/pm/verify/domain/DomainVerificationLegacySettings.java b/services/core/java/com/android/server/pm/verify/domain/DomainVerificationLegacySettings.java
-index 9fb8297..0753582 100644
+index 9fb82976da68ab4b780ded056a7c803b03c91b91..07535823125c860ffcabb3203e04c729af65250f 100644
 --- a/services/core/java/com/android/server/pm/verify/domain/DomainVerificationLegacySettings.java
 +++ b/services/core/java/com/android/server/pm/verify/domain/DomainVerificationLegacySettings.java
 @@ -106,6 +106,42 @@ public class DomainVerificationLegacySettings {
@@ -100,7 +102,7 @@ index 9fb8297..0753582 100644
              return attached;
          }
 diff --git a/services/core/java/com/android/server/pm/verify/domain/DomainVerificationService.java b/services/core/java/com/android/server/pm/verify/domain/DomainVerificationService.java
-index dee678e..be2f79f 100644
+index 977e6f13fddac3a5ed4e470e68b4023d69d8671c..adb462b823c3e95f010f354eeedc743afdb1224f 100644
 --- a/services/core/java/com/android/server/pm/verify/domain/DomainVerificationService.java
 +++ b/services/core/java/com/android/server/pm/verify/domain/DomainVerificationService.java
 @@ -1292,6 +1292,7 @@ public class DomainVerificationService extends SystemService
@@ -127,6 +129,3 @@ index dee678e..be2f79f 100644
          }
  
          mConnection.scheduleWriteSettings();
--- 
-2.47.3
-

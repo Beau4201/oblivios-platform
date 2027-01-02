@@ -1,4 +1,4 @@
-From 132d8b9adf3d6ec4a7ddb60cc4b324e488153916 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 20:26:49 +0100
 Subject: [PATCH] app-profiles: count the apps that the list shows (AP-AUD-54)
@@ -35,12 +35,14 @@ Failures: a query that finds nothing means that the user does not have the app.
 Left: an app of which a profile only has kept data, see AP-AUD-56.
 Test: privacy/app-profiles/settings-apps/test, numberOfAppsIsThatOfTheList and
 numberOfAppsIsTheSameWithoutTheHiddenUsers.
+
+Patch-File: privacy/app-profiles/0022-count-the-apps-that-the-list-shows
 ---
  .../settings/applications/AppCounter.java     | 25 +++++++++++++++++++
  1 file changed, 25 insertions(+)
 
 diff --git a/src/com/android/settings/applications/AppCounter.java b/src/com/android/settings/applications/AppCounter.java
-index 42bfaf3..c88ea04 100644
+index 438c7a3b792d4be0a682bf7938fd2bfeb02900a9..dfe823875644bcd6abff0b6a4e9a38653bf597f9 100644
 --- a/src/com/android/settings/applications/AppCounter.java
 +++ b/src/com/android/settings/applications/AppCounter.java
 @@ -27,8 +27,12 @@ import android.os.UserManager;
@@ -97,6 +99,3 @@ index 42bfaf3..c88ea04 100644
          return count;
      }
  
--- 
-2.47.3
-

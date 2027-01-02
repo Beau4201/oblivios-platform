@@ -1,19 +1,21 @@
-From f4a6c5b72f0d9413874f7bd97635d1e0a299963d Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Sat, 31 Oct 2026 21:01:33 +0100
 Subject: [PATCH] telephony: give a persona caller a service state without the
  real registrations
 
 getServiceStateForSlot answers an app with a persona with ServiceState.createPersonaCopy (frameworks-base 0011): no cell identities, no registered PLMN.
+
+Patch-File: privacy/compartments-profiles/0004-service-state-without-real-registrations
 ---
  src/com/android/phone/PhoneInterfaceManager.java | 6 ++++--
  1 file changed, 4 insertions(+), 2 deletions(-)
 
 diff --git a/src/com/android/phone/PhoneInterfaceManager.java b/src/com/android/phone/PhoneInterfaceManager.java
-index 439a74f..ed0d422 100644
+index d2cf61bcd42feefceda90004d92d3b9b67ef814a..765b85886a5cf6ee82c494545c5dde5f8b83e1ca 100644
 --- a/src/com/android/phone/PhoneInterfaceManager.java
 +++ b/src/com/android/phone/PhoneInterfaceManager.java
-@@ -8543,7 +8543,8 @@ public class PhoneInterfaceManager extends ITelephony.Stub {
+@@ -9046,7 +9046,8 @@ public class PhoneInterfaceManager extends ITelephony.Stub {
          }
  
          // ObliviOS (ADR-208): the service state of an app with a persona carries no cell and no area of the real radio
@@ -23,7 +25,7 @@ index 439a74f..ed0d422 100644
              renounceFineLocationAccess = true;
              renounceCoarseLocationAccess = true;
          }
-@@ -8612,7 +8613,8 @@ public class PhoneInterfaceManager extends ITelephony.Stub {
+@@ -9115,7 +9116,8 @@ public class PhoneInterfaceManager extends ITelephony.Stub {
              // the caller has.
              if (hasFinePermission || isCallingPackageDataService) return ss;
              if (hasCoarsePermission) return ss.createLocationInfoSanitizedCopy(false);
@@ -33,6 +35,3 @@ index 439a74f..ed0d422 100644
          } finally {
              Binder.restoreCallingIdentity(identity);
          }
--- 
-2.56.0
-

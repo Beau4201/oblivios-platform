@@ -10,15 +10,17 @@ record for every redirected authority while the caller's own provider is not
 published, also for a user that shares nothing with its parent. A system
 caller in such a user, the decoy set-up among them, then read and wrote the
 owner's contacts (DUR-177).
+
+Patch-File: privacy/app-profiles/0009-no-user0-provider-without-shared-media
 ---
  .../com/android/server/am/ContentProviderHelper.java | 12 +++++++-----
  1 file changed, 7 insertions(+), 5 deletions(-)
 
 diff --git a/services/core/java/com/android/server/am/ContentProviderHelper.java b/services/core/java/com/android/server/am/ContentProviderHelper.java
-index 30d1d08..ad12edc 100644
+index 5288616b21ca5b3a34cce6c73d0f8ec96091a823..78c33e3ab0bf15769c28dc124f879b9706d322da 100644
 --- a/services/core/java/com/android/server/am/ContentProviderHelper.java
 +++ b/services/core/java/com/android/server/am/ContentProviderHelper.java
-@@ -242,12 +242,14 @@ public class ContentProviderHelper {
+@@ -256,12 +256,14 @@ public class ContentProviderHelper {
                                          r == null ? callingUid : r.uid, cpr.mUid)) {
                          userId = UserHandle.USER_SYSTEM;
                          checkCrossUser = false;

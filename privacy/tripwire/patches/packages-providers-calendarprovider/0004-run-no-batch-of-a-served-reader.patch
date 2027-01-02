@@ -1,8 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 16:04:38 +0100
-Subject: [PATCH 2/2] fix: run no batch of a served calendar reader
- (TW2-REV-07)
+Subject: [PATCH] fix: run no batch of a served calendar reader (TW2-REV-07)
 
 applyBatch clears the Binder identity before its operations, so an assert
 operation queries as the provider and is answered from the real tables. The
@@ -13,15 +12,17 @@ Consumers: CalendarProvider2.applyBatch. A batch of an app that is not served
 runs as before; a served app is told it worked, whichever access it holds.
 Same pattern: the contacts, call log and messages batches keep the caller's
 identity, so their queries are answered by the decoy.
+
+Patch-File: privacy/tripwire/0004-run-no-batch-of-a-served-reader
 ---
  src/com/android/providers/calendar/CalendarProvider2.java | 6 ++++--
  1 file changed, 4 insertions(+), 2 deletions(-)
 
 diff --git a/src/com/android/providers/calendar/CalendarProvider2.java b/src/com/android/providers/calendar/CalendarProvider2.java
-index 7428cc6..2f206c9 100644
+index 338096368eecb882855b07bcce1878349776d48c..c7b8cc301827f93dd973595b0a67afdc431778f8 100644
 --- a/src/com/android/providers/calendar/CalendarProvider2.java
 +++ b/src/com/android/providers/calendar/CalendarProvider2.java
-@@ -2321,8 +2321,10 @@ public class CalendarProvider2 extends SQLiteContentProvider implements OnAccoun
+@@ -2334,8 +2334,10 @@ public class CalendarProvider2 extends SQLiteContentProvider implements OnAccoun
      public ContentProviderResult[] applyBatch(ArrayList<ContentProviderOperation> operations)
              throws OperationApplicationException {
          // ObliviOS Tripwire (ADR-474): the operations of a served app are not applied, so none of

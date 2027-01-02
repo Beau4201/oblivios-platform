@@ -1,4 +1,4 @@
-From e70e57f692e0bbe154202e895253b6373ba9ca4b Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 20:30:33 +0100
 Subject: [PATCH] compartments: let a new start cancel the summary read before
@@ -16,12 +16,14 @@ the user. No other launch is left in the file.
 Kept: starts and the summary live in the composition and go with it; the
 summary starts empty for another package or user. Main thread only.
 No run: no host test reaches the screen.
+
+Patch-File: privacy/exit/0014-cancel-older-summary-read
 ---
  .../app/appinfo/AppCompartmentsPreference.kt  | 23 ++++++++-----------
  1 file changed, 10 insertions(+), 13 deletions(-)
 
 diff --git a/src/com/android/settings/spa/app/appinfo/AppCompartmentsPreference.kt b/src/com/android/settings/spa/app/appinfo/AppCompartmentsPreference.kt
-index 0f9b2a5..f16d553 100644
+index 0f9b2a5ea0a7a2064a7af6a2d8043a4340ffbf82..f16d553e5836bbdefcb232c40edd6eb849228dbd 100644
 --- a/src/com/android/settings/spa/app/appinfo/AppCompartmentsPreference.kt
 +++ b/src/com/android/settings/spa/app/appinfo/AppCompartmentsPreference.kt
 @@ -17,10 +17,9 @@ import android.os.UserManager
@@ -70,6 +72,3 @@ index 0f9b2a5..f16d553 100644
      }
      Preference(object : PreferenceModel {
          override val title = stringResource(R.string.app_compartments_label)
--- 
-2.47.3
-

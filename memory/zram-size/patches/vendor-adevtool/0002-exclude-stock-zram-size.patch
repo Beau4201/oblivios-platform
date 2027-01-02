@@ -1,4 +1,4 @@
-From 9828c7386b17ce80f2ef0c89e14b6d07d7ddc1aa Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 14 Oct 2026 05:26:09 +0200
 Subject: [PATCH] memory: exclude the stock zram size by key
@@ -7,12 +7,14 @@ Dropping the value from sysprop-inclusion.yml left it an unknown entry, and
 adevtool includes unknown entries: generate-all on tag 2026100600 put
 mmd.zram.size=50% back into product.prop, a second value that fails
 post_process_props.py. Put it on the exclusion list.
+
+Patch-File: memory/zram-size/0002-exclude-stock-zram-size
 ---
  config/device/common/sysprop-exclusion.yml | 4 ++++
  1 file changed, 4 insertions(+)
 
 diff --git a/config/device/common/sysprop-exclusion.yml b/config/device/common/sysprop-exclusion.yml
-index 88bcc2c07..ee21abded 100644
+index 4dcd4e7a7695d578bf47734a7004a531d3446d7e..86804a2a3d239912fcabb16a3dd1a84358de3647 100644
 --- a/config/device/common/sysprop-exclusion.yml
 +++ b/config/device/common/sysprop-exclusion.yml
 @@ -1,4 +1,8 @@
@@ -24,6 +26,3 @@ index 88bcc2c07..ee21abded 100644
    - android.transparency.enabled = true
    - android.transparency.prevalence_url = androidbinarytransparency.googleapis.com
    - apexd.config.compressed_apex = true
--- 
-2.56.0
-

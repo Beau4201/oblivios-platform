@@ -1,4 +1,4 @@
-From a54ca18e43dea70f251291e57af438be9cbc8aed Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 18 Oct 2026 04:17:40 +0200
 Subject: [PATCH] SettingsProvider: an ordinary app reads only the settings it
@@ -10,15 +10,16 @@ Squash of former patches:
 - 0005 SettingsProvider: let apps read show_ime_with_hard_keyboard
 - 0006 SettingsProvider: let apps read the settings the framework reads in-process
 - 0010 SettingsProvider: let an app read accessibility_enabled and its own entry of the list settings
+
+Patch-File: privacy/linkability/0003-settings-provider-limits-ordinary-apps
 ---
  .../providers/settings/SettingsHardening.java | 111 ++++++++++++++++++
  .../providers/settings/SettingsProvider.java  | 103 ++++++++++++++++
  2 files changed, 214 insertions(+)
- create mode 100644 packages/SettingsProvider/src/com/android/providers/settings/SettingsHardening.java
 
 diff --git a/packages/SettingsProvider/src/com/android/providers/settings/SettingsHardening.java b/packages/SettingsProvider/src/com/android/providers/settings/SettingsHardening.java
 new file mode 100644
-index 00000000..1919b72a
+index 0000000000000000000000000000000000000000..1919b72ac71aea7f8ad8d9c38f76e25cbde23d28
 --- /dev/null
 +++ b/packages/SettingsProvider/src/com/android/providers/settings/SettingsHardening.java
 @@ -0,0 +1,111 @@
@@ -134,10 +135,10 @@ index 00000000..1919b72a
 +    }
 +}
 diff --git a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
-index 1fbd8bcc..e3da197a 100644
+index 49a9a04bef2f29f1e89c1b806b7d294574565e59..19713302f18f1a72f4e3a1fccf6cb2f22338f19a 100644
 --- a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
 +++ b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
-@@ -1556,6 +1556,7 @@ public class SettingsProvider extends ContentProvider {
+@@ -1588,6 +1588,7 @@ public class SettingsProvider extends ContentProvider {
                      UserHandle.USER_SYSTEM, Context.DEVICE_ID_DEFAULT);
  
              final int nameCount = names.size();
@@ -145,7 +146,7 @@ index 1fbd8bcc..e3da197a 100644
  
              String[] normalizedProjection = normalizeProjection(projection);
              MatrixCursor result = new MatrixCursor(normalizedProjection, nameCount);
-@@ -1570,6 +1571,9 @@ public class SettingsProvider extends ContentProvider {
+@@ -1602,6 +1603,9 @@ public class SettingsProvider extends ContentProvider {
                      // Caller doesn't have permission to read this setting
                      continue;
                  }
@@ -155,7 +156,7 @@ index 1fbd8bcc..e3da197a 100644
  
                  Setting setting = settingsState.getSettingLocked(name);
                  if (setting == null || setting.isNull()) {
-@@ -1592,6 +1596,13 @@ public class SettingsProvider extends ContentProvider {
+@@ -1624,6 +1628,13 @@ public class SettingsProvider extends ContentProvider {
          // Ensure the caller can access the setting.
          enforceSettingReadable(name, SETTINGS_TYPE_GLOBAL, UserHandle.getCallingUserId());
  
@@ -169,7 +170,7 @@ index 1fbd8bcc..e3da197a 100644
          // Get the value.
          synchronized (mLock) {
              // Global settings are applicable only for the default device, hence pass
-@@ -1743,6 +1754,7 @@ public class SettingsProvider extends ContentProvider {
+@@ -1775,6 +1786,7 @@ public class SettingsProvider extends ContentProvider {
                      deviceId);
  
              final int nameCount = names.size();
@@ -177,7 +178,7 @@ index 1fbd8bcc..e3da197a 100644
  
              String[] normalizedProjection = normalizeProjection(projection);
              MatrixCursor result = new MatrixCursor(normalizedProjection, nameCount);
-@@ -1765,6 +1777,9 @@ public class SettingsProvider extends ContentProvider {
+@@ -1797,6 +1809,9 @@ public class SettingsProvider extends ContentProvider {
                      // Caller doesn't have permission to read this setting
                      continue;
                  }
@@ -187,7 +188,7 @@ index 1fbd8bcc..e3da197a 100644
  
                  // As of Android O, the SSAID is read from an app-specific entry in table
                  // SETTINGS_FILE_SSAID, unless accessed by a system process.
-@@ -1812,6 +1827,18 @@ public class SettingsProvider extends ContentProvider {
+@@ -1844,6 +1859,18 @@ public class SettingsProvider extends ContentProvider {
              return settings != null ? settings.getNullSetting() : null;
          }
  
@@ -206,7 +207,7 @@ index 1fbd8bcc..e3da197a 100644
          // As of Android O, the SSAID is read from an app-specific entry in table
          // SETTINGS_FILE_SSAID, unless accessed by a system process.
          if (isNewSsaidSetting(name)) {
-@@ -1828,6 +1855,33 @@ public class SettingsProvider extends ContentProvider {
+@@ -1860,6 +1887,33 @@ public class SettingsProvider extends ContentProvider {
          }
      }
  
@@ -240,7 +241,7 @@ index 1fbd8bcc..e3da197a 100644
      private boolean isNewSsaidSetting(String name) {
          return Settings.Secure.ANDROID_ID.equals(name)
                  && UserHandle.getAppId(Binder.getCallingUid()) >= Process.FIRST_APPLICATION_UID;
-@@ -2042,6 +2096,7 @@ public class SettingsProvider extends ContentProvider {
+@@ -2074,6 +2128,7 @@ public class SettingsProvider extends ContentProvider {
                      deviceId);
  
              final int nameCount = names.size();
@@ -248,7 +249,7 @@ index 1fbd8bcc..e3da197a 100644
  
              String[] normalizedProjection = normalizeProjection(projection);
              MatrixCursor result = new MatrixCursor(normalizedProjection, nameCount);
-@@ -2054,6 +2109,9 @@ public class SettingsProvider extends ContentProvider {
+@@ -2086,6 +2141,9 @@ public class SettingsProvider extends ContentProvider {
                      // Caller doesn't have permission to read this setting
                      continue;
                  }
@@ -258,7 +259,7 @@ index 1fbd8bcc..e3da197a 100644
                  // Determine the owning user as some profile settings are cloned from the parent.
                  final int owningUserId = resolveOwningUserIdForSystemSettingLocked(callingUserId,
                          name);
-@@ -2087,6 +2145,13 @@ public class SettingsProvider extends ContentProvider {
+@@ -2119,6 +2177,13 @@ public class SettingsProvider extends ContentProvider {
          // Determine the owning user as some profile settings are cloned from the parent.
          final int owningUserId = resolveOwningUserIdForSystemSettingLocked(callingUserId, name);
  
@@ -272,7 +273,7 @@ index 1fbd8bcc..e3da197a 100644
          // Get the value.
          synchronized (mLock) {
              return mSettingsRegistry.getSettingLocked(SETTINGS_TYPE_SYSTEM, owningUserId,
-@@ -2498,6 +2563,44 @@ public class SettingsProvider extends ContentProvider {
+@@ -2535,6 +2600,44 @@ public class SettingsProvider extends ContentProvider {
          return setting.getValue();
      }
  

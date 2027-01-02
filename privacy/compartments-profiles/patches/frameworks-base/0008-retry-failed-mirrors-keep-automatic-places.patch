@@ -1,4 +1,4 @@
-From 6d4adee41b5ce7508cb332f9ece05cf218adcb2a Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Fri, 30 Oct 2026 20:17:00 +0100
 Subject: [PATCH] compartments: stop what changed, retry failed mirrors, keep
@@ -12,14 +12,16 @@ Fixes from the review of the policy service (ADR-208):
 - The persona and sensor files get their mode (0644) on the temporary file before the rename, never 0600 under the final name.
 - The package removal receiver cannot throw, and ignores a removal for one user while the package is installed for another.
 - ACCESS_MEDIA_LOCATION is taken with the other location permissions; CellSubset no longer formats the mnc with the default locale.
+
+Patch-File: privacy/compartments-profiles/0008-retry-failed-mirrors-keep-automatic-places
 ---
  .../server/compartments/CellSubset.java       |   2 +-
- .../CompartmentsPolicyService.java            | 142 +++++++++++++++---
- .../server/compartments/MirrorPlan.java       |  67 ++++++++-
- 3 files changed, 184 insertions(+), 27 deletions(-)
+ .../CompartmentsPolicyService.java            | 171 +++++++++++++++---
+ .../server/compartments/MirrorPlan.java       |  67 ++++++-
+ 3 files changed, 213 insertions(+), 27 deletions(-)
 
 diff --git a/services/core/java/com/android/server/compartments/CellSubset.java b/services/core/java/com/android/server/compartments/CellSubset.java
-index b570e68..03e139c 100644
+index b570e684e90c7eb7a4a7ffd95d0b48f0c1e8d9a7..03e139cf5808943f1ce8f2cc6381df4eb5a01339 100644
 --- a/services/core/java/com/android/server/compartments/CellSubset.java
 +++ b/services/core/java/com/android/server/compartments/CellSubset.java
 @@ -94,7 +94,7 @@ final class CellSubset {
@@ -32,7 +34,7 @@ index b570e68..03e139c 100644
  
      /** At most 8 cells of the place in file order; empty for a place without cells. */
 diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
-index d2df6af..41e3c7d 100644
+index 357d352ea15ed4e1c6a91a566a23c8cdbe2437cb..1b0d792c92d3923794cfad08655e969e60810944 100644
 --- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 +++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 @@ -1,6 +1,7 @@
@@ -220,7 +222,7 @@ index d2df6af..41e3c7d 100644
          } finally {
              revokeLocation(deny);
          }
-@@ -492,20 +556,46 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+@@ -492,20 +556,74 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
          }
      }
  
@@ -234,7 +236,7 @@ index d2df6af..41e3c7d 100644
 -        if (pkg == null || !mStore.hasEntry(pkg)) {
 -            return;
 +        try {
-+            if (pkg == null || !mStore.hasEntry(pkg) || installedForAnyUser(pkg)) {
++            if (pkg == null || !mStore.hasEntry(pkg) || installedForAnyUser(pkg, 0)) {
 +                return;
 +            }
 +            change(-1, Profile.PROTECTED.ordinal(), s -> s.without(pkg));
@@ -243,13 +245,43 @@ index d2df6af..41e3c7d 100644
 +        }
 +    }
 +
-+    private boolean installedForAnyUser(String pkg) {
++    /**
++     * The entries of packages that were removed while the service was not running are cleared once the boot is completed
++     * (P17). A package that is uninstalled with its data kept still counts as present, as the removal broadcast is not sent
++     * for it either. Nothing may escape: the entries then stay until the next boot.
++     */
++    private void pruneAbsent() {
++        try {
++            List<String> gone = new ArrayList<>();
++            for (String pkg : mStore.configured()) {
++                if (!installedForAnyUser(pkg, PackageManager.MATCH_UNINSTALLED_PACKAGES)) {
++                    gone.add(pkg);
++                }
++            }
++            if (gone.isEmpty()) {
++                return;
++            }
++            change(-1, Profile.PROTECTED.ordinal(), s -> {
++                PolicyStore next = s;
++                for (String pkg : gone) {
++                    next = next.without(pkg);
++                }
++                return next;
++            });
++        } catch (RuntimeException e) {
++            Slog.w(TAG, "pruning absent packages failed: " + e.getClass().getSimpleName());
+         }
+-        change(-1, Profile.PROTECTED.ordinal(), s -> s.without(pkg));
+     }
+ 
+-    /** Boot, boot completed or a package added: a changed uid must reach the sensor file. */
++    private boolean installedForAnyUser(String pkg, int flags) {
 +        final long token = Binder.clearCallingIdentity();
 +        try {
 +            PackageManager pm = mContext.getPackageManager();
 +            for (UserHandle user : mContext.getSystemService(UserManager.class).getUserHandles(true)) {
 +                try {
-+                    pm.getPackageUidAsUser(pkg, 0, user.getIdentifier());
++                    pm.getPackageUidAsUser(pkg, flags, user.getIdentifier());
 +                    return true;
 +                } catch (PackageManager.NameNotFoundException e) {
 +                    // not installed for this user
@@ -258,11 +290,9 @@ index d2df6af..41e3c7d 100644
 +            return false;
 +        } finally {
 +            Binder.restoreCallingIdentity(token);
-         }
--        change(-1, Profile.PROTECTED.ordinal(), s -> s.without(pkg));
-     }
- 
--    /** Boot, boot completed or a package added: a changed uid must reach the sensor file. */
++        }
++    }
++
 +    /** Boot, boot completed, a package added or a failed write to try again: a changed uid must reach the sensor file. */
      private void reapply() {
          final long token = Binder.clearCallingIdentity();
@@ -273,7 +303,7 @@ index d2df6af..41e3c7d 100644
              }
          } finally {
              Binder.restoreCallingIdentity(token);
-@@ -754,7 +844,7 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+@@ -754,7 +872,7 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
          }
          long salt = new SecureRandom().nextLong();
          try {
@@ -282,7 +312,7 @@ index d2df6af..41e3c7d 100644
              FileUtils.setPermissions(f.getPath(), 0600, -1, -1);
          } catch (RuntimeException e) {
              Slog.w(TAG, "salt not stored: " + e.getClass().getSimpleName());
-@@ -762,13 +852,21 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+@@ -762,13 +880,21 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
          return salt;
      }
  
@@ -306,8 +336,16 @@ index d2df6af..41e3c7d 100644
              if (out != null) {
                  file.failWrite(out);
              }
+@@ -797,6 +923,7 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+                 mService.systemReady();
+             } else if (phase == PHASE_BOOT_COMPLETED) {
+                 mService.reapply();
++                BackgroundThread.getHandler().post(mService::pruneAbsent);
+             }
+         }
+     }
 diff --git a/services/core/java/com/android/server/compartments/MirrorPlan.java b/services/core/java/com/android/server/compartments/MirrorPlan.java
-index 4e88bc2..e03d36a 100644
+index 4e88bc20798bf94ad3cfc25da7b8dcf0c50f9b95..e03d36ac56c6ce2cf989147a267b34ae3f64c20e 100644
 --- a/services/core/java/com/android/server/compartments/MirrorPlan.java
 +++ b/services/core/java/com/android/server/compartments/MirrorPlan.java
 @@ -119,14 +119,61 @@ final class MirrorPlan {
@@ -414,6 +452,3 @@ index 4e88bc2..e03d36a 100644
                  out.add(pkg);
              }
          }
--- 
-2.56.0
-

@@ -1,4 +1,4 @@
-From 69bfefa5c65fc99984649cbaaf737e5bbd6da911 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 27 Dec 2026 21:25:26 +0100
 Subject: [PATCH] fix: add the page that opens a Settings page for a slot app
@@ -12,17 +12,17 @@ Consumers: AppSlotSettingsPages of the framework is the only starter; the activi
 Doors: the activity reads action, data, the package, channel and conversation extras and the slot user; a package that the slot does not have opens nothing.
 Kept: nothing.
 Failures: no slot user, no package or an unknown package finishes without a page.
+Patch-File: privacy/app-profiles/0042-add-page-that-opens-settings-for-slot
 ---
  AndroidManifest.xml                           |  5 +
  .../appprofiles/AppSlotPageActivity.java      | 91 +++++++++++++++++++
  2 files changed, 96 insertions(+)
- create mode 100644 src/com/android/settings/appprofiles/AppSlotPageActivity.java
 
 diff --git a/AndroidManifest.xml b/AndroidManifest.xml
-index b1e68f6..a1707ef 100644
+index e48c7cab558137b2057c0366075712781c1dbe25..d63e6982b4447c2d0f8a7b3b7208c540e6d4030f 100644
 --- a/AndroidManifest.xml
 +++ b/AndroidManifest.xml
-@@ -6514,6 +6514,11 @@
+@@ -6932,6 +6932,11 @@
              android:theme="@style/Theme.SubSettings"
              android:exported="false" />
  
@@ -36,7 +36,7 @@ index b1e68f6..a1707ef 100644
              android:theme="@style/Theme.SubSettings"
 diff --git a/src/com/android/settings/appprofiles/AppSlotPageActivity.java b/src/com/android/settings/appprofiles/AppSlotPageActivity.java
 new file mode 100644
-index 0000000..82d76df
+index 0000000000000000000000000000000000000000..82d76dfa06a86ad37cd3f194c7dc4fb83eb57637
 --- /dev/null
 +++ b/src/com/android/settings/appprofiles/AppSlotPageActivity.java
 @@ -0,0 +1,91 @@
@@ -131,6 +131,3 @@ index 0000000..82d76df
 +        }
 +    }
 +}
--- 
-2.47.3
-

@@ -1,4 +1,4 @@
-From 38d20f9cf7cf562afb10a54f6e9d6547b95a3359 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 03:21:18 +0100
 Subject: [PATCH] app-profiles: ignore a stale removal and retry a failed
@@ -12,6 +12,8 @@ Consumers: both ports are read by the controller only.
 Same pattern: the other removal path, deleteProfile, runs under the same lock before the broadcast.
 Kept: nothing new is stored.
 Failures: an unreadable package counts as installed; a failing disable is logged and the next boot retries.
+
+Patch-File: privacy/app-profiles/0034-ignore-stale-removal-retry-enable
 ---
  .../appprofiles/AppProfilesController.java      | 13 ++++++++++---
  .../server/appprofiles/AppProfilesService.java  | 14 ++++++++++++++
@@ -19,7 +21,7 @@ Failures: an unreadable package counts as installed; a failing disable is logged
  3 files changed, 41 insertions(+), 3 deletions(-)
 
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
-index d7c181f..5a7ed3e 100644
+index d7c181fa65ee4bb71d865ab48a523d23587506e7..5a7ed3e239e893b6ee27a185a020c9f418135b7d 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
 @@ -58,6 +58,7 @@ public final class AppProfilesController {
@@ -59,7 +61,7 @@ index d7c181f..5a7ed3e 100644
          }
          mPorts.removeCompartmentsPolicy(rec.packageName, rec.slotUserId);
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
-index 6a883aa..3c0ee44 100644
+index 6a883aa569adbf24f154fa832f9d750b015b732c..3c0ee44594100cac2540ce3e9f50256fa162a365 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 @@ -682,6 +682,20 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
@@ -84,7 +86,7 @@ index 6a883aa..3c0ee44 100644
          }
  
 diff --git a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
-index b5fb5fd..912dd39 100644
+index b5fb5fd1c4b3ea97e2530d50b2792ba46213c0e6..912dd397dc3027bb694b0e081f2321a018499c08 100644
 --- a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
 +++ b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
 @@ -66,6 +66,8 @@ public final class AppProfilesControllerTest {
@@ -132,6 +134,3 @@ index b5fb5fd..912dd39 100644
              check(ctrl.onPackageRemovedFromSlot(11, "com.whatsapp"), "external uninstall synced");
              check(ports.events.contains("removeCompartments:com.whatsapp@11"), "external uninstall clears compartments");
              check(ctrl.isAppSlotUser(11) && ctrl.listProfiles(0).size() == 1, "slot stays alive with remaining app");
--- 
-2.47.3
-

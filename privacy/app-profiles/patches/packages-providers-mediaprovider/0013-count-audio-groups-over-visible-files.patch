@@ -1,4 +1,4 @@
-From 10e249745b10090635780f4c690a7f7c0c63ad84 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 03:20:30 +0100
 Subject: [PATCH] app-profiles: count audio groups over visible files only
@@ -12,6 +12,8 @@ Consumers: appendUserSeparationQuery is the only caller of selectAudioGroups wit
 createLatestViews builds the same views as before. A slot now sees the groups of its own files.
 Same pattern: album art keeps the group condition, it holds no count or name.
 No host test reaches the SQL.
+
+Patch-File: privacy/app-profiles/0013-count-audio-groups-over-visible-files
 ---
  .../providers/media/DatabaseHelper.java       | 134 +++++++++++-------
  .../providers/media/MediaProvider.java        |  38 ++---
@@ -19,7 +21,7 @@ No host test reaches the SQL.
  3 files changed, 104 insertions(+), 73 deletions(-)
 
 diff --git a/src/com/android/providers/media/DatabaseHelper.java b/src/com/android/providers/media/DatabaseHelper.java
-index 6ca80df..2f40657 100644
+index 6ca80df8a4a32516eb51b278b2306ef955a48af7..2f40657901bdd8cb24880d4270f021334c8a464d 100644
 --- a/src/com/android/providers/media/DatabaseHelper.java
 +++ b/src/com/android/providers/media/DatabaseHelper.java
 @@ -1846,60 +1846,86 @@ public class DatabaseHelper extends SQLiteOpenHelper implements AutoCloseable {
@@ -164,10 +166,10 @@ index 6ca80df..2f40657 100644
  
      private String getColumnsForCollection(Class<?> collection) {
 diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
-index fa04c65..bf580dd 100644
+index 7af4d390ec864cec2c2029ac579cb2f0dd40f6d7..4a856239310c1a926cf42196119d8d0cef512cd8 100644
 --- a/src/com/android/providers/media/MediaProvider.java
 +++ b/src/com/android/providers/media/MediaProvider.java
-@@ -7460,21 +7460,19 @@ public class MediaProvider extends ContentProvider {
+@@ -7535,21 +7535,19 @@ public class MediaProvider extends ContentProvider {
                  || containsWord(having, OWNER_PACKAGE_NAME);
      }
  
@@ -197,7 +199,7 @@ index fa04c65..bf580dd 100644
      private void appendUserSeparationQuery(@NonNull SQLiteQueryBuilder qb, boolean forWrite,
              @NonNull Uri uri, int uriType) {
          // The internal volume holds the system's own sounds, stored under user 0 for everyone.
-@@ -7505,22 +7503,30 @@ public class MediaProvider extends ContentProvider {
+@@ -7580,22 +7578,30 @@ public class MediaProvider extends ContentProvider {
                  break;
              case AUDIO_ARTISTS_ID:
              case AUDIO_ARTISTS:
@@ -235,7 +237,7 @@ index fa04c65..bf580dd 100644
              default:
                  idColumn = "_id";
 diff --git a/src/com/android/providers/media/util/UserSeparation.java b/src/com/android/providers/media/util/UserSeparation.java
-index 729f238..6892bc4 100644
+index 6a56ef2fbde58b5ac5b568c69870ae0fa3f973c4..0e996865cd3a77d020d190e898ddcd6f4de85ad6 100644
 --- a/src/com/android/providers/media/util/UserSeparation.java
 +++ b/src/com/android/providers/media/util/UserSeparation.java
 @@ -18,9 +18,8 @@ public final class UserSeparation {
@@ -250,6 +252,3 @@ index 729f238..6892bc4 100644
       */
      public static String groupClause(String viewColumn, String filesColumn, String rows) {
          return viewColumn + " IN (SELECT " + filesColumn + " FROM files WHERE " + rows + ")";
--- 
-2.47.3
-

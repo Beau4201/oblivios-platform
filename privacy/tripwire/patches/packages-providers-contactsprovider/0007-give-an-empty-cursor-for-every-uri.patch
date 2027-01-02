@@ -1,4 +1,4 @@
-From 7a81ae25f8207355df31b7f741932ce73f6c21c7 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 17:12:24 +0100
 Subject: [PATCH] fix: give a served app an empty cursor for every URI
@@ -11,15 +11,17 @@ Consumers: the decoy branch of query() is the only caller of
 queryTripwireDecoy; an unserved app keeps the path it had.
 Same pattern: the call log, calendar and message providers build their
 empty cursor themselves and never answer null.
+
+Patch-File: privacy/tripwire/0007-give-an-empty-cursor-for-every-uri
 ---
  src/com/android/providers/contacts/ContactsProvider2.java | 4 +++-
  1 file changed, 3 insertions(+), 1 deletion(-)
 
 diff --git a/src/com/android/providers/contacts/ContactsProvider2.java b/src/com/android/providers/contacts/ContactsProvider2.java
-index c7a79f0..857fac0 100644
+index 906889bedcd205698e0fec4676a9b5836fce7622..41641127bc11df5970076d2a9debbb0c41afaca7 100644
 --- a/src/com/android/providers/contacts/ContactsProvider2.java
 +++ b/src/com/android/providers/contacts/ContactsProvider2.java
-@@ -6353,7 +6353,9 @@ public class ContactsProvider2 extends AbstractContactsProvider
+@@ -6714,7 +6714,9 @@ public class ContactsProvider2 extends AbstractContactsProvider
          mContactsHelper.validateSql(getCallingPackage(), sortOrder);
          DecoyRoutes.Route route = DecoyRoutes.contacts(uri.getPathSegments());
          if (route == null) {
@@ -30,6 +32,3 @@ index c7a79f0..857fac0 100644
          }
          return TripwireDecoy.query(decoy, route, projection, selection, selectionArgs, sortOrder,
                  getLimit(uri));
--- 
-2.47.3
-

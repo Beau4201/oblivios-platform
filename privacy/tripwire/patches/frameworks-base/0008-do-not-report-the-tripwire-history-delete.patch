@@ -1,15 +1,18 @@
-From f35d3b820b458d43000dbecb2c1f985a77a70a78 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS <dev@oblivios.invalid>
 Date: Sun, 20 Dec 2026 06:54:08 +0100
-Subject: [PATCH] do not report the removal of the Tripwire history of a locked user
+Subject: [PATCH] do not report the removal of the Tripwire history of a locked
+ user
 
 TripwireService.removeUserOnWorker deletes the CE history file of a removed user while its storage is locked; the access was reported by StrictMode in a dropbox report that names the user id (PSP-006).
+
+Patch-File: privacy/tripwire/0008-do-not-report-the-tripwire-history-delete
 ---
  .../server/tripwire/TripwireService.java      | 19 +++++++++++++++----
  1 file changed, 15 insertions(+), 4 deletions(-)
 
 diff --git a/services/core/java/com/android/server/tripwire/TripwireService.java b/services/core/java/com/android/server/tripwire/TripwireService.java
-index 45f016b..04ac2e3 100644
+index 45f016b82678d4051cba05dd3bdd62cc5f778985..04ac2e33c3ddc12e6fb435e812b64af9d83dc532 100644
 --- a/services/core/java/com/android/server/tripwire/TripwireService.java
 +++ b/services/core/java/com/android/server/tripwire/TripwireService.java
 @@ -20,6 +20,7 @@ import android.os.Environment;
@@ -46,6 +49,3 @@ index 45f016b..04ac2e3 100644
      }
  
      private DecoyPolicy readConfigLocked() {
--- 
-2.47.3
-

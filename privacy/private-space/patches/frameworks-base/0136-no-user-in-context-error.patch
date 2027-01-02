@@ -1,4 +1,4 @@
-From 86a5471e70c09181dc16b8feef5d3902b8e9089c Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Mon, 28 Dec 2026 02:08:10 +0100
 Subject: [PATCH] fix: name no user when a context cannot be made (PS-REV-156)
@@ -20,15 +20,17 @@ createWindowContext, createTokenContext, createContext,
 createDeviceProtectedStorageContext, createCredentialProtectedStorageContext
 and getWindowContextToken put no user number in a message.
 Tests: none for the text; type-checked against the build jars.
+
+Patch-File: privacy/private-space/0136-no-user-in-context-error
 ---
  core/java/android/app/ContextImpl.java | 5 +++--
  1 file changed, 3 insertions(+), 2 deletions(-)
 
 diff --git a/core/java/android/app/ContextImpl.java b/core/java/android/app/ContextImpl.java
-index 5ba344d..64bf96d 100644
+index 41359454e0eb8b6645b16de369fdbf238c389d62..def59ca517fd1b8bd2a9fe1bb70de778cf8331fe 100644
 --- a/core/java/android/app/ContextImpl.java
 +++ b/core/java/android/app/ContextImpl.java
-@@ -3174,8 +3174,9 @@ class ContextImpl extends Context {
+@@ -3423,8 +3423,9 @@ class ContextImpl extends Context {
          try {
              return createPackageContextAsUser(getPackageName(), flags, user);
          } catch (NameNotFoundException e) {
@@ -40,6 +42,3 @@ index 5ba344d..64bf96d 100644
          }
      }
  
--- 
-2.47.3
-

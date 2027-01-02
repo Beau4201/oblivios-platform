@@ -1,4 +1,4 @@
-From 988c2fdf67f1ca23a51e90854276d786abeda742 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Fri, 30 Oct 2026 15:05:08 +0100
 Subject: [PATCH] compartments: let the Settings app hold
@@ -7,22 +7,20 @@ Subject: [PATCH] compartments: let the Settings app hold
 The permission is signature|privileged, so the privileged Settings app needs it in
 the privapp allowlist of the platform as well as in its manifest, or the boot
 check refuses the grant.
+
+Patch-File: privacy/compartments-profiles/0003-settings-holds-read-profile-permission
 ---
- data/etc/privapp-permissions-platform.xml | 1 +
+ data/etc/com.android.settings.xml | 1 +
  1 file changed, 1 insertion(+)
 
-diff --git a/data/etc/privapp-permissions-platform.xml b/data/etc/privapp-permissions-platform.xml
-index 7874411d6..81b78bccc 100644
---- a/data/etc/privapp-permissions-platform.xml
-+++ b/data/etc/privapp-permissions-platform.xml
-@@ -798,6 +798,7 @@ applications that come with the platform
+diff --git a/data/etc/com.android.settings.xml b/data/etc/com.android.settings.xml
+index 71a7093a8abd2a3683cabfea4f58f88c931b8942..83ab166962e47b633f2bcbe81aed5c410a703475 100644
+--- a/data/etc/com.android.settings.xml
++++ b/data/etc/com.android.settings.xml
+@@ -75,5 +75,6 @@
          <permission name="android.permission.MODIFY_AUDIO_ROUTING"/>
          <permission name="android.permission.PERSONAL_CONTEXT_WRITE_SETTINGS"/>
          <permission name="android.permission.GET_REGISTERED_APP_STORE_INFO"/>
 +        <permission name="org.oblivios.permission.READ_COMPARTMENT_PROFILE"/>
      </privapp-permissions>
- 
-     <privapp-permissions package="com.android.bips">
--- 
-2.47.3
-
+ </permissions>

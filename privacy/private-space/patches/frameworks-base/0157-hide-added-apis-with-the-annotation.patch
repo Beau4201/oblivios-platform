@@ -1,4 +1,4 @@
-From 326991cf8570a4a2ea588f9dc62fb4a64863bba8 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 1 Jan 2027 07:31:42 +0100
 Subject: [PATCH] fix(private-space): hide the added APIs with @Hide
@@ -7,6 +7,8 @@ Upstream 2026122600 hides an API with @Hide and refuses the javadoc tag in the A
 
 Consumers: the API check only; no runtime change.
 Same pattern: this build flagged no other @hide line of this package.
+
+Patch-File: privacy/private-space/0157-hide-added-apis-with-the-annotation
 ---
  core/java/android/provider/Settings.java                   | 4 ++--
  core/java/android/view/View.java                           | 7 +++----
@@ -14,7 +16,7 @@ Same pattern: this build flagged no other @hide line of this package.
  3 files changed, 6 insertions(+), 8 deletions(-)
 
 diff --git a/core/java/android/provider/Settings.java b/core/java/android/provider/Settings.java
-index fb2b858..f3581a4 100644
+index a3696c20fbbf94dc1912375b36973051302aad22..85ba025ca787eee146971bafe600c2d82a6ac2c6 100644
 --- a/core/java/android/provider/Settings.java
 +++ b/core/java/android/provider/Settings.java
 @@ -7486,8 +7486,8 @@ public final class Settings {
@@ -38,7 +40,7 @@ index fb2b858..f3581a4 100644
          public static final String PRIVATE_SPACE_ALLOW_MAIN_ACCESSIBILITY =
                  "private_space_allow_main_accessibility";
 diff --git a/core/java/android/view/View.java b/core/java/android/view/View.java
-index 3fcbe67..4b4381d 100644
+index 3fcbe67f10ffe1cd758f64c3953495e8d1a5b561..4b4381d4eeb63a1c3d8d89bf9bf010f72be7770b 100644
 --- a/core/java/android/view/View.java
 +++ b/core/java/android/view/View.java
 @@ -16520,7 +16520,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
@@ -70,7 +72,7 @@ index 3fcbe67..4b4381d 100644
          View current = this;
          do {
 diff --git a/core/java/android/view/accessibility/AccessibilityManager.java b/core/java/android/view/accessibility/AccessibilityManager.java
-index 5c1b920..5da94d4 100644
+index 5c1b92074d71b385e0319e9c3c4752ac0789d8a2..5da94d4007385d37590a5ca4eff75c762df6224d 100644
 --- a/core/java/android/view/accessibility/AccessibilityManager.java
 +++ b/core/java/android/view/accessibility/AccessibilityManager.java
 @@ -1230,9 +1230,8 @@ public final class AccessibilityManager {
@@ -84,6 +86,3 @@ index 5c1b920..5da94d4 100644
      public boolean isProfileWithheldFromAccessibility(@UserIdInt int userId) {
          final IAccessibilityManager service;
          synchronized (mLock) {
--- 
-2.47.3
-

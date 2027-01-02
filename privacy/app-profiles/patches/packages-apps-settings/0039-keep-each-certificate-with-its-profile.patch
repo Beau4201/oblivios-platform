@@ -1,4 +1,4 @@
-From ce87a6ac979b174424ebfbea70673300a133510c Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sat, 26 Dec 2026 15:46:05 +0100
 Subject: [PATCH] fix: AP-AUD-81 keep each certificate with its profile
@@ -26,12 +26,14 @@ Failures: a load that fails leaves each section empty, where a tap on a
 heading had no group to read.
 Test: certificatesStayWithTheirProfileAfterEachLoad and
 sectionsStayAfterALoadThatFails.
+
+Patch-File: privacy/app-profiles/0039-keep-each-certificate-with-its-profile
 ---
  .../settings/TrustedCredentialsFragment.java  | 21 ++++++++++---------
  1 file changed, 11 insertions(+), 10 deletions(-)
 
 diff --git a/src/com/android/settings/TrustedCredentialsFragment.java b/src/com/android/settings/TrustedCredentialsFragment.java
-index 8ebca52..62e474d 100644
+index 8ebca520ecf828fe5b4b596d93e1c6ba688de675..62e474dd4364f30a8ad570eea29dfe74d239f390 100644
 --- a/src/com/android/settings/TrustedCredentialsFragment.java
 +++ b/src/com/android/settings/TrustedCredentialsFragment.java
 @@ -700,6 +700,14 @@ public class TrustedCredentialsFragment extends ObservableFragment

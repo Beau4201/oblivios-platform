@@ -1,9 +1,10 @@
-From b0b27bfe415309c9be962e0b17d54d7c39822c71 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: fix <fix@local>
 Date: Fri, 11 Dec 2026 18:25:06 +0100
 Subject: [PATCH] app-profiles: start slots visible, SystemUI in slots without
  a process, no idle system process in a slot
 
+Patch-File: privacy/app-profiles/0007-start-slots-visible-without-idle-process
 ---
  packages/SystemUI/AndroidManifest.xml         |  3 +++
  .../com/android/server/am/ProcessRecord.java  | 21 +++++++++++++++++++
@@ -15,7 +16,7 @@ Subject: [PATCH] app-profiles: start slots visible, SystemUI in slots without
  7 files changed, 52 insertions(+), 4 deletions(-)
 
 diff --git a/packages/SystemUI/AndroidManifest.xml b/packages/SystemUI/AndroidManifest.xml
-index 0ab509172..84aa40c16 100644
+index 0ab509172fa3ed15a1ea7570560fa79e65c0d97f..84aa40c160efadb6dddc2a48bccdd89c8b2c1c24 100644
 --- a/packages/SystemUI/AndroidManifest.xml
 +++ b/packages/SystemUI/AndroidManifest.xml
 @@ -635,7 +635,10 @@
@@ -30,7 +31,7 @@ index 0ab509172..84aa40c16 100644
              <intent-filter>
                  <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
 diff --git a/services/core/java/com/android/server/am/ProcessRecord.java b/services/core/java/com/android/server/am/ProcessRecord.java
-index 00a2a7b2a..d16657fb4 100644
+index 00a2a7b2ab1a29120469c05a5ecdbab48e86f0bd..d16657fb4166086285bcbc8c89cec5c0514d2a40 100644
 --- a/services/core/java/com/android/server/am/ProcessRecord.java
 +++ b/services/core/java/com/android/server/am/ProcessRecord.java
 @@ -40,6 +40,7 @@ import android.content.ComponentName;
@@ -89,7 +90,7 @@ index 00a2a7b2a..d16657fb4 100644
                  && UserHandle.getAppId(uid) <= Process.LAST_APP_ZYGOTE_ISOLATED_UID);
          mHostingDefiningUid = definingUid;
 diff --git a/services/core/java/com/android/server/am/psc/OomAdjuster.java b/services/core/java/com/android/server/am/psc/OomAdjuster.java
-index 46c36e9df..e7fa578b6 100644
+index 46c36e9df5e85a79eefe9a0909b3bd46d08ba200..e7fa578b66c254af5323e3094afdb4e1d301677b 100644
 --- a/services/core/java/com/android/server/am/psc/OomAdjuster.java
 +++ b/services/core/java/com/android/server/am/psc/OomAdjuster.java
 @@ -1329,7 +1329,15 @@ public abstract class OomAdjuster {
@@ -110,7 +111,7 @@ index 46c36e9df..e7fa578b6 100644
                              app.killLocked("empty for " + ((now
                                      - app.getLastActivityTime()) / 1000) + "s",
 diff --git a/services/core/java/com/android/server/am/psc/ProcessRecordInternal.java b/services/core/java/com/android/server/am/psc/ProcessRecordInternal.java
-index 7c8fbaee1..58af23aee 100644
+index 7c8fbaee1a6b9afe048f5d92f14978a9eea74881..58af23aeeb70d6ac0f1f5941e94ad939c7d6270b 100644
 --- a/services/core/java/com/android/server/am/psc/ProcessRecordInternal.java
 +++ b/services/core/java/com/android/server/am/psc/ProcessRecordInternal.java
 @@ -865,6 +865,14 @@ public abstract class ProcessRecordInternal {
@@ -129,7 +130,7 @@ index 7c8fbaee1..58af23aee 100644
      public void init(Observer observer, ComponentStateObserver componentStateObserver) {
          mObserver = observer;
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
-index b35e582f5..f8aeafff5 100644
+index c474e8a8f30cb851f05c4926a27cac3e081e03a7..86953fd49fae3bae5062ccedd82d0cc717b11bdb 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 @@ -419,7 +419,10 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
@@ -145,7 +146,7 @@ index b35e582f5..f8aeafff5 100644
                  return false;
              }
 diff --git a/services/core/java/com/android/server/pm/UserSystemPackageInstaller.java b/services/core/java/com/android/server/pm/UserSystemPackageInstaller.java
-index f2b0cc287..c7bd2217f 100644
+index f2b0cc287dfd16211151db2a970a21778a7462f9..c7bd2217f7c4ac4e89fe5d896ba0bd1490737eb9 100644
 --- a/services/core/java/com/android/server/pm/UserSystemPackageInstaller.java
 +++ b/services/core/java/com/android/server/pm/UserSystemPackageInstaller.java
 @@ -518,7 +518,10 @@ class UserSystemPackageInstaller {
@@ -171,17 +172,14 @@ index f2b0cc287..c7bd2217f 100644
      @VisibleForTesting
      static @NonNull Set<String> resolveAppSlotAllowlist() {
 diff --git a/services/tests/servicestests/src/com/android/server/pm/UserSystemPackageInstallerTest.java b/services/tests/servicestests/src/com/android/server/pm/UserSystemPackageInstallerTest.java
-index 79ddbf7a3..cf72d151d 100644
+index d20eef71723d530dbaf95626ee24726ac2073afa..fca631f1dfd15552a28c20c5c45efe0ba9877e7f 100644
 --- a/services/tests/servicestests/src/com/android/server/pm/UserSystemPackageInstallerTest.java
 +++ b/services/tests/servicestests/src/com/android/server/pm/UserSystemPackageInstallerTest.java
-@@ -657,6 +657,7 @@ public class UserSystemPackageInstallerTest {
+@@ -665,6 +665,7 @@ public class UserSystemPackageInstallerTest {
          assertTrue(allowlisted.contains("com.android.providers.settings"));
          assertTrue(allowlisted.contains("com.android.permissioncontroller"));
          assertTrue(allowlisted.contains("com.android.intentresolver"));
 +        assertTrue(allowlisted.contains("com.android.systemui"));
          assertFalse(allowlisted.contains("com.android.providers.media.module"));
-         assertFalse(allowlisted.contains("com.android.providers.contacts"));
-         assertFalse(allowlisted.contains("com.android.settings"));
--- 
-2.47.3
-
+         // ObliviOS (ADR-545): what an app in a slot needs; only the call log of the contacts package runs
+         assertTrue(allowlisted.contains("com.android.providers.contacts"));

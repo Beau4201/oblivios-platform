@@ -1,13 +1,15 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 23 Dec 2026 17:55:53 +0100
-Subject: [PATCH 95/98] security: serve a closed Private Space with system
- keyboards only (PS-REV-92)
+Subject: [PATCH] security: serve a closed Private Space with system keyboards
+ only (PS-REV-92)
 
 Consumers: computePrivateSpaceImeIdLocked has one caller, startInputUncheckedLocked. The
 ENABLED_ACCESSIBILITY_SERVICES observer only asked that gate again; nothing else reads it here.
 Same pattern: the voice and handwriting keyboards go through the same start of input.
 States: no system keyboard gives none; an open space and the other users are unchanged.
+
+Patch-File: privacy/private-space/0095-system-keyboards-for-a-closed-space
 ---
  .../InputMethodManagerService.java            | 58 +++++--------------
  .../inputmethod/PrivateSpaceKeyboardGate.java | 35 +++--------
@@ -15,10 +17,10 @@ States: no system keyboard gives none; an open space and the other users are unc
  3 files changed, 36 insertions(+), 93 deletions(-)
 
 diff --git a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
-index 1b34b2c..11c341f 100644
+index e1a9d62e6bfba44fdcb75d93fe5eb7604d9a9634..260c7d9064432ad80b842305d7ae0b7f0f7c11d8 100644
 --- a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
 +++ b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
-@@ -794,11 +794,6 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+@@ -670,11 +670,6 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
      @GuardedBy("ImfLock.class")
      private void onSecureSettingsChangedLocked(@NonNull String key, @UserIdInt int userId) {
          switch (key) {
@@ -30,7 +32,7 @@ index 1b34b2c..11c341f 100644
              case Settings.Secure.ACCESSIBILITY_SOFT_KEYBOARD_MODE: {
                  final int accessibilitySoftKeyboardSetting = Settings.Secure.getIntForUser(
                          mContext.getContentResolver(),
-@@ -1709,8 +1704,6 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+@@ -1562,8 +1557,6 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
                  SecureSettingsChangeCallback.register(mHandler, mContext.getContentResolver(),
                          new String[] {
                                  Settings.Secure.ACCESSIBILITY_SOFT_KEYBOARD_MODE,
@@ -39,7 +41,7 @@ index 1b34b2c..11c341f 100644
                                  Settings.Secure.DEFAULT_INPUT_METHOD,
                                  Settings.Secure.ENABLED_INPUT_METHODS,
                                  Settings.Secure.SELECTED_INPUT_METHOD_SUBTYPE,
-@@ -2804,10 +2797,9 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+@@ -2718,10 +2711,9 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
      }
  
      /**
@@ -53,7 +55,7 @@ index 1b34b2c..11c341f 100644
       */
      @GuardedBy("ImfLock.class")
      @Nullable
-@@ -2817,45 +2809,21 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+@@ -2731,45 +2723,21 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
              return selectedImeId;
          }
          final InputMethodSettings settings = InputMethodSettingsRepository.get(userId);
@@ -110,7 +112,7 @@ index 1b34b2c..11c341f 100644
  
      /**
 diff --git a/services/core/java/com/android/server/inputmethod/PrivateSpaceKeyboardGate.java b/services/core/java/com/android/server/inputmethod/PrivateSpaceKeyboardGate.java
-index 5c3dc78..34fc3d0 100644
+index 5c3dc78601352f695c839193ec29e2c4ebe97d21..34fc3d03b9cf686ed92aa5455661279ffee967ca 100644
 --- a/services/core/java/com/android/server/inputmethod/PrivateSpaceKeyboardGate.java
 +++ b/services/core/java/com/android/server/inputmethod/PrivateSpaceKeyboardGate.java
 @@ -5,44 +5,27 @@
@@ -168,7 +170,7 @@ index 5c3dc78..34fc3d0 100644
              }
          }
 diff --git a/services/tests/InputMethodSystemServerTests/src/com/android/server/inputmethod/PrivateSpaceKeyboardGateTest.java b/services/tests/InputMethodSystemServerTests/src/com/android/server/inputmethod/PrivateSpaceKeyboardGateTest.java
-index 35045f3..b7b9b0a 100644
+index 35045f3d29ec8074a6c7425b3b0170672c02b42a..b7b9b0a1f78994959871650fa20aecd4a84a96b0 100644
 --- a/services/tests/InputMethodSystemServerTests/src/com/android/server/inputmethod/PrivateSpaceKeyboardGateTest.java
 +++ b/services/tests/InputMethodSystemServerTests/src/com/android/server/inputmethod/PrivateSpaceKeyboardGateTest.java
 @@ -12,38 +12,30 @@ import org.junit.Test;

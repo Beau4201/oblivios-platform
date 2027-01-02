@@ -1,4 +1,4 @@
-From f5034ffe19003e6fc05d996491a4c4c57b00e3fc Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 27 Dec 2026 14:24:16 +0100
 Subject: [PATCH] security: close permission pages that showed a space that
@@ -34,14 +34,17 @@ quiet before the stop begins, so the page closes at the broadcast or when
 it comes back; removed: as locked; a work profile or a slot: nothing. No
 user stop is decided here.
 Tests: NamesOfTheLockedSpaceTest, in the package of the patch.
+
+Patch-File: privacy/private-space/0004-close-pages-that-showed-the-space
 ---
  .../PermissionControllerApplication.java      |   5 +
- .../PrivateSpacePages.java                    | 145 ++++++++++++++++++
- 2 files changed, 150 insertions(+)
- create mode 100644 PermissionController/src/com/android/permissioncontroller/PrivateSpacePages.java
+ .../PrivateSpacePages.java                    | 197 ++++++++++++++++++
+ .../ui/GrantPermissionsActivity.java          |  16 ++
+ .../ui/model/GrantPermissionsViewModel.kt     |   5 +
+ 4 files changed, 223 insertions(+)
 
 diff --git a/PermissionController/src/com/android/permissioncontroller/PermissionControllerApplication.java b/PermissionController/src/com/android/permissioncontroller/PermissionControllerApplication.java
-index 8c4b44e..14e5437 100644
+index 8c4b44ee987b998c3602726ef0b2b9e9a19c8476..14e5437be21f21a890ba69a1e79aab27522244c4 100644
 --- a/PermissionController/src/com/android/permissioncontroller/PermissionControllerApplication.java
 +++ b/PermissionController/src/com/android/permissioncontroller/PermissionControllerApplication.java
 @@ -48,6 +48,11 @@ public final class PermissionControllerApplication extends Application {
@@ -58,15 +61,16 @@ index 8c4b44e..14e5437 100644
          updateSpecialAppAccessListActivityEnabledState();
 diff --git a/PermissionController/src/com/android/permissioncontroller/PrivateSpacePages.java b/PermissionController/src/com/android/permissioncontroller/PrivateSpacePages.java
 new file mode 100644
-index 0000000..bdf2917
+index 0000000000000000000000000000000000000000..049db6dbac9543972e1c9df8f6bf4ad18427a889
 --- /dev/null
 +++ b/PermissionController/src/com/android/permissioncontroller/PrivateSpacePages.java
-@@ -0,0 +1,145 @@
+@@ -0,0 +1,197 @@
 +package com.android.permissioncontroller;
 +
 +import android.app.Activity;
 +import android.app.Application;
 +import android.content.BroadcastReceiver;
++import android.content.ComponentName;
 +import android.content.Context;
 +import android.content.Intent;
 +import android.content.IntentFilter;
@@ -80,10 +84,15 @@ index 0000000..bdf2917
 +import androidx.annotation.Nullable;
 +import androidx.annotation.RequiresApi;
 +
-+import com.android.permissioncontroller.appfunctions.ui.RequestAccessActivity;
++import com.android.permissioncontroller.appinteraction.ui.RequestAccessActivity;
++import com.android.permissioncontroller.ecm.EnhancedConfirmationDialogActivity;
 +import com.android.permissioncontroller.permission.ui.GrantPermissionsActivity;
++import com.android.permissioncontroller.permission.ui.ManagePermissionsActivity;
++import com.android.permissioncontroller.permission.ui.PermissionDialogStreamingBlockedActivity;
++import com.android.permissioncontroller.permission.ui.ReviewPermissionsActivity;
 +import com.android.permissioncontroller.permission.ui.v37.RequestLocationButtonPermissionsActivity;
 +import com.android.permissioncontroller.role.ui.RequestRoleActivity;
++import com.android.permissioncontroller.role.ui.v37.RequestReadScreenContextActivity;
 +import com.android.permissioncontroller.role.utils.UserUtils;
 +
 +import java.util.List;
@@ -96,7 +105,7 @@ index 0000000..bdf2917
 + * background, so a page is also judged when it comes back to the screen.
 + */
 +@RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
-+final class PrivateSpacePages extends BroadcastReceiver
++public final class PrivateSpacePages extends BroadcastReceiver
 +        implements Application.ActivityLifecycleCallbacks {
 +
 +    /**
@@ -104,6 +113,12 @@ index 0000000..bdf2917
 +     * a page again from that state, and the state holds what the page has shown.
 +     */
 +    private static final String SAW_SPACE = "org.oblivios.permissioncontroller.SAW_PRIVATE_SPACE";
++
++    /**
++     * The sessions of the permission requests whose page a lock has closed. A request that is still
++     * there takes its own out with the result; the callback that waits for it lives as long as this.
++     */
++    private static final Set<Long> sClosedForRequest = new ArraySet<>();
 +
 +    private final Application mApp;
 +    private final Set<Activity> mOnScreen = new ArraySet<>();
@@ -131,7 +146,7 @@ index 0000000..bdf2917
 +        if (isSpaceOpen()) {
 +            mOnScreen.forEach(this::seesSpace);
 +        } else {
-+            List.copyOf(mSawSpace).forEach(Activity::finishAndRemoveTask);
++            List.copyOf(mSawSpace).forEach(PrivateSpacePages::close);
 +        }
 +    }
 +
@@ -151,8 +166,30 @@ index 0000000..bdf2917
 +        if (isSpaceOpen()) {
 +            seesSpace(activity);
 +        } else if (mSawSpace.contains(activity)) {
-+            activity.finishAndRemoveTask();
++            close(activity);
 +        }
++    }
++
++    private static void close(Activity activity) {
++        if (activity.isFinishing()) {
++            // The owner left it before the lock, which is an answer.
++            return;
++        }
++        final Intent intent = activity.getIntent();
++        if (GrantPermissionsActivity.class.getName().equals(
++                intent.getStringExtra(ManagePermissionsActivity.EXTRA_CALLER_NAME))) {
++            sClosedForRequest.add(intent.getLongExtra(Constants.EXTRA_SESSION_ID,
++                    Constants.INVALID_SESSION_ID));
++        }
++        activity.finishAndRemoveTask();
++    }
++
++    /**
++     * Whether a lock closed the page that the permission request of this session had opened, and
++     * not the owner. To be asked once for each result of such a page, on the main thread.
++     */
++    public static boolean takeClosedForRequest(long sessionId) {
++        return sClosedForRequest.remove(sessionId);
 +    }
 +
 +    @Override
@@ -194,11 +231,16 @@ index 0000000..bdf2917
 +    }
 +
 +    private void seesSpace(Activity activity) {
-+        // These ask the owner about the one app that started them, and it waits for the answer.
++        // These ask the owner about one app of the owner, and it waits for the answer.
 +        if (activity instanceof GrantPermissionsActivity
 +                || activity instanceof RequestAccessActivity
 +                || activity instanceof RequestLocationButtonPermissionsActivity
-+                || activity instanceof RequestRoleActivity) {
++                || activity instanceof RequestReadScreenContextActivity
++                || activity instanceof RequestRoleActivity
++                || activity instanceof ReviewPermissionsActivity
++                // Its only text is that the request cannot be shown on another device.
++                || activity instanceof PermissionDialogStreamingBlockedActivity
++                || isRestrictedDialogOfRequest(activity)) {
 +            return;
 +        }
 +        if (mSawSpace.add(activity)) {
@@ -206,7 +248,67 @@ index 0000000..bdf2917
 +            activity.setRecentsScreenshotEnabled(false);
 +        }
 +    }
++
++    /**
++     * The dialog names a permission and no app. A request takes its end for the end of the question;
++     * from any other page it goes with the page below it.
++     */
++    private static boolean isRestrictedDialogOfRequest(Activity activity) {
++        if (!(activity instanceof EnhancedConfirmationDialogActivity)) {
++            return false;
++        }
++        final ComponentName caller = activity.getCallingActivity();
++        return caller != null
++                && GrantPermissionsActivity.class.getName().equals(caller.getClassName());
++    }
 +}
--- 
-2.47.3
-
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/ui/GrantPermissionsActivity.java b/PermissionController/src/com/android/permissioncontroller/permission/ui/GrantPermissionsActivity.java
+index fb8decebd84e288fdc78a5ab5def61af39b58e54..60fa49cade3a069669753f565fbab832d5fdf0d8 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/ui/GrantPermissionsActivity.java
++++ b/PermissionController/src/com/android/permissioncontroller/permission/ui/GrantPermissionsActivity.java
+@@ -86,6 +86,7 @@ import androidx.lifecycle.Lifecycle;
+ 
+ import com.android.modules.utils.build.SdkLevel;
+ import com.android.permissioncontroller.DeviceUtils;
++import com.android.permissioncontroller.PrivateSpacePages;
+ import com.android.permissioncontroller.R;
+ import com.android.permissioncontroller.cscopes.ContactScopesUtils;
+ import com.android.permissioncontroller.ecm.EnhancedConfirmationStatsLogUtils;
+@@ -1078,6 +1079,21 @@ public class GrantPermissionsActivity extends FragmentActivity
+         if (requestCode == PHOTO_PICKER_REQUEST_CODE) {
+             data = new Intent("").putExtra(INTENT_PHOTOS_SELECTED, resultCode == RESULT_OK);
+         }
++        // ObliviOS (ADR-542): the lock of a Private Space closed the page, and not the owner. That is
++        // no answer to the app, so nothing is counted. A request without a dialog of its own opens
++        // the page again; after the link of a dialog, that dialog is still there. The rationale of a
++        // dialog is not marked and takes the way below, which counts nothing without an answer.
++        if (requestCode == APP_PERMISSION_REQUEST_CODE && SdkLevel.isAtLeastV()
++                && PrivateSpacePages.takeClosedForRequest(mSessionId)
++                && (data == null || !data.hasExtra(
++                        ManagePermissionsActivity.EXTRA_RESULT_PERMISSION_INTERACTED))) {
++            mViewModel.forgetCallback();
++            if (!isResultSet() && !mRequestInfos.isEmpty()
++                    && mRequestInfos.get(0).getPrompt() == Prompt.NO_UI_SETTINGS_REDIRECT) {
++                showNextRequest();
++            }
++            return;
++        }
+         mViewModel.handleCallback(data, requestCode);
+     }
+ 
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/ui/model/GrantPermissionsViewModel.kt b/PermissionController/src/com/android/permissioncontroller/permission/ui/model/GrantPermissionsViewModel.kt
+index 4bf1b47f15489d32fab6268427439f172c24479e..e76307eaa722c8eff36dacb3f341fcb28bc5dce9 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/ui/model/GrantPermissionsViewModel.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/ui/model/GrantPermissionsViewModel.kt
+@@ -1103,6 +1103,11 @@ class GrantPermissionsViewModel(
+         currCallback.consumer.accept(data)
+     }
+ 
++    /** ObliviOS (ADR-542): takes no answer from the page that was opened, so that it can open again. */
++    fun forgetCallback() {
++        activityResultCallback = null
++    }
++
+     fun handleHealthConnectPermissions(activity: Activity) {
+         if (activityResultCallback == null) {
+             activityResultCallback =

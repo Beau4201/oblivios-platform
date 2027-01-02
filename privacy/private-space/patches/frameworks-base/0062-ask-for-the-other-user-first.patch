@@ -1,4 +1,4 @@
-From 104ad119b483bfe72c4ffc88fb1bf2fc8ed2c50c Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Tue, 22 Dec 2026 17:51:53 +0100
 Subject: [PATCH] oblivios: calls about a package of another user ask for that
@@ -8,16 +8,18 @@ PS-REV-75. The auto revoke calls tested no user at all, so an installer read and
 
 Consumers: enforceAutoRevokeUser, new; used by isAutoRevokeExempted and setAutoRevokeExempted. isPackageAllowedToAccessCalendarForUser has one caller in its class, startViewCalendarEventInManagedProfile, which asks with a cleared identity as the system and so passes. A caller that asks about its own user is unchanged.
 Same pattern: getRegisteredAttributionSourceCount tests a permission of its own and names no user. The other calls of PermissionManagerService that name a user delegate to PermissionService, which tests it. Other package lookups before a user test were not swept.
+
+Patch-File: privacy/private-space/0062-ask-for-the-other-user-first
 ---
  .../pm/permission/PermissionManagerService.java    | 14 ++++++++++++++
  .../devicepolicy/DevicePolicyManagerService.java   |  7 +++++++
  2 files changed, 21 insertions(+)
 
 diff --git a/services/core/java/com/android/server/pm/permission/PermissionManagerService.java b/services/core/java/com/android/server/pm/permission/PermissionManagerService.java
-index e1490f5..d5ae520 100644
+index 876816ee30c45fe84dfab38a30173504210336a8..6d89d9e9e1768651d768700238629f1cd368485e 100644
 --- a/services/core/java/com/android/server/pm/permission/PermissionManagerService.java
 +++ b/services/core/java/com/android/server/pm/permission/PermissionManagerService.java
-@@ -301,6 +301,7 @@ public class PermissionManagerService extends IPermissionManager.Stub {
+@@ -300,6 +300,7 @@ public class PermissionManagerService extends IPermissionManager.Stub {
      public boolean setAutoRevokeExempted(
              @NonNull String packageName, boolean exempted, int userId) {
          Objects.requireNonNull(packageName);
@@ -25,7 +27,7 @@ index e1490f5..d5ae520 100644
  
          final AndroidPackage pkg = mPackageManagerInt.getPackage(packageName);
          final int callingUid = Binder.getCallingUid();
-@@ -361,9 +362,22 @@ public class PermissionManagerService extends IPermissionManager.Stub {
+@@ -360,9 +361,22 @@ public class PermissionManagerService extends IPermissionManager.Stub {
          return true;
      }
  
@@ -49,10 +51,10 @@ index e1490f5..d5ae520 100644
          final AndroidPackage pkg = mPackageManagerInt.getPackage(packageName);
          final int callingUid = Binder.getCallingUid();
 diff --git a/services/devicepolicy/java/com/android/server/devicepolicy/DevicePolicyManagerService.java b/services/devicepolicy/java/com/android/server/devicepolicy/DevicePolicyManagerService.java
-index 4dd03aa..5bf5074 100644
+index a3901940f81cf3c4dc6c68316a96422866dc8f41..b52ef654a001b4cb2c03078e5d9a8aadd8fadcc3 100644
 --- a/services/devicepolicy/java/com/android/server/devicepolicy/DevicePolicyManagerService.java
 +++ b/services/devicepolicy/java/com/android/server/devicepolicy/DevicePolicyManagerService.java
-@@ -20189,6 +20189,13 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
+@@ -21218,6 +21218,13 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
          }
          Preconditions.checkStringNotEmpty(packageName, "Package name is null or empty");
          Preconditions.checkArgumentNonnegative(userId, "Invalid userId");
@@ -66,6 +68,3 @@ index 4dd03aa..5bf5074 100644
  
          final int packageUid;
          try (var snapshot = mInjector.getPackageManagerLocal().withUnfilteredSnapshot()) {
--- 
-2.47.3
-

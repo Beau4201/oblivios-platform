@@ -1,4 +1,4 @@
-From 422937f1e0ec1112b2e7ebca8ab06cc8f8e7190a Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 27 Dec 2026 22:22:23 +0100
 Subject: [PATCH] fix: answer the contacts query of an app slot (AP-REV-35,
@@ -19,15 +19,17 @@ takes the parent first, as called here.
 Same pattern: the read permission of the framework runs before this, and the
 call log of a slot is its own provider; nothing else changed.
 No test can give a caller of another user here; read only.
+
+Patch-File: privacy/app-profiles/0002-answer-contacts-query-of-a-slot
 ---
  .../providers/contacts/ContactsProvider2.java      | 14 ++++++++++++++
  1 file changed, 14 insertions(+)
 
 diff --git a/src/com/android/providers/contacts/ContactsProvider2.java b/src/com/android/providers/contacts/ContactsProvider2.java
-index 7e5458b..4a390e3 100644
+index fc5cf2629c05641d12369b9ab29352402e0e56be..149bc4afc7e08eb015d10954879b0ba8e57d6ee0 100644
 --- a/src/com/android/providers/contacts/ContactsProvider2.java
 +++ b/src/com/android/providers/contacts/ContactsProvider2.java
-@@ -6426,6 +6426,11 @@ public class ContactsProvider2 extends AbstractContactsProvider
+@@ -6787,6 +6787,11 @@ public class ContactsProvider2 extends AbstractContactsProvider
              // Caller is on the same user; query allowed.
              return true;
          }
@@ -39,7 +41,7 @@ index 7e5458b..4a390e3 100644
          if (!doesCallerHoldInteractAcrossUserPermission()) {
              // Cross-user and the caller has no INTERACT_ACROSS_USERS; don't allow query.
              // Technically, in a cross-profile sharing case, this would be a valid query.
-@@ -6453,6 +6458,15 @@ public class ContactsProvider2 extends AbstractContactsProvider
+@@ -6814,6 +6819,15 @@ public class ContactsProvider2 extends AbstractContactsProvider
          return UserHandle.getUserId(Binder.getCallingUid()) == UserHandle.myUserId();
      }
  
@@ -55,6 +57,3 @@ index 7e5458b..4a390e3 100644
      /**
       * Returns true if calling contacts provider instance uses current users contacts.
       * This can happen when the current user is the parent of the calling user and the calling user
--- 
-2.47.3
-

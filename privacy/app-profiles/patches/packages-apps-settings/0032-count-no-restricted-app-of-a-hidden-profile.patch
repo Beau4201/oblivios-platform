@@ -1,7 +1,8 @@
-From b931d14c013c6e1942657d8720d1d518d95177f3 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sat, 26 Dec 2026 05:26:20 +0100
-Subject: [PATCH] fix(app-profiles): count no restricted app of a hidden profile (AP-AUD-70)
+Subject: [PATCH] fix(app-profiles): count no restricted app of a hidden
+ profile (AP-AUD-70)
 
 The number of restricted apps on the battery page held those of a locked
 Private Space.
@@ -14,12 +15,14 @@ States: locked, open; another user was never counted.
 Kept: nothing. A restriction in the space stays as it is.
 Failures: not known is hidden.
 Test: numberOfRestrictedAppsCountsNoHiddenProfile in settings-apps/test.
+
+Patch-File: privacy/app-profiles/0032-count-no-restricted-app-of-a-hidden-profile
 ---
- src/com/android/settings/fuelgauge/batterytip/BatteryTipUtils.java | 3 +++
+ .../android/settings/fuelgauge/batterytip/BatteryTipUtils.java | 3 +++
  1 file changed, 3 insertions(+)
 
 diff --git a/src/com/android/settings/fuelgauge/batterytip/BatteryTipUtils.java b/src/com/android/settings/fuelgauge/batterytip/BatteryTipUtils.java
-index c6603d7..a15758c 100644
+index c6603d70c379c51959599ffef19e7d2d617358c0..a15758c07711eba1f525d223dbfff182c25c3796 100644
 --- a/src/com/android/settings/fuelgauge/batterytip/BatteryTipUtils.java
 +++ b/src/com/android/settings/fuelgauge/batterytip/BatteryTipUtils.java
 @@ -35,6 +35,7 @@ import com.android.settings.fuelgauge.batterytip.actions.UnrestrictAppAction;
@@ -39,6 +42,3 @@ index c6603d7..a15758c 100644
          final List<AppOpsManager.PackageOps> packageOpsList =
                  appOpsManager.getPackagesForOps(new int[]{AppOpsManager.OP_RUN_ANY_IN_BACKGROUND});
          final List<AppInfo> appInfos = new ArrayList<>();
--- 
-2.47.3
-

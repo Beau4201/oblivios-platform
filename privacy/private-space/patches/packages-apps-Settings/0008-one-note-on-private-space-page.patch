@@ -1,4 +1,4 @@
-From c05cb9722091b07b5d7d115f6423350d414af8d1 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 27 Dec 2026 19:20:05 +0100
 Subject: [PATCH] fix: show one information note on the Private space page
@@ -10,6 +10,8 @@ stock text. Not run: the instrumented controller test needs a module build.
 
 Consumers: the key private_space_vpn_footer had no reader in Settings; setupFooter is called by displayPreference and by its test.
 Same pattern: none; no other page of the package adds a footer of its own.
+
+Patch-File: privacy/private-space/0008-one-note-on-private-space-page
 ---
  res/xml/private_space_settings.xml                       | 6 ------
  .../PrivateSpaceFooterPreferenceController.java          | 6 ++++++
@@ -17,7 +19,7 @@ Same pattern: none; no other page of the package adds a footer of its own.
  3 files changed, 15 insertions(+), 6 deletions(-)
 
 diff --git a/res/xml/private_space_settings.xml b/res/xml/private_space_settings.xml
-index 396121f..5bd792c 100644
+index 396121fc1ac8c5b4e05a0e2e51bf61833409ac59..5bd792c8fac4c0316681037326105b0b24ab68f4 100644
 --- a/res/xml/private_space_settings.xml
 +++ b/res/xml/private_space_settings.xml
 @@ -114,12 +114,6 @@
@@ -34,7 +36,7 @@ index 396121f..5bd792c 100644
          android:key="private_space_footer"
          android:title="@string/private_space_settings_footer_text"
 diff --git a/src/com/android/settings/privatespace/PrivateSpaceFooterPreferenceController.java b/src/com/android/settings/privatespace/PrivateSpaceFooterPreferenceController.java
-index e7f450b..379b9d5 100644
+index e7f450b53a31fd1c3beea3a8f0939851c026549f..379b9d538f1912bd1120f569484a047541678401 100644
 --- a/src/com/android/settings/privatespace/PrivateSpaceFooterPreferenceController.java
 +++ b/src/com/android/settings/privatespace/PrivateSpaceFooterPreferenceController.java
 @@ -49,6 +49,12 @@ public class PrivateSpaceFooterPreferenceController extends BasePreferenceContro
@@ -51,7 +53,7 @@ index e7f450b..379b9d5 100644
          if (!TextUtils.isEmpty(helpUri) && preference != null) {
              preference.setLearnMoreAction(
 diff --git a/tests/unit/src/com/android/settings/privatespace/PrivateSpaceFooterPreferenceControllerTest.java b/tests/unit/src/com/android/settings/privatespace/PrivateSpaceFooterPreferenceControllerTest.java
-index fea65fd..740be28 100644
+index fea65fd93fe49544de0840bbee2a8c1b43b47f6c..740be282bf4a72b2f91e68660efa496922610bb5 100644
 --- a/tests/unit/src/com/android/settings/privatespace/PrivateSpaceFooterPreferenceControllerTest.java
 +++ b/tests/unit/src/com/android/settings/privatespace/PrivateSpaceFooterPreferenceControllerTest.java
 @@ -28,6 +28,7 @@ import android.content.Context;
@@ -75,6 +77,3 @@ index fea65fd..740be28 100644
 +                        + mContext.getString(R.string.private_space_vpn_footer_text));
 +    }
  }
--- 
-2.47.3
-

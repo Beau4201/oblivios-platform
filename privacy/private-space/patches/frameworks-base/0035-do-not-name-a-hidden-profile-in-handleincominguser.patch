@@ -1,19 +1,20 @@
-From 606a1cbe0bd175658e98397e69f0d3dc56deb46f Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: oblivios <dev@invalid>
 Date: Thu, 17 Dec 2026 20:25:59 +0100
 Subject: [PATCH] answer for a private space like for an unused id in
  handleIncomingUser (PS-REV-39)
 
+Patch-File: privacy/private-space/0035-do-not-name-a-hidden-profile-in-handleincominguser
 ---
  .../com/android/server/am/UserController.java     | 15 ++++++++++++---
  .../com/android/server/pm/UserManagerService.java | 13 +++++++++----
  2 files changed, 21 insertions(+), 7 deletions(-)
 
 diff --git a/services/core/java/com/android/server/am/UserController.java b/services/core/java/com/android/server/am/UserController.java
-index 64337e46f..07473dcce 100644
+index 7a38bcd4ee0778c277ab3c9c512045a1840756f9..bd91982d8c1bfe486c4cecbe05c4e60b91108e73 100644
 --- a/services/core/java/com/android/server/am/UserController.java
 +++ b/services/core/java/com/android/server/am/UserController.java
-@@ -4046,6 +4046,9 @@ class UserController implements Handler.Callback {
+@@ -4059,6 +4059,9 @@ class UserController implements Handler.Callback {
          if (callingUid != 0 && callingUid != SYSTEM_UID) {
              final boolean allow;
              final boolean isSameProfileGroup = isSameProfileGroup(callingUserId, targetUserId);
@@ -23,7 +24,7 @@ index 64337e46f..07473dcce 100644
              if (mInjector.isCallerRecents(callingUid) && isSameProfileGroup) {
                  // If the caller is Recents and the caller has ownership of the profile group,
                  // we then allow it to access its profiles.
-@@ -4061,7 +4064,7 @@ class UserController implements Handler.Callback {
+@@ -4074,7 +4077,7 @@ class UserController implements Handler.Callback {
                  // We require full access, sucks to be you.
                  allow = false;
              } else if (canInteractWithAcrossProfilesPermission(
@@ -32,7 +33,7 @@ index 64337e46f..07473dcce 100644
                  allow = true;
              } else if (mInjector.checkComponentPermission(INTERACT_ACROSS_USERS, callingPid,
                      callingUid, -1, true) != PackageManager.PERMISSION_GRANTED) {
-@@ -4099,11 +4102,11 @@ class UserController implements Handler.Callback {
+@@ -4112,11 +4115,11 @@ class UserController implements Handler.Callback {
                      if (allowMode != ALLOW_FULL_ONLY) {
                          if (allowMode == ALLOW_NON_FULL
                                  || allowMode == ALLOW_PROFILES_OR_NON_FULL
@@ -46,7 +47,7 @@ index 64337e46f..07473dcce 100644
                              builder.append(" or ");
                              builder.append(INTERACT_ACROSS_PROFILES);
                          }
-@@ -4127,6 +4130,12 @@ class UserController implements Handler.Callback {
+@@ -4140,6 +4143,12 @@ class UserController implements Handler.Callback {
          return targetUserId;
      }
  
@@ -60,10 +61,10 @@ index 64337e46f..07473dcce 100644
              int allowMode, boolean isSameProfileGroup, int callingPid, int callingUid,
              String callingPackage) {
 diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
-index 83a930f90..95547ac84 100644
+index 48ecb6d98f6663ee10c3ba98e9e38a81e3b1f2f3..a9a6fc2769ab6a6e06dbb43399c0e2dfb4df24cb 100644
 --- a/services/core/java/com/android/server/pm/UserManagerService.java
 +++ b/services/core/java/com/android/server/pm/UserManagerService.java
-@@ -10335,7 +10335,9 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -10339,7 +10339,9 @@ public class UserManagerService extends IUserManager.Stub {
          // 7. Allow if INTERACT_ACROSS_PROFILES is granted and target user is in the same
          // profile group (IAP_OR_IAU mode only).
          final boolean isSameProfileGroup = isSameProfileGroupNoChecks(callingUserId, targetUserId);
@@ -74,7 +75,7 @@ index 83a930f90..95547ac84 100644
                  callingPid, callingUid, callerPackage)) {
              return RESULT_AUTHORIZED;
          }
-@@ -10394,7 +10396,10 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -10398,7 +10400,10 @@ public class UserManagerService extends IUserManager.Stub {
          }
  
          final int callingUserId = UserHandle.getUserId(callingUid);
@@ -86,7 +87,7 @@ index 83a930f90..95547ac84 100644
  
          final StringBuilder sb = new StringBuilder(256);
          sb.append("Permission Denial: ").append(name);
-@@ -10412,10 +10417,10 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -10416,10 +10421,10 @@ public class UserManagerService extends IUserManager.Stub {
              if (accessMode == UserManagerInternal.ACCESS_MODE_IAU_ANY
                      || accessMode == UserManagerInternal.ACCESS_MODE_IAP_OR_IAU
                      || (accessMode == UserManagerInternal.ACCESS_MODE_IAU_IN_PROFILE
@@ -99,6 +100,3 @@ index 83a930f90..95547ac84 100644
                  sb.append(" or ").append(Manifest.permission.INTERACT_ACROSS_PROFILES);
              }
          }
--- 
-2.47.3
-

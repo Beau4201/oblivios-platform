@@ -1,4 +1,4 @@
-From 167f8db85f9fdbc3a6e7a14ddcef7228beffc7f8 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Mon, 2 Nov 2026 13:40:04 +0100
 Subject: [PATCH] bluetooth: treat an app with a persona but no place as an app
@@ -10,19 +10,21 @@ while its page said it had a persona. The file now lists such an app on a line "
 hasPersona(), which is true for both a place line and an n line. Review item P8 (rest).
 
 The scan filter, the discovery check and the Kotlin scan binder ask hasPersona().
+
+Patch-File: privacy/compartments-profiles/0005-persona-without-place-is-persona
 ---
  .../bluetooth/btservice/AdapterService.java   |  2 +-
  .../bluetooth/le_scan/PersonaFile.java        | 68 ++++++++++++++++---
  .../bluetooth/le_scan/PersonaReader.java      | 18 ++++-
- .../android/bluetooth/le_scan/ScanBinder.kt   |  2 +-
+ .../android/bluetooth/le_scan/ScanBinder.kt   |  9 ++-
  .../bluetooth/le_scan/ScanController.kt       |  2 +-
- 5 files changed, 78 insertions(+), 14 deletions(-)
+ 5 files changed, 85 insertions(+), 14 deletions(-)
 
 diff --git a/android/app/src/com/android/bluetooth/btservice/AdapterService.java b/android/app/src/com/android/bluetooth/btservice/AdapterService.java
-index 35c692d..ef090b4 100644
+index dacd7dd3fd45415674ec01f57f5c0b87b3f09555..eba8c9868ffdf7adab83725533e9f82e5c6aac16 100644
 --- a/android/app/src/com/android/bluetooth/btservice/AdapterService.java
 +++ b/android/app/src/com/android/bluetooth/btservice/AdapterService.java
-@@ -2744,7 +2744,7 @@ public class AdapterService extends Service {
+@@ -2750,7 +2750,7 @@ public class AdapterService extends Service {
          UserHandle callingUser = Binder.getCallingUserHandle();
          String callingPackage = source.getPackageName();
          mAppOps.checkPackage(Binder.getCallingUid(), callingPackage);
@@ -32,7 +34,7 @@ index 35c692d..ef090b4 100644
          }
          boolean isQApp = PermissionUtil.callerTargetSdk(this, source, Build.VERSION_CODES.Q);
 diff --git a/android/app/src/com/android/bluetooth/le_scan/PersonaFile.java b/android/app/src/com/android/bluetooth/le_scan/PersonaFile.java
-index 31e0196..3cb4bd9 100644
+index 31e0196d66cdf825a1f11060093751dab1b8d271..3cb4bd929d9441054df1b32216e4fd14dece2a63 100644
 --- a/android/app/src/com/android/bluetooth/le_scan/PersonaFile.java
 +++ b/android/app/src/com/android/bluetooth/le_scan/PersonaFile.java
 @@ -3,8 +3,11 @@ package com.android.bluetooth.le_scan;
@@ -182,7 +184,7 @@ index 31e0196..3cb4bd9 100644
      }
  }
 diff --git a/android/app/src/com/android/bluetooth/le_scan/PersonaReader.java b/android/app/src/com/android/bluetooth/le_scan/PersonaReader.java
-index d8e719e..298182f 100644
+index d8e719ed1f45034b5c4c707cbcb84d2662971f3c..298182fd22a250b246c7811be8ae407299502597 100644
 --- a/android/app/src/com/android/bluetooth/le_scan/PersonaReader.java
 +++ b/android/app/src/com/android/bluetooth/le_scan/PersonaReader.java
 @@ -40,12 +40,27 @@ public final class PersonaReader {
@@ -223,20 +225,34 @@ index d8e719e..298182f 100644
  
      private PersonaFile load() {
 diff --git a/android/app/src/com/android/bluetooth/le_scan/ScanBinder.kt b/android/app/src/com/android/bluetooth/le_scan/ScanBinder.kt
-index 6113554..2ee0174 100644
+index 611355437440ab30f3d8b0f74d0792a68b6a3d6b..e769165184eae18cf6e036f637a84c6be08fba79 100644
 --- a/android/app/src/com/android/bluetooth/le_scan/ScanBinder.kt
 +++ b/android/app/src/com/android/bluetooth/le_scan/ScanBinder.kt
-@@ -213,7 +213,7 @@ class ScanBinder(
+@@ -27,6 +27,7 @@ import android.bluetooth.IBluetoothScan
+ import android.bluetooth.State
+ import android.bluetooth.le.IPeriodicAdvertisingCallback
+ import android.bluetooth.le.IScannerCallback
++import android.bluetooth.le.PeriodicAdvertisingCallback.SYNC_NO_RESOURCES
+ import android.bluetooth.le.ScanCallback
+ import android.bluetooth.le.ScanCallback.SCAN_FAILED_APPLICATION_REGISTRATION_FAILED
+ import android.bluetooth.le.ScanCallback.SCAN_FAILED_FEATURE_UNSUPPORTED
+@@ -213,7 +214,13 @@ class ScanBinder(
          callback: IPeriodicAdvertisingCallback,
          source: AttributionSource,
      ) {
 -        if (persona.placeOf(Binder.getCallingUid()) != 0) return
-+        if (persona.hasPersona(Binder.getCallingUid())) return
++        if (persona.hasPersona(Binder.getCallingUid())) {
++            // No sync to the real surroundings, and the app is told at once instead of waiting for its timeout.
++            runCatching {
++                callback.onSyncEstablished(0, scanResult.device, scanResult.advertisingSid, skip, timeout, SYNC_NO_RESOURCES)
++            }
++            return
++        }
          getController(source, "registerSync")?.post {
              registerSync(scanResult, skip, timeout, callback)
          }
 diff --git a/android/app/src/com/android/bluetooth/le_scan/ScanController.kt b/android/app/src/com/android/bluetooth/le_scan/ScanController.kt
-index 112fa3e..320945e 100644
+index 112fa3e8aef59160eb7e8d82552464f9674cdc9f..320945e306c8b27b0effa593635e19175159f3cb 100644
 --- a/android/app/src/com/android/bluetooth/le_scan/ScanController.kt
 +++ b/android/app/src/com/android/bluetooth/le_scan/ScanController.kt
 @@ -114,7 +114,7 @@ constructor(
@@ -248,6 +264,3 @@ index 112fa3e..320945e 100644
  
      private val testModeLock = Any()
  
--- 
-2.47.3
-

@@ -1,4 +1,4 @@
-From feb9dd47ccda6f86d3d185856dd2eaa36569868b Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sat, 26 Dec 2026 20:52:11 +0100
 Subject: [PATCH] tripwire: run every check that fell due in a sleep
@@ -14,12 +14,14 @@ Kept: nothing.
 Failures: what is left after 2 s waits for the thread or for the next call.
 States: a long sleep with many alarms, more checks than fit in the time.
 Tests: CalendarTwinTest.allAlertsOfALongSleepAreListed, manyChecksHoldNoCall.
+
+Patch-File: privacy/tripwire/0016-run-every-check-that-fell-due-in-a-sleep
 ---
  .../providers/calendar/TripwireCalendar.java      | 15 ++++++++-------
  1 file changed, 8 insertions(+), 7 deletions(-)
 
 diff --git a/src/com/android/providers/calendar/TripwireCalendar.java b/src/com/android/providers/calendar/TripwireCalendar.java
-index 6fa2544..b5d6844 100644
+index 6fa2544a0ea9fe81cc71f0f349166490dc0beddf..b5d6844cd35210a610cfebf24898ef2aa5cd10fe 100644
 --- a/src/com/android/providers/calendar/TripwireCalendar.java
 +++ b/src/com/android/providers/calendar/TripwireCalendar.java
 @@ -61,8 +61,8 @@ final class TripwireCalendar extends CalendarProvider2 {
@@ -62,6 +64,3 @@ index 6fa2544..b5d6844 100644
      }
  
      private boolean runNextCheck() {
--- 
-2.47.3
-

@@ -1,18 +1,19 @@
-From 2d48bd678882cf79af3eaf2532a135a4afd2112d Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: oblivios <dev@invalid>
 Date: Thu, 17 Dec 2026 20:32:50 +0100
 Subject: [PATCH] send a changed channel group to listeners under the app's
  user (PS-REV-33)
 
+Patch-File: privacy/private-space/0036-send-a-channel-group-to-listeners-under-the-apps-user
 ---
  .../server/notification/NotificationManagerService.java        | 3 ++-
  1 file changed, 2 insertions(+), 1 deletion(-)
 
 diff --git a/services/core/java/com/android/server/notification/NotificationManagerService.java b/services/core/java/com/android/server/notification/NotificationManagerService.java
-index fe35150..586be0f 100644
+index 1764f9fca8ed1f849919ab819aa7ee71fa122128..f17a3f4e1b9dd58ecf508c63df1e6bbb37d254ab 100644
 --- a/services/core/java/com/android/server/notification/NotificationManagerService.java
 +++ b/services/core/java/com/android/server/notification/NotificationManagerService.java
-@@ -4060,8 +4060,9 @@ public class NotificationManagerService extends SystemService {
+@@ -4241,8 +4241,9 @@ public class NotificationManagerService extends SystemService {
              maybeNotifyChannelGroupOwner(pkg, uid, preUpdate, group);
          }
          if (!fromListener) {
@@ -23,6 +24,3 @@ index fe35150..586be0f 100644
                      NOTIFICATION_CHANNEL_OR_GROUP_ADDED);
          }
      }
--- 
-2.47.3
-

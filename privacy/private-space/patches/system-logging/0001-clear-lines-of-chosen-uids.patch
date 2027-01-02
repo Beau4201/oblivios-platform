@@ -1,4 +1,4 @@
-From 1b393ee8b8c034d1bf4d1771340b8e1fafa9256a Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 27 Dec 2026 15:16:31 +0100
 Subject: [PATCH] security: clear the lines of chosen uids without a trace for
@@ -36,6 +36,8 @@ Failures: a wrong range, a wrong log or a client without credentials gets
 an error and nothing is cleared.
 Tests: ClearUidsTest, in logd-unit-tests; the answers of the commands are
 tested on the host by the package.
+
+Patch-File: privacy/private-space/0001-clear-lines-of-chosen-uids
 ---
  logd/Android.bp                 |   1 +
  logd/ClearUidsTest.cpp          | 247 ++++++++++++++++++++++++++++++++
@@ -50,14 +52,12 @@ tested on the host by the package.
  logd/SimpleLogBuffer.h          |   2 +
  logd/UidRanges.h                |  38 +++++
  12 files changed, 402 insertions(+), 13 deletions(-)
- create mode 100644 logd/ClearUidsTest.cpp
- create mode 100644 logd/UidRanges.h
 
 diff --git a/logd/Android.bp b/logd/Android.bp
-index 6446109..c844dae 100644
+index b258253f2a73afac6f37486a2c677285366e0b77..7de09a315236aa271f065ae55168dbe4d639df5b 100644
 --- a/logd/Android.bp
 +++ b/logd/Android.bp
-@@ -185,6 +185,7 @@ cc_defaults {
+@@ -184,6 +184,7 @@ cc_defaults {
  
      srcs: [
          "logd_test.cpp",
@@ -67,7 +67,7 @@ index 6446109..c844dae 100644
          "SerializedLogChunkTest.cpp",
 diff --git a/logd/ClearUidsTest.cpp b/logd/ClearUidsTest.cpp
 new file mode 100644
-index 0000000..21d42f4
+index 0000000000000000000000000000000000000000..21d42f4bbe0b46482a240395c61211251160735c
 --- /dev/null
 +++ b/logd/ClearUidsTest.cpp
 @@ -0,0 +1,247 @@
@@ -319,7 +319,7 @@ index 0000000..21d42f4
 +    }
 +}
 diff --git a/logd/CommandListener.cpp b/logd/CommandListener.cpp
-index ff1d34c..543cef6 100644
+index ff1d34c93e0b1b1c72a6322270b51fc3e03cf33b..543cef66f1e35c51d15440705ed0cc16c75cd3c2 100644
 --- a/logd/CommandListener.cpp
 +++ b/logd/CommandListener.cpp
 @@ -45,6 +45,7 @@ CommandListener::CommandListener(LogBuffer* buf, LogTags* tags, PruneList* prune
@@ -397,7 +397,7 @@ index ff1d34c..543cef6 100644
      unsigned int logMask = -1;
      pid_t pid = 0;
 diff --git a/logd/CommandListener.h b/logd/CommandListener.h
-index 8e12634..af71204 100644
+index 8e12634af9feb110774c1af7b9118c1806f261d9..af712043bbac880b929c21efc5819b1ef08bc41b 100644
 --- a/logd/CommandListener.h
 +++ b/logd/CommandListener.h
 @@ -55,6 +55,7 @@ class CommandListener : public FrameworkListener {
@@ -409,7 +409,7 @@ index 8e12634..af71204 100644
      LogCmd(SetBufSize, setLogSize);
      LogCmd(GetBufSizeReadable, getLogSizeReadable);
 diff --git a/logd/LogBuffer.h b/logd/LogBuffer.h
-index 8d58523..a31e598 100644
+index 8d585236a6f861298cbd173477e6762f7f2adcb2..a31e59863df2d7fc2ca553efbfd4b4344d9cc6a6 100644
 --- a/logd/LogBuffer.h
 +++ b/logd/LogBuffer.h
 @@ -27,6 +27,7 @@
@@ -431,7 +431,7 @@ index 8d58523..a31e598 100644
      virtual bool SetSize(log_id_t id, size_t size) = 0;
  
 diff --git a/logd/SerializedFlushToState.cpp b/logd/SerializedFlushToState.cpp
-index a514772..cf66063 100644
+index a514772b6d46ef271bc83abd2aac98b37a6c63fe..cf66063edff41297714ca5d919cad6bb8c2268ca 100644
 --- a/logd/SerializedFlushToState.cpp
 +++ b/logd/SerializedFlushToState.cpp
 @@ -80,9 +80,13 @@ void SerializedFlushToState::UpdateLogsNeeded(log_id_t log_id) {
@@ -452,7 +452,7 @@ index a514772..cf66063 100644
              if (buffer_it->write_offset() == 0) {
                  logs_needed_from_next_position_[log_id] = true;
 diff --git a/logd/SerializedLogBuffer.cpp b/logd/SerializedLogBuffer.cpp
-index 24d4343..e5e7c34 100644
+index 24d4343f3cabd6034a5c048a8af7703c52862cba..e5e7c34aec6929ff23045737cdf445b1e08a2e8b 100644
 --- a/logd/SerializedLogBuffer.cpp
 +++ b/logd/SerializedLogBuffer.cpp
 @@ -262,7 +262,10 @@ bool SerializedLogBuffer::FlushTo(
@@ -495,7 +495,7 @@ index 24d4343..e5e7c34 100644
      size_t total_size = 0;
      for (const auto& chunk : logs_[id]) {
 diff --git a/logd/SerializedLogBuffer.h b/logd/SerializedLogBuffer.h
-index 42f1162..c809d15 100644
+index 42f1162a6fb04f790dd7e11823269c36e00d42c0..c809d15ff7ca4cb42e7e7bf389f2135641e9d052 100644
 --- a/logd/SerializedLogBuffer.h
 +++ b/logd/SerializedLogBuffer.h
 @@ -52,6 +52,7 @@ class SerializedLogBuffer final : public LogBuffer {
@@ -507,7 +507,7 @@ index 42f1162..c809d15 100644
      bool SetSize(log_id_t id, size_t size) override;
  
 diff --git a/logd/SerializedLogChunk.cpp b/logd/SerializedLogChunk.cpp
-index e6b4f50..4f5eba2 100644
+index e6b4f50d6e84077e985027931a63dca953db84f6..4f5eba2e5cd9ea36d54d463588673a36b6a93c3c 100644
 --- a/logd/SerializedLogChunk.cpp
 +++ b/logd/SerializedLogChunk.cpp
 @@ -77,8 +77,42 @@ void SerializedLogChunk::NotifyReadersOfPrune(log_id_t log_id) {
@@ -555,7 +555,7 @@ index e6b4f50..4f5eba2 100644
  
  SerializedLogEntry* SerializedLogChunk::Log(uint64_t sequence, log_time realtime, uid_t uid,
 diff --git a/logd/SerializedLogChunk.h b/logd/SerializedLogChunk.h
-index 4e8461a..6a95bea 100644
+index 4e8461a30982cc69701b20f756c56c88acbad0cd..6a95bea8dca42b9dc814bb666d416ed8958d7b4a 100644
 --- a/logd/SerializedLogChunk.h
 +++ b/logd/SerializedLogChunk.h
 @@ -18,6 +18,7 @@
@@ -606,7 +606,7 @@ index 4e8461a..6a95bea 100644
      std::vector<SerializedFlushToState*> readers_;
  };
 diff --git a/logd/SimpleLogBuffer.h b/logd/SimpleLogBuffer.h
-index 369aff3..d60ff7e 100644
+index 369aff3e7be2908477e78ff4ecfead26e45d105b..d60ff7e96380b7cee1fc0eb573889d92405dfc2b 100644
 --- a/logd/SimpleLogBuffer.h
 +++ b/logd/SimpleLogBuffer.h
 @@ -43,6 +43,8 @@ class SimpleLogBuffer : public LogBuffer {
@@ -620,7 +620,7 @@ index 369aff3..d60ff7e 100644
  
 diff --git a/logd/UidRanges.h b/logd/UidRanges.h
 new file mode 100644
-index 0000000..2751883
+index 0000000000000000000000000000000000000000..2751883391304b0d57713a9765703e26b2ae1c4a
 --- /dev/null
 +++ b/logd/UidRanges.h
 @@ -0,0 +1,38 @@
@@ -662,6 +662,3 @@ index 0000000..2751883
 +    *ranges = std::move(parsed);
 +    return true;
 +}
--- 
-2.47.3
-

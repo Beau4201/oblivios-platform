@@ -1,4 +1,4 @@
-From cd5aacfbcc635616209e3543fdab16b7cf27fcc0 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 18 Oct 2026 04:17:40 +0200
 Subject: [PATCH] Clipboard: read only through a paste, and let the owner and a
@@ -8,6 +8,8 @@ Squash of former patches:
 
 - 0002 Clipboard: read only through a paste, and answer a denied caller the same for every clip
 - 0007 Clipboard: let the owner and a paste-grant holder hear a clip change
+
+Patch-File: privacy/linkability/0002-clipboard-read-only-through-paste
 ---
  core/res/res/values/config_ext.xml            |  2 +-
  .../server/clipboard/ClipboardAccess.java     | 49 +++++++++++++------
@@ -15,7 +17,7 @@ Squash of former patches:
  3 files changed, 70 insertions(+), 26 deletions(-)
 
 diff --git a/core/res/res/values/config_ext.xml b/core/res/res/values/config_ext.xml
-index 667212d65..5c86d693d 100644
+index 667212d6517b24e883168ae6ad64da25553fa530..5c86d693df844b96d55e6a553abaf9cfc0b598c0 100644
 --- a/core/res/res/values/config_ext.xml
 +++ b/core/res/res/values/config_ext.xml
 @@ -55,7 +55,7 @@
@@ -28,7 +30,7 @@ index 667212d65..5c86d693d 100644
  
      <!-- Use the Qualcomm RIL tunnel for carrier modem settings and Wi-Fi call NR SA control. -->
 diff --git a/services/core/java/com/android/server/clipboard/ClipboardAccess.java b/services/core/java/com/android/server/clipboard/ClipboardAccess.java
-index e98788442..d2967eb63 100644
+index e98788442b7903dde925cdff1fabc7375db1c5ee..d2967eb6359caf2fe06326173b35726095d78001 100644
 --- a/services/core/java/com/android/server/clipboard/ClipboardAccess.java
 +++ b/services/core/java/com/android/server/clipboard/ClipboardAccess.java
 @@ -179,19 +179,39 @@ final class ClipboardAccess {
@@ -104,7 +106,7 @@ index e98788442..d2967eb63 100644
          return text != null && text.length() > 0;
      }
 diff --git a/services/core/java/com/android/server/clipboard/ClipboardService.java b/services/core/java/com/android/server/clipboard/ClipboardService.java
-index 714c403f2..a68a95c35 100644
+index 714c403f2d4f027596ec412b6c0e08bb1408c791..a68a95c35ef10e99432d1a7197e8d8950a222c38 100644
 --- a/services/core/java/com/android/server/clipboard/ClipboardService.java
 +++ b/services/core/java/com/android/server/clipboard/ClipboardService.java
 @@ -908,11 +908,13 @@ public class ClipboardService extends SystemService {
@@ -201,6 +203,3 @@ index 714c403f2..a68a95c35 100644
                          clipboard.primaryClipListeners.getBroadcastItem(i)
                                  .dispatchPrimaryClipChanged();
                      }
--- 
-2.47.3
-

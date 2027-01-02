@@ -1,23 +1,23 @@
-From 60ed68d9be0c4897e5a05ac749339824b0975622 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: oblivios <dev@invalid>
 Date: Wed, 16 Dec 2026 19:34:50 +0100
 Subject: [PATCH] add private space calls and sms switch
 
 A switch on the Private Space page for PRIVATE_SPACE_ALLOW_CROSS_PROFILE_CALLS_SMS, off by default; its summary says that turning it on stores the call history and the messages of the space in the personal profile. PsBoolSettingPrefController is the shared base of the switches that are stored in the space's own secure settings.
+
+Patch-File: privacy/private-space/0002-add-private-space-calls-and-sms-switch
 ---
- res/values/strings_ext.xml                    |  8 +++++
- res/xml/private_space_settings.xml            |  7 +++++
- .../users/PsAllowCallsSmsPrefController.java  | 15 +++++++++
- .../users/PsBoolSettingPrefController.java    | 31 +++++++++++++++++++
- 4 files changed, 61 insertions(+)
- create mode 100644 src/com/android/settings/privatespace/users/PsAllowCallsSmsPrefController.java
- create mode 100644 src/com/android/settings/privatespace/users/PsBoolSettingPrefController.java
+ res/values/strings_ext.xml                    |  8 ++++
+ res/xml/private_space_settings.xml            |  7 +++
+ .../users/PsAllowCallsSmsPrefController.java  | 15 ++++++
+ .../users/PsBoolSettingPrefController.java    | 48 +++++++++++++++++++
+ 4 files changed, 78 insertions(+)
 
 diff --git a/res/values/strings_ext.xml b/res/values/strings_ext.xml
-index 7a74b5a..fbd397c 100644
+index 9183096eb91945139c159c45603670e642c017f0..1dec56ea008bcfdcb5b029c90d81f7b3c5f382f2 100644
 --- a/res/values/strings_ext.xml
 +++ b/res/values/strings_ext.xml
-@@ -279,6 +279,14 @@ This method can be particularly useful when GNSS is unavailable or unreliable, s
+@@ -296,6 +296,14 @@ This method can be particularly useful when GNSS is unavailable or unreliable, s
          where strong authentication is required to unlock the storage.
      </string>
      
@@ -33,7 +33,7 @@ index 7a74b5a..fbd397c 100644
      <string name="geocoder_footer">
  "Forward and reverse geocoding are processes used to convert between geographic coordinates and human-readable addresses, respectively. Forward geocoding returns the coordinates for a given address, while reverse geocoding returns the address or addresses near a given set of coordinates. Apps can choose to use the geocoder selected here, which performs these lookups using a network-based service."
 diff --git a/res/xml/private_space_settings.xml b/res/xml/private_space_settings.xml
-index fbfe996..1d10f38 100644
+index fbfe9969979dfa1557e61bc604b7d57cd4464661..1d10f38953fb01558a600f84d43a09b660666ac7 100644
 --- a/res/xml/private_space_settings.xml
 +++ b/res/xml/private_space_settings.xml
 @@ -86,6 +86,13 @@
@@ -52,7 +52,7 @@ index fbfe996..1d10f38 100644
              android:title="@string/private_space_delete_title"
 diff --git a/src/com/android/settings/privatespace/users/PsAllowCallsSmsPrefController.java b/src/com/android/settings/privatespace/users/PsAllowCallsSmsPrefController.java
 new file mode 100644
-index 0000000..8858d9a
+index 0000000000000000000000000000000000000000..8858d9a7293f15b58738f0c934d18cd11bf9acef
 --- /dev/null
 +++ b/src/com/android/settings/privatespace/users/PsAllowCallsSmsPrefController.java
 @@ -0,0 +1,15 @@
@@ -73,10 +73,10 @@ index 0000000..8858d9a
 +}
 diff --git a/src/com/android/settings/privatespace/users/PsBoolSettingPrefController.java b/src/com/android/settings/privatespace/users/PsBoolSettingPrefController.java
 new file mode 100644
-index 0000000..5a1d274
+index 0000000000000000000000000000000000000000..525592b6482211fe5ae848546d7aba8519f8634c
 --- /dev/null
 +++ b/src/com/android/settings/privatespace/users/PsBoolSettingPrefController.java
-@@ -0,0 +1,31 @@
+@@ -0,0 +1,48 @@
 +package com.android.settings.privatespace.users;
 +
 +import android.content.Context;
@@ -93,21 +93,35 @@ index 0000000..5a1d274
 +    private static final String TAG = "PsBoolSettingPrefCtrl";
 +
 +    PsBoolSettingPrefController(Context ctx, String key, BoolSetting setting) {
-+        super(ctx, key, setting, PrivateSpaceMaintainer.getInstance(ctx).getPrivateProfileHandle());
++        // ObliviOS (ADR-462): fall back to ctx.getUser() when no Private Space exists so
++        // BoolSettingPrefController does not NPE during Settings search indexing (PS-REV-56).
++        super(ctx, key, setting, resolveUserHandle(ctx));
++    }
++
++    private static UserHandle resolveUserHandle(Context ctx) {
++        UserHandle handle = PrivateSpaceMaintainer.getInstance(ctx).getPrivateProfileHandle();
++        return handle != null ? handle : ctx.getUser();
 +    }
 +
 +    @Override
 +    public int getAvailabilityStatus() {
 +        UserHandle privateSpaceUserHandle =
 +                PrivateSpaceMaintainer.getInstance(mContext).getPrivateProfileHandle();
-+        if (privateSpaceUserHandle == null) {
++        if (privateSpaceUserHandle == null || !privateSpaceUserHandle.equals(user)) {
 +            Log.w(TAG, "No private space user fetched, treating as unavailable");
 +            return CONDITIONALLY_UNAVAILABLE;
 +        }
 +
 +        return AVAILABLE;
 +    }
++
++    @Override
++    public boolean setChecked(boolean isChecked) {
++        UserHandle privateSpaceUserHandle =
++                PrivateSpaceMaintainer.getInstance(mContext).getPrivateProfileHandle();
++        if (privateSpaceUserHandle == null || !privateSpaceUserHandle.equals(user)) {
++            return false;
++        }
++        return super.setChecked(isChecked);
++    }
 +}
--- 
-2.47.3
-

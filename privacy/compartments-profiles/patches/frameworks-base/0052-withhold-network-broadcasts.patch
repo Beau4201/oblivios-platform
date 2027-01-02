@@ -1,4 +1,4 @@
-From f71cc2b0b38e3cfbae0ab7c0a94726694b7f57eb Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 16:03:14 +0100
 Subject: [PATCH] compartments: withhold the operator and country broadcasts
@@ -8,13 +8,15 @@ The phone process names the real operator in the sticky
 SERVICE_PROVIDERS_UPDATED and the real country in
 NETWORK_COUNTRY_CHANGED, neither behind a permission. An app with a persona
 or without a position is delivered neither, live or as the stored sticky.
+
+Patch-File: privacy/compartments-profiles/0052-withhold-network-broadcasts
 ---
  .../server/am/BroadcastController.java        |  5 +++++
- .../server/am/BroadcastSkipPolicy.java        | 20 +++++++++++++++++++
- 2 files changed, 25 insertions(+)
+ .../server/am/BroadcastSkipPolicy.java        | 22 +++++++++++++++++++
+ 2 files changed, 27 insertions(+)
 
 diff --git a/services/core/java/com/android/server/am/BroadcastController.java b/services/core/java/com/android/server/am/BroadcastController.java
-index 18c227b..e9445ac 100644
+index 171bbec8f5152fa7d75ba590fd9ba11e8016ee9a..96c1db4652e68c8c17de3f162c2e831519ed5a25 100644
 --- a/services/core/java/com/android/server/am/BroadcastController.java
 +++ b/services/core/java/com/android/server/am/BroadcastController.java
 @@ -406,10 +406,15 @@ class BroadcastController {
@@ -34,7 +36,7 @@ index 18c227b..e9445ac 100644
                              mStickyBroadcasts.get(id);
                      if (stickies != null) {
 diff --git a/services/core/java/com/android/server/am/BroadcastSkipPolicy.java b/services/core/java/com/android/server/am/BroadcastSkipPolicy.java
-index ecf910e..8bc3442 100644
+index ba8e962f7bd30baa13258d3e8548303c71d667c2..763ea3a81201a318db5afdc03a1674fd52449922 100644
 --- a/services/core/java/com/android/server/am/BroadcastSkipPolicy.java
 +++ b/services/core/java/com/android/server/am/BroadcastSkipPolicy.java
 @@ -43,10 +43,12 @@ import android.os.RemoteException;
@@ -61,7 +63,7 @@ index ecf910e..8bc3442 100644
          if (target instanceof BroadcastFilter) {
              return shouldSkipMessage(r, (BroadcastFilter) target, preflight);
          } else {
-@@ -92,6 +98,20 @@ public class BroadcastSkipPolicy {
+@@ -92,6 +98,22 @@ public class BroadcastSkipPolicy {
          }
      }
  
@@ -76,12 +78,11 @@ index ecf910e..8bc3442 100644
 +
 +    static boolean hidesNetworkFrom(int uid) {
 +        final CompartmentsInternal compartments = LocalServices.getService(CompartmentsInternal.class);
-+        return compartments != null && (compartments.locationWithheld(uid) || compartments.hasPersona(uid));
++        // ObliviOS (ADR-208): withheld is asked on both sides, so that a change between the calls cannot pass as neither
++        return compartments != null && (compartments.locationWithheld(uid) || compartments.hasPersona(uid)
++                || compartments.locationWithheld(uid));
 +    }
 +
      /**
       * Determine if the given {@link BroadcastRecord} is eligible to be sent to
       * the given {@link ResolveInfo}.
--- 
-2.47.3
-

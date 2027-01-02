@@ -1,4 +1,4 @@
-From de69ebea3700f582d7fcf5ece0a6606ae905cf25 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 23 Dec 2026 04:51:12 +0100
 Subject: [PATCH] chore: name the decision in the hook comments of the Private
@@ -8,6 +8,8 @@ Comment lines only: the finding and ticket ids give way to ADR-462, and ADR-274 
 
 Consumers: none, comments only.
 Same pattern: the Settings and DnsResolver comments are rewritten in their own patches.
+
+Patch-File: privacy/private-space/0088-name-the-decision-in-space-hook-comments
 ---
  .../android/ext/settings/BoolSetting.java     |  2 +-
  .../CrossProfileClipboardAccessSettings.java  |  4 +-
@@ -64,7 +66,7 @@ Same pattern: the Settings and DnsResolver comments are rewritten in their own p
  52 files changed, 122 insertions(+), 122 deletions(-)
 
 diff --git a/core/java/android/ext/settings/BoolSetting.java b/core/java/android/ext/settings/BoolSetting.java
-index a1ef8b6e8..1b598cebf 100644
+index a1ef8b6e8fc4f663643e4b338277c2356aecd515..1b598cebf50b16c61a2132e0cd273edafa990349 100644
 --- a/core/java/android/ext/settings/BoolSetting.java
 +++ b/core/java/android/ext/settings/BoolSetting.java
 @@ -38,7 +38,7 @@ public class BoolSetting extends Setting<BoolSetting> {
@@ -77,7 +79,7 @@ index a1ef8b6e8..1b598cebf 100644
       * {@code @SystemApi} or introducing constructor overload ambiguity with method references.
       *
 diff --git a/core/java/android/ext/settings/CrossProfileClipboardAccessSettings.java b/core/java/android/ext/settings/CrossProfileClipboardAccessSettings.java
-index ee9ee03ce..2e6a50170 100644
+index ee9ee03ce96cc1623cb8a6793ad80854880458b0..2e6a50170940b09750f7c6c6933f142134a07e33 100644
 --- a/core/java/android/ext/settings/CrossProfileClipboardAccessSettings.java
 +++ b/core/java/android/ext/settings/CrossProfileClipboardAccessSettings.java
 @@ -17,14 +17,14 @@ public class CrossProfileClipboardAccessSettings {
@@ -98,7 +100,7 @@ index ee9ee03ce..2e6a50170 100644
      // as if nothing were set.
      private static int read(Context ctx, int userId) {
 diff --git a/core/java/android/ext/settings/ExtSettings.java b/core/java/android/ext/settings/ExtSettings.java
-index b5b37222b..ff0d4aecc 100644
+index b5b37222bb5a3f5ada0cff4add0bf4b9c8d66180..ff0d4aeccad5505b8aaa7e155814165ea5562b73 100644
 --- a/core/java/android/ext/settings/ExtSettings.java
 +++ b/core/java/android/ext/settings/ExtSettings.java
 @@ -129,7 +129,7 @@ public class ExtSettings {
@@ -129,7 +131,7 @@ index b5b37222b..ff0d4aecc 100644
          UserManager um = ctx.getSystemService(UserManager.class);
          if (um == null) {
 diff --git a/core/java/android/ext/settings/IntSetting.java b/core/java/android/ext/settings/IntSetting.java
-index 58717f780..52d3f4e38 100644
+index 58717f780b35e2a1bb67897b84692260ffd847e3..52d3f4e38c2397f0223222a475dd6868565e91bb 100644
 --- a/core/java/android/ext/settings/IntSetting.java
 +++ b/core/java/android/ext/settings/IntSetting.java
 @@ -34,7 +34,7 @@ public class IntSetting extends Setting<IntSetting> {
@@ -142,7 +144,7 @@ index 58717f780..52d3f4e38 100644
       * give a Private Space another default than the other users.
       *
 diff --git a/core/java/android/provider/Settings.java b/core/java/android/provider/Settings.java
-index efc768bf8..fb2b8587b 100644
+index 36b2f041f1176026d241cf673d1e9f2a7117f5b6..a3696c20fbbf94dc1912375b36973051302aad22 100644
 --- a/core/java/android/provider/Settings.java
 +++ b/core/java/android/provider/Settings.java
 @@ -7484,7 +7484,7 @@ public final class Settings {
@@ -164,7 +166,7 @@ index efc768bf8..fb2b8587b 100644
           * @hide
           */
 diff --git a/core/java/android/view/AccessibilityInteractionController.java b/core/java/android/view/AccessibilityInteractionController.java
-index a2f83579d..80fb2713d 100644
+index a2f83579d358d52f5e104b03b307250e5b7f69de..80fb2713de65b5b825ceb68bab3951b84f9fb476 100644
 --- a/core/java/android/view/AccessibilityInteractionController.java
 +++ b/core/java/android/view/AccessibilityInteractionController.java
 @@ -173,7 +173,7 @@ public final class AccessibilityInteractionController {
@@ -177,7 +179,7 @@ index a2f83579d..80fb2713d 100644
          return (view != null) && (view.getWindowVisibility() == View.VISIBLE && view.isShown()
                  && !view.isWithheldFromAccessibilityTree());
 diff --git a/core/java/android/view/View.java b/core/java/android/view/View.java
-index 57a3c3f79..3fcbe67f1 100644
+index 57a3c3f79d3e42f847c5fc2b093f30317de8f0c2..3fcbe67f10ffe1cd758f64c3953495e8d1a5b561 100644
 --- a/core/java/android/view/View.java
 +++ b/core/java/android/view/View.java
 @@ -9389,7 +9389,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
@@ -217,7 +219,7 @@ index 57a3c3f79..3fcbe67f1 100644
              return;
          }
 diff --git a/core/java/android/view/ViewGroup.java b/core/java/android/view/ViewGroup.java
-index 5122f4734..b61edade1 100644
+index 5122f473428a58cf3395b83b8b8774093318a70c..b61edade1d23f0eba1b3f2da66243ab3b80cc9e4 100644
 --- a/core/java/android/view/ViewGroup.java
 +++ b/core/java/android/view/ViewGroup.java
 @@ -2654,7 +2654,7 @@ public abstract class ViewGroup extends View implements ViewParent, ViewManager
@@ -239,7 +241,7 @@ index 5122f4734..b61edade1 100644
                      if (child.isWithheldFromAccessibility()) {
                          continue;
 diff --git a/core/java/android/widget/ToastPresenter.java b/core/java/android/widget/ToastPresenter.java
-index 57cc0cffc..5cffa3907 100644
+index 57cc0cffc03078f50b70f0c09b12a2c5385752fc..5cffa3907eb3c0ad0e418fcb8d0d02188d217f7f 100644
 --- a/core/java/android/widget/ToastPresenter.java
 +++ b/core/java/android/widget/ToastPresenter.java
 @@ -310,7 +310,7 @@ public class ToastPresenter {
@@ -252,7 +254,7 @@ index 57cc0cffc..5cffa3907 100644
          if (view.isWithheldFromAccessibilityTree()) {
              return;
 diff --git a/core/tests/coretests/src/android/view/accessibility/WithheldViewTest.java b/core/tests/coretests/src/android/view/accessibility/WithheldViewTest.java
-index 29293f6c3..64bcfe460 100644
+index 29293f6c360e490cae6372fedaa01c734022e1ac..64bcfe460f41ebbaf9db8ff60e42042aa015500e 100644
 --- a/core/tests/coretests/src/android/view/accessibility/WithheldViewTest.java
 +++ b/core/tests/coretests/src/android/view/accessibility/WithheldViewTest.java
 @@ -24,7 +24,7 @@ import java.util.ArrayList;
@@ -265,7 +267,7 @@ index 29293f6c3..64bcfe460 100644
   * Importance is no boundary: the child is important, so a service that does not ask for the
   * unimportant views sees it as well as one that does.
 diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/StatusBarIconView.java b/packages/SystemUI/src/com/android/systemui/statusbar/StatusBarIconView.java
-index a064c233e..27dbf0938 100644
+index a064c233e23ad79d5e1c392af6523e78a6c76c9a..27dbf0938e6a81763fdce944fbe07b60b25ab238 100644
 --- a/packages/SystemUI/src/com/android/systemui/statusbar/StatusBarIconView.java
 +++ b/packages/SystemUI/src/com/android/systemui/statusbar/StatusBarIconView.java
 @@ -374,7 +374,7 @@ public class StatusBarIconView extends AnimatedImageView implements StatusIconDi
@@ -278,7 +280,7 @@ index a064c233e..27dbf0938 100644
          PrivateSpaceA11y.apply(this, mContext,
                  notification != null ? notification.getUser().getIdentifier()
 diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java
-index cd8c500f8..6af8cfa84 100644
+index cd8c500f8341328c0583cadd571150b29078e677..6af8cfa843b7c87f12ce1a78cb2b71fa18343879 100644
 --- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java
 +++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java
 @@ -20,7 +20,7 @@ import java.util.Map;
@@ -291,7 +293,7 @@ index cd8c500f8..6af8cfa84 100644
   * of a window of user 0, so the window test of the accessibility service does not see whose it
   * is. A view of a space that is closed to the services of the main user is withheld from
 diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/collection/inflation/NotificationRowBinderImpl.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/collection/inflation/NotificationRowBinderImpl.java
-index 1dc82a8d0..df66f5f0c 100644
+index 1dc82a8d0378845c1c85113818420b5c2d71c7d1..df66f5f0c435c4b49eaba7d241a99e84a330e8ba 100644
 --- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/collection/inflation/NotificationRowBinderImpl.java
 +++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/collection/inflation/NotificationRowBinderImpl.java
 @@ -230,7 +230,7 @@ public class NotificationRowBinderImpl implements NotificationRowBinder {
@@ -304,7 +306,7 @@ index 1dc82a8d0..df66f5f0c 100644
          // lock screen alike (all of them show this row).
          PrivateSpaceA11y.apply(row, mContext, entry.getSbn().getUser().getIdentifier());
 diff --git a/packages/SystemUI/src/com/android/systemui/toast/ToastUI.java b/packages/SystemUI/src/com/android/systemui/toast/ToastUI.java
-index 636be4454..f7e44d25c 100644
+index 636be4454a72feb43c004da52967b11f3033f349..f7e44d25cfb373bd17a3126c08a3f9d22a38b360 100644
 --- a/packages/SystemUI/src/com/android/systemui/toast/ToastUI.java
 +++ b/packages/SystemUI/src/com/android/systemui/toast/ToastUI.java
 @@ -149,7 +149,7 @@ public class ToastUI implements
@@ -317,7 +319,7 @@ index 636be4454..f7e44d25c 100644
              PrivateSpaceA11y.apply(mToast.getView(), mContext, userHandle.getIdentifier());
              mToastLogger.logOnShowToast(uid, packageName, text.toString(), token.toString());
 diff --git a/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java b/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
-index 25a34b4b0..7effa92c2 100644
+index 41a8d5554a241bb4135a7ab64b2182a23ff972f8..5ca2875efaf97d6eb35be521c0aac35afdf2fbb7 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
 @@ -597,7 +597,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
@@ -338,7 +340,7 @@ index 25a34b4b0..7effa92c2 100644
              if (PrivateSpaceA11yGate.closesGlobalAction(action,
                      mSystemSupport::isClosedPrivateSpaceVisible)) {
                  return false;
-@@ -1408,7 +1408,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+@@ -1409,7 +1409,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
          final long identity = Binder.clearCallingIdentity();
          try {
              final int resolvedWindowId = resolveAccessibilityWindowIdLocked(accessibilityWindowId);
@@ -347,7 +349,7 @@ index 25a34b4b0..7effa92c2 100644
              final boolean privateSpaceBlocked;
              final int[] blockedUsers;
              final IBinder windowToken;
-@@ -1582,7 +1582,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+@@ -1587,7 +1587,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
              final int secureContentPolicy =
                      canCaptureSecureLayers() ? ScreenCaptureParams.SECURE_CONTENT_POLICY_CAPTURE
                              : ScreenCaptureParams.SECURE_CONTENT_POLICY_REDACT;
@@ -356,7 +358,7 @@ index 25a34b4b0..7effa92c2 100644
              // services are left out of the image. A failure to build the list fails the call: no
              // image is better than one with the space in it. The user's own screenshot is a
              // different path (SystemUI) and is not touched.
-@@ -2470,7 +2470,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+@@ -2475,7 +2475,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
          final int windowCount = internalWindowList.size();
          for (int i = 0; i < windowCount; i++) {
              AccessibilityWindowInfo window = internalWindowList.get(i);
@@ -365,7 +367,7 @@ index 25a34b4b0..7effa92c2 100644
              if (mSecurityPolicy.isPrivateSpaceWindowBlockedLocked(window.getId())) {
                  continue;
              }
-@@ -2903,7 +2903,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+@@ -2908,7 +2908,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
              IAccessibilityInteractionConnectionCallback callback) {
          final long identity = Binder.clearCallingIdentity();
          try {
@@ -374,7 +376,7 @@ index 25a34b4b0..7effa92c2 100644
              // Private Space is visible.
              if (mSystemSupport.isClosedPrivateSpaceVisible()) {
                  if (sc != null) {
-@@ -2961,7 +2961,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+@@ -2966,7 +2966,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
              synchronized (mLock) {
                  final int resolvedWindowId =
                          resolveAccessibilityWindowIdLocked(accessibilityWindowId);
@@ -384,7 +386,7 @@ index 25a34b4b0..7effa92c2 100644
                          mSecurityPolicy.isPrivateSpaceWindowBlockedLocked(resolvedWindowId) ? null
                          : mA11yWindowManager.getConnectionLocked(
 diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilityInputFilter.java b/services/accessibility/java/com/android/server/accessibility/AccessibilityInputFilter.java
-index 069e9d9fb..de7b1cc1d 100644
+index 069e9d9fbf81d65bfce4ed8edd3d146755a7549b..de7b1cc1dcb2d43cf72fe75719bb4c43fdc141c3 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AccessibilityInputFilter.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AccessibilityInputFilter.java
 @@ -855,7 +855,7 @@ public class AccessibilityInputFilter extends InputFilter implements EventStream
@@ -406,7 +408,7 @@ index 069e9d9fb..de7b1cc1d 100644
              addFirstEventHandler(displayId, new PrivateSpaceMotionGate(
                      pastServices != null ? pastServices : this,
 diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java b/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
-index 9bdbf8853..eb5d06af5 100644
+index 9bdbf8853cc96076bae243e4cca7bd9cce67e7e9..eb5d06af5b342504246c8ddf4e305463e5055e0e 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
 @@ -465,7 +465,7 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
@@ -455,7 +457,7 @@ index 9bdbf8853..eb5d06af5 100644
              result = AccessibilityService.OVERLAY_RESULT_INVALID;
          } else if (parent == null) {
 diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java b/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java
-index 56a70e6aa..b12688d7c 100644
+index 56a70e6aac968d22a7d9eef39eb4ab0513af4582..b12688d7c8ac6d9457184bde2a988987c69e9edd 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java
 @@ -202,7 +202,7 @@ public class AccessibilitySecurityPolicy {
@@ -495,7 +497,7 @@ index 56a70e6aa..b12688d7c 100644
          // The window decides for every sender, the system included: an event of a space window that
          // the system forwards is still the space's. The sender's own user is asked only for an
 diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilityServiceConnection.java b/services/accessibility/java/com/android/server/accessibility/AccessibilityServiceConnection.java
-index a3d70627e..bca43dfe5 100644
+index a3d70627e6306bc6fc88f744d81664119a8ee003..bca43dfe5b88a031715424bd17827c2a82aa6058 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AccessibilityServiceConnection.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AccessibilityServiceConnection.java
 @@ -712,7 +712,7 @@ class AccessibilityServiceConnection extends AbstractAccessibilityServiceConnect
@@ -508,7 +510,7 @@ index a3d70627e..bca43dfe5 100644
          final boolean spaceVisible;
          final long token = Binder.clearCallingIdentity();
 diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilitySystemSupport.java b/services/accessibility/java/com/android/server/accessibility/AccessibilitySystemSupport.java
-index c57904067..9265bccdd 100644
+index c579040674ca1ada3c99d503e41ac8a68ce429bb..9265bccdd3e2e39746eb9a2bbcadb838b6fccc9b 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AccessibilitySystemSupport.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AccessibilitySystemSupport.java
 @@ -56,7 +56,7 @@ public interface AccessibilitySystemSupport {
@@ -521,7 +523,7 @@ index c57904067..9265bccdd 100644
       */
      boolean isClosedPrivateSpaceVisible();
 diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilityWindowManager.java b/services/accessibility/java/com/android/server/accessibility/AccessibilityWindowManager.java
-index fa5f8a0e8..b0e3067df 100644
+index fa5f8a0e818165b4644bf6b17ab9c95f26c86140..b0e3067df7ab425f28573d06d581b370a608bd60 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AccessibilityWindowManager.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AccessibilityWindowManager.java
 @@ -162,7 +162,7 @@ public class AccessibilityWindowManager {
@@ -570,7 +572,7 @@ index fa5f8a0e8..b0e3067df 100644
       */
      public int getPrivateSpaceOwnerOfWindowLocked(int windowId) {
 diff --git a/services/accessibility/java/com/android/server/accessibility/KeyEventDispatcher.java b/services/accessibility/java/com/android/server/accessibility/KeyEventDispatcher.java
-index 9cd85fb98..ddeee1cfe 100644
+index 9cd85fb98599de418b607ad9ed02e3475425abd4..ddeee1cfea39c4fb895c8fb604320fb007ac5a97 100644
 --- a/services/accessibility/java/com/android/server/accessibility/KeyEventDispatcher.java
 +++ b/services/accessibility/java/com/android/server/accessibility/KeyEventDispatcher.java
 @@ -154,7 +154,7 @@ public class KeyEventDispatcher implements Handler.Callback {
@@ -583,7 +585,7 @@ index 9cd85fb98..ddeee1cfe 100644
       *
       * @param event The key event, not kept: a copy goes on
 diff --git a/services/accessibility/java/com/android/server/accessibility/MotionEventInjector.java b/services/accessibility/java/com/android/server/accessibility/MotionEventInjector.java
-index 955573715..342f43f0c 100644
+index 9555737158b14bfd724cf6978b08866e976bdc73..342f43f0c328232ae8f57ace4a69935ff33016ee 100644
 --- a/services/accessibility/java/com/android/server/accessibility/MotionEventInjector.java
 +++ b/services/accessibility/java/com/android/server/accessibility/MotionEventInjector.java
 @@ -71,7 +71,7 @@ public class MotionEventInjector extends BaseEventStreamTransformation implement
@@ -605,7 +607,7 @@ index 955573715..342f43f0c 100644
          if (mIsClosedPrivateSpaceVisible.getAsBoolean()) {
              motionEvent.recycle();
 diff --git a/services/accessibility/java/com/android/server/accessibility/PrivateSpaceA11yGate.java b/services/accessibility/java/com/android/server/accessibility/PrivateSpaceA11yGate.java
-index ac6f87251..158739cdd 100644
+index ac6f87251ae37bfc46d33128cb3cefb5716872a0..158739cddc975b062eef773fae67fb70c4ee5a9e 100644
 --- a/services/accessibility/java/com/android/server/accessibility/PrivateSpaceA11yGate.java
 +++ b/services/accessibility/java/com/android/server/accessibility/PrivateSpaceA11yGate.java
 @@ -10,7 +10,7 @@ import android.accessibilityservice.AccessibilityService;
@@ -636,7 +638,7 @@ index ac6f87251..158739cdd 100644
       */
      static final class GestureLatch {
 diff --git a/services/accessibility/java/com/android/server/accessibility/PrivateSpaceMotionGate.java b/services/accessibility/java/com/android/server/accessibility/PrivateSpaceMotionGate.java
-index 89b1b4fe2..e8e48f1f8 100644
+index 89b1b4fe26cd56e6f1fd0225acb828886e9417dd..e8e48f1f80993f22ddc8f90828bc54073bf4e3b9 100644
 --- a/services/accessibility/java/com/android/server/accessibility/PrivateSpaceMotionGate.java
 +++ b/services/accessibility/java/com/android/server/accessibility/PrivateSpaceMotionGate.java
 @@ -11,7 +11,7 @@ import android.view.MotionEvent;
@@ -649,7 +651,7 @@ index 89b1b4fe2..e8e48f1f8 100644
   * node and is not affected.
   */
 diff --git a/services/core/java/com/android/server/accounts/AccountsDb.java b/services/core/java/com/android/server/accounts/AccountsDb.java
-index 29b25d0ef..507d540ac 100644
+index 29b25d0ef488fbc9ecdba5420e72bbecc0213737..507d540acc92dfba50b81036479df0a41af09c62 100644
 --- a/services/core/java/com/android/server/accounts/AccountsDb.java
 +++ b/services/core/java/com/android/server/accounts/AccountsDb.java
 @@ -1496,7 +1496,7 @@ class AccountsDb implements AutoCloseable {
@@ -662,7 +664,7 @@ index 29b25d0ef..507d540ac 100644
          // accounts_ce.db before vold evicts the user's CE encryption key.
          mDeDatabase.mCeAttached = false;
 diff --git a/services/core/java/com/android/server/am/ActivityManagerService.java b/services/core/java/com/android/server/am/ActivityManagerService.java
-index 3c0ddf185..7fe3d9280 100644
+index 1c9c124ffdf2c72168a3e6a95df1dc3ce12f00a5..c7b0939df2185500f2c801a6b64a605481a67ebe 100644
 --- a/services/core/java/com/android/server/am/ActivityManagerService.java
 +++ b/services/core/java/com/android/server/am/ActivityManagerService.java
 @@ -18273,7 +18273,7 @@ public class ActivityManagerService extends IActivityManager.Stub
@@ -675,7 +677,7 @@ index 3c0ddf185..7fe3d9280 100644
          final boolean sameGroup = callingUserId == userId
                  || (mUserController.isSameProfileGroup(userId, callingUserId)
 diff --git a/services/core/java/com/android/server/am/BroadcastQueueImpl.java b/services/core/java/com/android/server/am/BroadcastQueueImpl.java
-index 0c9376e98..39391f9b6 100644
+index 0c9376e980a1d412a486e1328e890c8170dab544..39391f9b682e16b15f8f984fe63face71debfe83 100644
 --- a/services/core/java/com/android/server/am/BroadcastQueueImpl.java
 +++ b/services/core/java/com/android/server/am/BroadcastQueueImpl.java
 @@ -2681,7 +2681,7 @@ class BroadcastQueueImpl extends BroadcastQueue {
@@ -688,7 +690,7 @@ index 0c9376e98..39391f9b6 100644
                  return;
              }
 diff --git a/services/core/java/com/android/server/am/RealUserQuiescer.java b/services/core/java/com/android/server/am/RealUserQuiescer.java
-index 7eb44701d..f54b555ed 100644
+index 7eb44701dc047a1d1e7363471d224959ee986c07..f54b555ed29b5ff87f35d09af6ddc6b61a5d4f9c 100644
 --- a/services/core/java/com/android/server/am/RealUserQuiescer.java
 +++ b/services/core/java/com/android/server/am/RealUserQuiescer.java
 @@ -90,7 +90,7 @@ class RealUserQuiescer {
@@ -701,10 +703,10 @@ index 7eb44701d..f54b555ed 100644
                          && info.profileGroupId == UserHandle.USER_SYSTEM
                          && info.id > UserHandle.USER_SYSTEM) {
 diff --git a/services/core/java/com/android/server/am/UserController.java b/services/core/java/com/android/server/am/UserController.java
-index a85eb8ba1..607d4b47e 100644
+index 5a073d0d6c1f431e5157c44ae9528ecdb18fb218..0c7b35524ed64026075731f84e474351c182f1cd 100644
 --- a/services/core/java/com/android/server/am/UserController.java
 +++ b/services/core/java/com/android/server/am/UserController.java
-@@ -4068,7 +4068,7 @@ class UserController implements Handler.Callback {
+@@ -4081,7 +4081,7 @@ class UserController implements Handler.Callback {
          if (callingUid != 0 && callingUid != SYSTEM_UID) {
              final boolean allow;
              final boolean isSameProfileGroup = isSameProfileGroup(callingUserId, targetUserId);
@@ -714,7 +716,7 @@ index a85eb8ba1..607d4b47e 100644
              final boolean visibleGroup = isSameProfileGroup && !isHiddenProfile(targetUserId);
              if (mInjector.isCallerRecents(callingUid) && isSameProfileGroup) {
 diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
-index 6f3a9e701..2011216b8 100644
+index 6f3a9e701f2fce33061cb55f4f49f4c9fd57a3f8..2011216b857bb70bf1fd6ecee57cb3785d621208 100644
 --- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 +++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 @@ -178,7 +178,7 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
@@ -736,7 +738,7 @@ index 6f3a9e701..2011216b8 100644
          IntentFilter userRemoved = new IntentFilter(Intent.ACTION_USER_REMOVED);
          mContext.registerReceiverForAllUsers(new BroadcastReceiver() {
 diff --git a/services/core/java/com/android/server/compartments/MirrorPlan.java b/services/core/java/com/android/server/compartments/MirrorPlan.java
-index 4a53fab6e..01e7214a1 100644
+index 4a53fab6e8e789c98456f3df4d5270206eba78db..01e7214a16abb314bc7c69ee7e81c07fc692a2c1 100644
 --- a/services/core/java/com/android/server/compartments/MirrorPlan.java
 +++ b/services/core/java/com/android/server/compartments/MirrorPlan.java
 @@ -176,7 +176,7 @@ final class MirrorPlan {
@@ -749,7 +751,7 @@ index 4a53fab6e..01e7214a1 100644
          for (AppKey k : r.installedApps()) {
              if (s.isSpace(k.userId) && !platform.contains(k)) {
 diff --git a/services/core/java/com/android/server/compartments/PolicyStore.java b/services/core/java/com/android/server/compartments/PolicyStore.java
-index ba9179004..dae874cc2 100644
+index ba9179004fea0a08cade589a8bf3e96535ffa5cf..dae874cc2de446af5af5656522f62f252a20354d 100644
 --- a/services/core/java/com/android/server/compartments/PolicyStore.java
 +++ b/services/core/java/com/android/server/compartments/PolicyStore.java
 @@ -140,7 +140,7 @@ final class PolicyStore {
@@ -771,7 +773,7 @@ index ba9179004..dae874cc2 100644
  
      private PolicyStore(AppPolicy defaults, TreeMap<AppKey, AppPolicy> apps, IntPredicate isSpace) {
 diff --git a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
-index d4d19c665..f5f152cdd 100644
+index d4d19c6656df940dcc4cd799528ec7a9e783e0ab..f5f152cdde895c643ec43e39094b54cec8e0439b 100644
 --- a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
 +++ b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
 @@ -2626,7 +2626,7 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
@@ -793,7 +795,7 @@ index d4d19c665..f5f152cdd 100644
                          && isClientOfClosedPrivateSpaceLocked(userData.mCurClient)) {
                      try {
 diff --git a/services/core/java/com/android/server/locksettings/DecoyProfileHelper.java b/services/core/java/com/android/server/locksettings/DecoyProfileHelper.java
-index 4602453cc..c1c8cd9e0 100644
+index 4602453ccc5b0001c4ba3b8e18d8451dc5aaa71f..c1c8cd9e077680d0ecfdfae65c8e464aeddba369 100644
 --- a/services/core/java/com/android/server/locksettings/DecoyProfileHelper.java
 +++ b/services/core/java/com/android/server/locksettings/DecoyProfileHelper.java
 @@ -795,7 +795,7 @@ class DecoyProfileHelper {
@@ -806,7 +808,7 @@ index 4602453cc..c1c8cd9e0 100644
          final UserManagerInternal umi = LocalServices.getService(UserManagerInternal.class);
          if (umi != null) {
 diff --git a/services/core/java/com/android/server/notification/ManagedServices.java b/services/core/java/com/android/server/notification/ManagedServices.java
-index ee7878ac2..acc895599 100644
+index ee7878ac27362c7ce115c6596c63c8eafd59ea78..acc895599f6fc0cb675d66b95beff08b0dee75b7 100644
 --- a/services/core/java/com/android/server/notification/ManagedServices.java
 +++ b/services/core/java/com/android/server/notification/ManagedServices.java
 @@ -2447,7 +2447,7 @@ abstract public class ManagedServices {
@@ -828,7 +830,7 @@ index ee7878ac2..acc895599 100644
          boolean isPrivateProfileUser(int userId) {
              synchronized (mCurrentProfiles) {
 diff --git a/services/core/java/com/android/server/notification/NotificationAttentionHelper.java b/services/core/java/com/android/server/notification/NotificationAttentionHelper.java
-index 41f6a7f42..8e0638951 100644
+index 41f6a7f42c31cf45ac679383d06550c023cca3d6..8e0638951965b20e51d6a5d7209594f4de07e8c7 100644
 --- a/services/core/java/com/android/server/notification/NotificationAttentionHelper.java
 +++ b/services/core/java/com/android/server/notification/NotificationAttentionHelper.java
 @@ -1659,7 +1659,7 @@ public final class NotificationAttentionHelper {
@@ -841,7 +843,7 @@ index 41f6a7f42..8e0638951 100644
          // is. A Private Space that has not opened itself to them keeps its notifications out of it.
          if (isNotificationOfClosedPrivateSpace(record)) {
 diff --git a/services/core/java/com/android/server/notification/NotificationManagerService.java b/services/core/java/com/android/server/notification/NotificationManagerService.java
-index 0c85a6787..0ca9567a8 100644
+index 0c85a678729c16e78e2ef13154cdae732abd817f..0ca9567a8ab726463566d7204ac46623156c054e 100644
 --- a/services/core/java/com/android/server/notification/NotificationManagerService.java
 +++ b/services/core/java/com/android/server/notification/NotificationManagerService.java
 @@ -4241,7 +4241,7 @@ public class NotificationManagerService extends SystemService {
@@ -872,7 +874,7 @@ index 0c85a6787..0ca9567a8 100644
                      user != null ? user.getIdentifier() : UserHandle.getCallingUserId();
              for (final ManagedServiceInfo info : getServices()) {
 diff --git a/services/core/java/com/android/server/notification/PrivateSpaceListenerGate.java b/services/core/java/com/android/server/notification/PrivateSpaceListenerGate.java
-index 23fbefe0d..dc3e6f918 100644
+index 23fbefe0d5d25602898f84134a95d0553846077f..dc3e6f9184462eb250a6db18cd2716aaa3ad2b28 100644
 --- a/services/core/java/com/android/server/notification/PrivateSpaceListenerGate.java
 +++ b/services/core/java/com/android/server/notification/PrivateSpaceListenerGate.java
 @@ -6,7 +6,7 @@
@@ -885,10 +887,10 @@ index 23fbefe0d..dc3e6f918 100644
   * <p>Upstream decides this for a profile only through {@code DevicePolicyManager}, which allows every
   * listener of a profile that has no profile owner, and a Private Space has none. A third-party
 diff --git a/services/core/java/com/android/server/pm/DefaultCrossProfileIntentFiltersUtils.java b/services/core/java/com/android/server/pm/DefaultCrossProfileIntentFiltersUtils.java
-index 3db78d46d..531830d1a 100644
+index 945cf5766180759f952245f2502e8f7263e22078..07b81b3ebd6a38c01f153e97d82f4bd110f32409 100644
 --- a/services/core/java/com/android/server/pm/DefaultCrossProfileIntentFiltersUtils.java
 +++ b/services/core/java/com/android/server/pm/DefaultCrossProfileIntentFiltersUtils.java
-@@ -796,7 +796,7 @@ public class DefaultCrossProfileIntentFiltersUtils {
+@@ -841,7 +841,7 @@ public class DefaultCrossProfileIntentFiltersUtils {
                      .build();
  
      /**
@@ -897,7 +899,7 @@ index 3db78d46d..531830d1a 100644
       * must reach the dialer of the parent whatever the owner chose for the other calls.
       */
      public static List<DefaultCrossProfileIntentFilter> getDefaultPrivateProfileEmergencyFilters() {
-@@ -807,7 +807,7 @@ public class DefaultCrossProfileIntentFiltersUtils {
+@@ -852,7 +852,7 @@ public class DefaultCrossProfileIntentFiltersUtils {
      }
  
      /**
@@ -907,7 +909,7 @@ index 3db78d46d..531830d1a 100644
       * with {@link #getDefaultPrivateProfileEmergencyFilters()} they are the upstream default set.
       */
 diff --git a/services/core/java/com/android/server/pm/HiddenProfileGate.java b/services/core/java/com/android/server/pm/HiddenProfileGate.java
-index 0ff7e3cd7..f2ef553be 100644
+index 0ff7e3cd72acd28954b4f39c70cb15c61fea3405..f2ef553bef551104b41fab38d481fdee5bcb7a4e 100644
 --- a/services/core/java/com/android/server/pm/HiddenProfileGate.java
 +++ b/services/core/java/com/android/server/pm/HiddenProfileGate.java
 @@ -23,7 +23,7 @@ import java.util.function.IntPredicate;
@@ -920,7 +922,7 @@ index 0ff7e3cd7..f2ef553be 100644
   * <p>Upstream answers every app of the profile group: the profile list, the quiet and unlock state
   * and the serial number of a hidden profile are free for any caller. This class holds the decision,
 diff --git a/services/core/java/com/android/server/pm/PackageMetrics.java b/services/core/java/com/android/server/pm/PackageMetrics.java
-index edf7fc643..9162a355f 100644
+index edf7fc643407a8b6dba5cb6cb731272e2061a074..9162a355f3763cb75e66571479f8a453d2dc4848 100644
 --- a/services/core/java/com/android/server/pm/PackageMetrics.java
 +++ b/services/core/java/com/android/server/pm/PackageMetrics.java
 @@ -295,7 +295,7 @@ public final class PackageMetrics {
@@ -951,7 +953,7 @@ index edf7fc643..9162a355f 100644
              return;
          }
 diff --git a/services/core/java/com/android/server/pm/PrivateProfileCallFilters.java b/services/core/java/com/android/server/pm/PrivateProfileCallFilters.java
-index 37521e02f..39b11dbe8 100644
+index 37521e02faa82077e35edffc88aa71fa4359fc9e..39b11dbe871bbda274d0facece704e70d15e7f88 100644
 --- a/services/core/java/com/android/server/pm/PrivateProfileCallFilters.java
 +++ b/services/core/java/com/android/server/pm/PrivateProfileCallFilters.java
 @@ -9,7 +9,7 @@ import java.util.ArrayList;
@@ -964,7 +966,7 @@ index 37521e02f..39b11dbe8 100644
   * are installed only when the owner allows it; the emergency filters are never dropped.
   */
 diff --git a/services/core/java/com/android/server/pm/PrivateSpaceStats.java b/services/core/java/com/android/server/pm/PrivateSpaceStats.java
-index f13b2274d..ffb062c7c 100644
+index f13b2274d8d7fb2b7e976a8a5c09f62809d1a461..ffb062c7cb2995282afb3b93b70dd5d75533a03b 100644
 --- a/services/core/java/com/android/server/pm/PrivateSpaceStats.java
 +++ b/services/core/java/com/android/server/pm/PrivateSpaceStats.java
 @@ -10,7 +10,7 @@ import java.util.List;
@@ -977,7 +979,7 @@ index f13b2274d..ffb062c7c 100644
   * creation time, last login and unlock state.
   */
 diff --git a/services/core/java/com/android/server/pm/UserManagerInternal.java b/services/core/java/com/android/server/pm/UserManagerInternal.java
-index 46dc8203d..75113bfb6 100644
+index 46dc8203dd3ba03ee30b3eb2086f2ba512cfc649..75113bfb6808bacce6178c054f01757494dc127a 100644
 --- a/services/core/java/com/android/server/pm/UserManagerInternal.java
 +++ b/services/core/java/com/android/server/pm/UserManagerInternal.java
 @@ -787,7 +787,7 @@ public abstract class UserManagerInternal {
@@ -999,7 +1001,7 @@ index 46dc8203d..75113bfb6 100644
       */
      public abstract void lockPrivateSpaceOnDuressAsync(@UserIdInt int parentUserId);
 diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
-index 3d6982591..8802e3638 100644
+index d157b9c2495723073674fe95731daf4ed38db65e..d4e277d0506ee74fe6e5625f0e894b643e8c13f0 100644
 --- a/services/core/java/com/android/server/pm/UserManagerService.java
 +++ b/services/core/java/com/android/server/pm/UserManagerService.java
 @@ -740,7 +740,7 @@ public class UserManagerService extends IUserManager.Stub {
@@ -1038,7 +1040,7 @@ index 3d6982591..8802e3638 100644
          // applied at once, and the set it allows is restored once for the spaces that exist
          mCallFilterSettingsReady = true;
          mContext.getContentResolver().registerContentObserverAsUser(
-@@ -2386,7 +2386,7 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -2388,7 +2388,7 @@ public class UserManagerService extends IUserManager.Stub {
  
      @Override
      public List<UserInfo> getProfiles(@UserIdInt int userId, boolean enabledOnly) {
@@ -1047,7 +1049,7 @@ index 3d6982591..8802e3638 100644
          final boolean remote = HiddenProfileGate.takeRemote();
          final int callingUid = Binder.getCallingUid();
          boolean returnFullInfo;
-@@ -2412,7 +2412,7 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -2414,7 +2414,7 @@ public class UserManagerService extends IUserManager.Stub {
  
      @Override
      public int[] getProfileIds(@UserIdInt int userId, boolean enabledOnly) {
@@ -1056,7 +1058,7 @@ index 3d6982591..8802e3638 100644
          final boolean remote = HiddenProfileGate.takeRemote();
          final int callingUid = Binder.getCallingUid();
          return HiddenProfileGate.filterIds(remote,
-@@ -2533,7 +2533,7 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -2535,7 +2535,7 @@ public class UserManagerService extends IUserManager.Stub {
                  == UserProperties.PROFILE_API_VISIBILITY_HIDDEN;
      }
  
@@ -1065,7 +1067,7 @@ index 3d6982591..8802e3638 100644
      // in this process (about 35 list profiles, with a per-process cache keyed by the user id) does not,
      // so it keeps the full answer; see HiddenProfileGate.
      @Override
-@@ -2989,7 +2989,7 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -2991,7 +2991,7 @@ public class UserManagerService extends IUserManager.Stub {
                      + "mode without credentials.");
          }
          final int callingUserId = UserHandle.getUserId(callingUid);
@@ -1074,7 +1076,7 @@ index 3d6982591..8802e3638 100644
          if (!isSameProfileGroupNoChecks(callingUserId, targetUserId)
                  || hidesProfile(remote, callingUserId, targetUserId)) {
              throw new SecurityException("MANAGE_USERS permission is required to modify quiet mode "
-@@ -3045,7 +3045,7 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -3047,7 +3047,7 @@ public class UserManagerService extends IUserManager.Stub {
              }
              profileUserData = getUserDataLU(profile.id);
          }
@@ -1083,7 +1085,7 @@ index 3d6982591..8802e3638 100644
          // rewrites users/<id>.xml (which leaked exact last session time via mtime/ctime).
          if (profile.isPrivateProfile()) {
              UserManager.invalidateCacheOnUserDataChanged();
-@@ -3097,7 +3097,7 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -3099,7 +3099,7 @@ public class UserManagerService extends IUserManager.Stub {
          ActivityManager.getService().stopUserWithDelayedLocking(userId, null);
      }
  
@@ -1092,7 +1094,7 @@ index 3d6982591..8802e3638 100644
      // when locking or removing the space (IDnsResolver.flushNetworkCache transaction 11 with
      // sentinel -(1000 + userId), preserving frozen AIDL and negative-netId error tests).
      private static final String DNS_RESOLVER_DESCRIPTOR = "android.net.IDnsResolver";
-@@ -3138,7 +3138,7 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -3140,7 +3140,7 @@ public class UserManagerService extends IUserManager.Stub {
          if (userData == null) {
              return;
          }
@@ -1101,7 +1103,7 @@ index 3d6982591..8802e3638 100644
          if (userData.info.isPrivateProfile()) {
              return;
          }
-@@ -3162,7 +3162,7 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -3164,7 +3164,7 @@ public class UserManagerService extends IUserManager.Stub {
  
      @Override
      public boolean isQuietModeEnabled(@UserIdInt int userId) {
@@ -1110,7 +1112,7 @@ index 3d6982591..8802e3638 100644
          if (hidesProfile(HiddenProfileGate.takeRemote(), UserHandle.getCallingUserId(), userId)) {
              return false;
          }
-@@ -3973,7 +3973,7 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -3975,7 +3975,7 @@ public class UserManagerService extends IUserManager.Stub {
              String name) {
          final boolean remote = HiddenProfileGate.takeRemote();
          final int callingUserId = UserHandle.getCallingUserId();
@@ -1119,7 +1121,7 @@ index 3d6982591..8802e3638 100644
          if (callingUserId == userId || (isSameProfileGroupNoChecks(callingUserId, userId)
                  && !hidesProfile(remote, callingUserId, userId))) {
              return;
-@@ -4004,7 +4004,7 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -4006,7 +4006,7 @@ public class UserManagerService extends IUserManager.Stub {
              @UserIdInt int userId, String name) {
          final boolean remote = HiddenProfileGate.takeRemote();
          final int callingUserId = UserHandle.getCallingUserId();
@@ -1128,7 +1130,7 @@ index 3d6982591..8802e3638 100644
          if (callingUserId == userId || (isSameProfileGroupNoChecks(callingUserId, userId)
                  && !hidesProfile(remote, callingUserId, userId))) {
              return;
-@@ -4036,7 +4036,7 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -4038,7 +4038,7 @@ public class UserManagerService extends IUserManager.Stub {
              @UserIdInt int userId, String name) {
          final boolean remote = HiddenProfileGate.takeRemote();
          final int callingUserId = UserHandle.getCallingUserId();
@@ -1137,7 +1139,7 @@ index 3d6982591..8802e3638 100644
          if (callingUserId == userId || (isSameProfileGroupNoChecks(callingUserId, userId)
                  && !hidesProfile(remote, callingUserId, userId))) {
              return;
-@@ -6628,7 +6628,7 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -6632,7 +6632,7 @@ public class UserManagerService extends IUserManager.Stub {
          serializer.startTag(null, TAG_USER);
          serializer.attributeInt(null, ATTR_ID, userInfo.id);
          serializer.attributeInt(null, ATTR_SERIAL_NO, userInfo.serialNumber);
@@ -1146,7 +1148,7 @@ index 3d6982591..8802e3638 100644
          // FLAG_QUIET_MODE on disk so concurrent writes while unlocked leave users/<id>.xml unchanged.
          final int persistedFlags = UserManager.USER_TYPE_PROFILE_PRIVATE.equals(userInfo.userType)
                  ? (userInfo.flags | UserInfo.FLAG_QUIET_MODE)
-@@ -7011,7 +7011,7 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -7015,7 +7015,7 @@ public class UserManagerService extends IUserManager.Stub {
              }
          }
  
@@ -1155,7 +1157,7 @@ index 3d6982591..8802e3638 100644
          if (UserManager.USER_TYPE_PROFILE_PRIVATE.equals(userType) && !partial) {
              flags |= UserInfo.FLAG_QUIET_MODE;
          }
-@@ -7598,7 +7598,7 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -7602,7 +7602,7 @@ public class UserManagerService extends IUserManager.Stub {
          List<DefaultCrossProfileIntentFilter> filters =
                  profileDetails.getDefaultCrossProfileIntentFilters();
          if (UserManager.isUserTypePrivateProfile(profileDetails.getName())) {
@@ -1164,7 +1166,7 @@ index 3d6982591..8802e3638 100644
              filters = PrivateProfileCallFilters.select(filters,
                      DefaultCrossProfileIntentFiltersUtils.getDefaultPrivateProfileCallsSmsFilters(),
                      mayRouteCallsSmsToParent(profileUserId));
-@@ -7848,7 +7848,7 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -7852,7 +7852,7 @@ public class UserManagerService extends IUserManager.Stub {
              } else {
                  users = getUsers(USER_FILTER_WITH_ALL_COMPLETE_USERS);
              }
@@ -1173,7 +1175,7 @@ index 3d6982591..8802e3638 100644
              users = PrivateSpaceStats.withoutPrivate(users, UserInfo::isPrivateProfile);
  
              final int size = users.size();
-@@ -8795,7 +8795,7 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -8799,7 +8799,7 @@ public class UserManagerService extends IUserManager.Stub {
  
      @Override
      public int getUserSerialNumber(@UserIdInt int userId) {
@@ -1182,7 +1184,7 @@ index 3d6982591..8802e3638 100644
          if (hidesProfile(HiddenProfileGate.takeRemote(), UserHandle.getCallingUserId(), userId)) {
              return -1;
          }
-@@ -8823,7 +8823,7 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -8827,7 +8827,7 @@ public class UserManagerService extends IUserManager.Stub {
  
      @Override
      public int getUserHandle(int userSerialNumber) {
@@ -1191,7 +1193,7 @@ index 3d6982591..8802e3638 100644
          final boolean remote = HiddenProfileGate.takeRemote();
          final int userId = getUserHandleUnchecked(userSerialNumber);
          return hidesProfile(remote, UserHandle.getCallingUserId(), userId) ? -1 : userId;
-@@ -8844,7 +8844,7 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -8848,7 +8848,7 @@ public class UserManagerService extends IUserManager.Stub {
      public long getUserCreationTime(@UserIdInt int userId) {
          int callingUserId = UserHandle.getCallingUserId();
          UserInfo userInfo = null;
@@ -1201,7 +1203,7 @@ index 3d6982591..8802e3638 100644
          final boolean hidden = hidesProfile(HiddenProfileGate.takeRemote(), callingUserId, userId);
          synchronized (mUsersLock) {
 diff --git a/services/core/java/com/android/server/tripwire/TripwireService.java b/services/core/java/com/android/server/tripwire/TripwireService.java
-index 04ac2e33c..fc3bad31e 100644
+index 04ac2e33c3ddc12e6fb435e812b64af9d83dc532..fc3bad31ed70e0b5804189543ec9e3164937b15a 100644
 --- a/services/core/java/com/android/server/tripwire/TripwireService.java
 +++ b/services/core/java/com/android/server/tripwire/TripwireService.java
 @@ -806,7 +806,7 @@ public final class TripwireService extends ITripwireService.Stub {
@@ -1214,7 +1216,7 @@ index 04ac2e33c..fc3bad31e 100644
          if (userId == UserHandle.USER_SYSTEM) {
              return false;
 diff --git a/services/core/java/com/android/server/wm/CrossUserDragGate.java b/services/core/java/com/android/server/wm/CrossUserDragGate.java
-index c6a02522e..5672833be 100644
+index c6a02522e97269d3ae906d7c3540c8c50fdc0c3a..5672833be052d0fcbe987ac61313c9b106a3733c 100644
 --- a/services/core/java/com/android/server/wm/CrossUserDragGate.java
 +++ b/services/core/java/com/android/server/wm/CrossUserDragGate.java
 @@ -7,7 +7,7 @@ package com.android.server.wm;
@@ -1227,7 +1229,7 @@ index c6a02522e..5672833be 100644
   */
  final class CrossUserDragGate {
 diff --git a/services/core/java/com/android/server/wm/WindowManagerInternal.java b/services/core/java/com/android/server/wm/WindowManagerInternal.java
-index f7e781f88..9e854dd7b 100644
+index 40f1d229961f73967688b2db19c9797bacce729a..7e9c14ac3006f4a4e1670b359e31742ce2de5a6d 100644
 --- a/services/core/java/com/android/server/wm/WindowManagerInternal.java
 +++ b/services/core/java/com/android/server/wm/WindowManagerInternal.java
 @@ -1213,21 +1213,21 @@ public abstract class WindowManagerInternal {
@@ -1255,8 +1257,8 @@ index f7e781f88..9e854dd7b 100644
       * using the same ownership rules as {@link #copyWindowSurfacesOfUsers}.
       */
      public abstract boolean isWindowOfUsers(IBinder token, int[] userIds);
-@@ -1243,14 +1243,14 @@ public abstract class WindowManagerInternal {
-     public abstract boolean hasVisibleLauncherWindowOfOpenSpace(int[] userIds);
+@@ -1240,14 +1240,14 @@ public abstract class WindowManagerInternal {
+     public abstract boolean isLauncherWindowOfOpenSpace(IBinder token, int[] userIds);
  
      /**
 -     * ObliviOS (PS-25): sets whether third-party accessibility overlays must be hidden while a
@@ -1273,7 +1275,7 @@ index f7e781f88..9e854dd7b 100644
       */
      public void setPrivateSpaceVisibilityChangedCallback(@Nullable Runnable callback) {
 diff --git a/services/core/java/com/android/server/wm/WindowManagerService.java b/services/core/java/com/android/server/wm/WindowManagerService.java
-index 9dde07454..bdf07f1f7 100644
+index 7176f8ac20916b6836f40301b460c39186a7fc9f..b9277ea184653e819c5a622afef9eb9f07b8e6ae 100644
 --- a/services/core/java/com/android/server/wm/WindowManagerService.java
 +++ b/services/core/java/com/android/server/wm/WindowManagerService.java
 @@ -707,13 +707,13 @@ public class WindowManagerService extends IWindowManager.Stub
@@ -1301,7 +1303,7 @@ index 9dde07454..bdf07f1f7 100644
      // that must not be overlaid by non-system or third-party accessibility overlays.
      private boolean isPrivateSpaceProtectedWindow(WindowState win) {
          final int baseType = win.getBaseType();
-@@ -10391,7 +10391,7 @@ public class WindowManagerService extends IWindowManager.Stub
+@@ -10379,7 +10379,7 @@ public class WindowManagerService extends IWindowManager.Stub
                          & WindowManager.LayoutParams.PRIVATE_FLAG_INPUT_METHOD_WINDOW) != 0;
      }
  
@@ -1310,7 +1312,7 @@ index 9dde07454..bdf07f1f7 100644
      // user 0 with FLAG_SECURE; treat them as Private Space windows while a closed space exists.
      private static boolean isExitSpacePage(WindowState w) {
          return (w.mAttrs.flags & WindowManager.LayoutParams.FLAG_SECURE) != 0
-@@ -10412,7 +10412,7 @@ public class WindowManagerService extends IWindowManager.Stub
+@@ -10400,7 +10400,7 @@ public class WindowManagerService extends IWindowManager.Stub
                  mShownKeyboards.add(win);
              }
          }
@@ -1320,7 +1322,7 @@ index 9dde07454..bdf07f1f7 100644
          final boolean wasPrivateSpaceVisible = !mVisiblePrivateSpaceWindows.isEmpty();
          final boolean isProtected = surfaceShown && isPrivateSpaceProtectedWindow(win);
 diff --git a/services/core/java/com/android/server/wm/WindowState.java b/services/core/java/com/android/server/wm/WindowState.java
-index 90071f89e..aef6fd4e0 100644
+index 90071f89ece791714343efd3094564499fed79a2..aef6fd4e0021d0cc840a2c1511454ca1a6abe6e8 100644
 --- a/services/core/java/com/android/server/wm/WindowState.java
 +++ b/services/core/java/com/android/server/wm/WindowState.java
 @@ -380,7 +380,7 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
@@ -1342,7 +1344,7 @@ index 90071f89e..aef6fd4e0 100644
       */
      void setForceHideAccessibilityOverlayForPrivateSpace(boolean forceHide) {
 diff --git a/services/tests/servicestests/src/com/android/server/pm/UserJourneyLoggerTest.java b/services/tests/servicestests/src/com/android/server/pm/UserJourneyLoggerTest.java
-index af22f30e4..93830e260 100644
+index af22f30e4770cbe5a37f62ec991e586c44c585d5..93830e260217d4268ab97bd32ad4bcd76fede7ba 100644
 --- a/services/tests/servicestests/src/com/android/server/pm/UserJourneyLoggerTest.java
 +++ b/services/tests/servicestests/src/com/android/server/pm/UserJourneyLoggerTest.java
 @@ -150,7 +150,7 @@ public class UserJourneyLoggerTest {
@@ -1363,6 +1365,3 @@ index af22f30e4..93830e260 100644
          final int profileUserId = 10;
          mUserJourneyLogger.setPrivateSpace(profileUserId, true);
          mUserJourneyLogger.logUserJourneyBegin(profileUserId, USER_JOURNEY_USER_REMOVE);
--- 
-2.47.3
-

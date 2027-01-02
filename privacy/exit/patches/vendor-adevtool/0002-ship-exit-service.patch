@@ -1,4 +1,4 @@
-From ffbe0e1da96b86000a4d437a61126b834cdafe82 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Wed, 21 Oct 2026 22:57:38 +0200
 Subject: [PATCH] exit: ship the exit service on every Pixel target
@@ -7,15 +7,17 @@ Adds exitd and ExitApp to PRODUCT_PACKAGES in device-common.mk, the file that al
 every Pixel target. exitd requires exit.rc (the init definitions of the daemon and the route helper) and the mask list; ExitApp
 requires its privapp-permissions and default-permissions files. ExitProbe stays on PRODUCT_PACKAGES_DEBUG: the throwaway
 probe of NET-001b.
+
+Patch-File: privacy/exit/0002-ship-exit-service
 ---
  config/mk/google_devices/common/device-common.mk | 8 ++++++++
  1 file changed, 8 insertions(+)
 
 diff --git a/config/mk/google_devices/common/device-common.mk b/config/mk/google_devices/common/device-common.mk
-index e9b9850..fe45615 100644
+index 006b5d94819853ad3ab92c5405df54999d74c772..13f9e3b852665ba895320c5a3a3cf3126d412934 100644
 --- a/config/mk/google_devices/common/device-common.mk
 +++ b/config/mk/google_devices/common/device-common.mk
-@@ -129,3 +129,11 @@ PRODUCT_PACKAGES += \
+@@ -97,3 +97,11 @@ PRODUCT_PACKAGES += \
  # is defined in vendor/oblivios/exit; it pulls in its privapp allow-list through "required".
  PRODUCT_PACKAGES_DEBUG += \
      ExitProbe
@@ -27,6 +29,3 @@ index e9b9850..fe45615 100644
 +PRODUCT_PACKAGES += \
 +    exitd \
 +    ExitApp
--- 
-2.56.0
-

@@ -1,4 +1,4 @@
-From 552d521d7d99e36886a4a2819619a15f16a1a100 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: rebase <rebase@invalid>
 Date: Tue, 29 Dec 2026 13:44:37 +0100
 Subject: [PATCH] fix: ask the Contact Scopes of the profile that registered
@@ -15,12 +15,14 @@ Kept: the user, in the callback of the process, removed when the process dies.
 Failures: a user that is removed has no state, so nothing is announced.
 States: slot on and parent off, slot off and parent on, slot removed.
 Tests: none; no build of the provider holds this tree yet.
+
+Patch-File: privacy/app-profiles/0003-ask-the-scopes-of-the-profile
 ---
  .../providers/contacts/ScopedContactsProvider.java     | 10 +++++++---
  1 file changed, 7 insertions(+), 3 deletions(-)
 
 diff --git a/src/com/android/providers/contacts/ScopedContactsProvider.java b/src/com/android/providers/contacts/ScopedContactsProvider.java
-index 6e229b1..b9ea16e 100644
+index 6e229b1fc311136afc59630accea240c30df3cf4..b9ea16e6adfd5eaf84830d6dbd4b3fc72e618fd3 100644
 --- a/src/com/android/providers/contacts/ScopedContactsProvider.java
 +++ b/src/com/android/providers/contacts/ScopedContactsProvider.java
 @@ -71,11 +71,14 @@ public class ScopedContactsProvider extends RedirectedContentProvider {
@@ -58,6 +60,3 @@ index 6e229b1..b9ea16e 100644
                      .hasFlag(GosPackageStateFlag.CONTACT_SCOPES_ENABLED)) {
                  continue;
              }
--- 
-2.47.3
-

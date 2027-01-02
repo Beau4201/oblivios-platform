@@ -1,4 +1,4 @@
-From 5d921358229e07fa000ff89939d2145a53b90f1e Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 17 Dec 2026 15:26:11 +0100
 Subject: [PATCH] serve the people decoy
@@ -7,13 +7,15 @@ Tripwire (ADR-470): a chosen app reads the decoy tables for the URIs that
 have a route and an empty cursor for every other one. Its writes change
 nothing (ADR-474). An app with Contact Scopes, and an app that holds only
 a grant for one contact the owner picked, read as before.
+
+Patch-File: privacy/tripwire/0002-serve-the-people-decoy
 ---
  Android.bp                                    |  2 +
  .../providers/contacts/ContactsProvider2.java | 90 ++++++++++++++++++-
  2 files changed, 90 insertions(+), 2 deletions(-)
 
 diff --git a/Android.bp b/Android.bp
-index 734a033..f42e6d1 100644
+index 734a033bdf55615bc3d615a0169d298e9dd79976..f42e6d196b6454c5cbf3935acdbbada8967ee243 100644
 --- a/Android.bp
 +++ b/Android.bp
 @@ -27,6 +27,8 @@ android_app {
@@ -26,7 +28,7 @@ index 734a033..f42e6d1 100644
  
      // The Jacoco tool analyzes code coverage when running unit tests on the
 diff --git a/src/com/android/providers/contacts/ContactsProvider2.java b/src/com/android/providers/contacts/ContactsProvider2.java
-index cc90d07..e0dd01a 100644
+index cc90d07888b0e7eeca667f962facaf3eb19cdbe7..e0dd01aca59c68e09b77ac745604aaa774d7ead5 100644
 --- a/src/com/android/providers/contacts/ContactsProvider2.java
 +++ b/src/com/android/providers/contacts/ContactsProvider2.java
 @@ -61,6 +61,8 @@ import android.content.SharedPreferences;
@@ -199,6 +201,3 @@ index cc90d07..e0dd01a 100644
              if (!mode.equals("r") && !areContactWritesEnabled()) {
                  Log.w(TAG, "Blocked openAssetFile with uri [" + uri + "]. Contact writes not "
                          + "enabled for the user");
--- 
-2.47.3
-

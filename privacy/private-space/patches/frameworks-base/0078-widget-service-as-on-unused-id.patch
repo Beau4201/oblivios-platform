@@ -1,4 +1,4 @@
-From 158acb86227f1b130df530f453ca8d31ac6b6029 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 23 Dec 2026 04:06:58 +0100
 Subject: [PATCH] security: answer the widget service on a hidden profile as on
@@ -13,16 +13,18 @@ Consumers: isEnabledGroupProfile has two callers, getInstalledProvidersForProfil
 and bindAppWidgetId; a launcher that may know the profile keeps both.
 Same pattern: the other entries of the service take a user id only after a
 signature permission.
+
+Patch-File: privacy/private-space/0078-widget-service-as-on-unused-id
 ---
  .../android/server/appwidget/AppWidgetServiceImpl.java    | 8 ++++++++
  .../core/java/com/android/server/pm/RemoteUidQuery.java   | 3 ++-
  2 files changed, 10 insertions(+), 1 deletion(-)
 
 diff --git a/services/appwidget/java/com/android/server/appwidget/AppWidgetServiceImpl.java b/services/appwidget/java/com/android/server/appwidget/AppWidgetServiceImpl.java
-index a0528e8..22d7d6f 100644
+index af0080c1a2e249fdd0ca70dd57b1313e64f4be40..d12ce4724a0c390ac5988309f618fca954a63107 100644
 --- a/services/appwidget/java/com/android/server/appwidget/AppWidgetServiceImpl.java
 +++ b/services/appwidget/java/com/android/server/appwidget/AppWidgetServiceImpl.java
-@@ -164,6 +164,7 @@ import com.android.modules.utils.TypedXmlSerializer;
+@@ -155,6 +155,7 @@ import com.android.modules.utils.TypedXmlSerializer;
  import com.android.server.LocalServices;
  import com.android.server.ServiceThread;
  import com.android.server.WidgetBackupProvider;
@@ -30,7 +32,7 @@ index a0528e8..22d7d6f 100644
  import com.android.server.uri.GrantUri;
  import com.android.server.uri.UriGrantsManagerInternal;
  
-@@ -5346,6 +5347,9 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
+@@ -5126,6 +5127,9 @@ public class AppWidgetServiceImpl extends IAppWidgetService.Stub
          }
          mSecurityPolicy.enforceCallFromPackage(callingPackage);
          ensureWidgetCategoryCombinationIsValid(widgetCategory);
@@ -40,7 +42,7 @@ index a0528e8..22d7d6f 100644
  
          AndroidFuture<RemoteViews> result = null;
          synchronized (mLock) {
-@@ -6006,6 +6010,10 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
+@@ -5774,6 +5778,10 @@ public class AppWidgetServiceImpl extends IAppWidgetService.Stub
      private final class SecurityPolicy {
  
          public boolean isEnabledGroupProfile(int profileId) {
@@ -52,7 +54,7 @@ index a0528e8..22d7d6f 100644
              return isParentOrProfile(parentId, profileId) && isProfileEnabled(profileId);
          }
 diff --git a/services/core/java/com/android/server/pm/RemoteUidQuery.java b/services/core/java/com/android/server/pm/RemoteUidQuery.java
-index 08e78bb..1ae416d 100644
+index 08e78bb5a2ce600fd9d4ca7de1f6c92563b80438..1ae416de05f40422ff9c746dbb2c9023adc76abb 100644
 --- a/services/core/java/com/android/server/pm/RemoteUidQuery.java
 +++ b/services/core/java/com/android/server/pm/RemoteUidQuery.java
 @@ -125,7 +125,8 @@ public final class RemoteUidQuery {
@@ -65,6 +67,3 @@ index 08e78bb..1ae416d 100644
          return mayTell(Binder.getCallingUid(), userId) ? userId : NO_USER_ID;
      }
  }
--- 
-2.47.3
-

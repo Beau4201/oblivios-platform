@@ -1,4 +1,4 @@
-From f3d7430e8d38fdeb0897c377c56f04cbaf0bb21a Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 18 Oct 2026 03:18:23 +0200
 Subject: [PATCH] Wifi: do not derive the link-local IPv6 address from the MAC
@@ -8,15 +8,17 @@ addresses, which embed the random MAC. LinkProperties hands that address
 to every app with ACCESS_NETWORK_STATE while WifiInfo redacts the MAC, so
 the address gives the MAC away. Use the default of ProvisioningConfiguration,
 the stable privacy mode, which does not embed it.
+
+Patch-File: privacy/identity-surface/0001-no-link-local-ipv6-from-mac
 ---
  service/java/com/android/server/wifi/ClientModeImpl.java | 9 +++++----
  1 file changed, 5 insertions(+), 4 deletions(-)
 
 diff --git a/service/java/com/android/server/wifi/ClientModeImpl.java b/service/java/com/android/server/wifi/ClientModeImpl.java
-index 26d376950c..71a439775b 100644
+index f1f396b3eb91eb3463e29d3348ee0ab828a178a7..ae67505f745b259f4bbf9c592fe5262e902ecf03 100644
 --- a/service/java/com/android/server/wifi/ClientModeImpl.java
 +++ b/service/java/com/android/server/wifi/ClientModeImpl.java
-@@ -8708,10 +8708,11 @@ public class ClientModeImpl extends StateMachine implements ClientMode {
+@@ -9034,10 +9034,11 @@ public class ClientModeImpl extends StateMachine implements ClientMode {
                          .withCreatorUid(config.creatorUid)
                          .withLayer2Information(layer2Info)
                          .withDhcpOptions(convertToInternalDhcpOptions(options));
@@ -32,6 +34,3 @@ index 26d376950c..71a439775b 100644
          if (mContext.getResources().getBoolean(R.bool.config_wifiEnableApfOnNonPrimarySta)
                  || isPrimary()) {
              // unclear if the native layer will return the correct non-capabilities if APF is
--- 
-2.39.5
-

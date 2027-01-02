@@ -1,4 +1,4 @@
-From 0a72c04ee7f4e3986e6c3d77e1874d29ebb56342 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Sun, 11 Oct 2026 18:11:38 +0200
 Subject: [PATCH] datamap: fix what the independent review found
@@ -21,6 +21,8 @@ every call, and the cache is dropped when the app unregisters.
 
 The last minute of the history is written when the user is stopping (the storage is locked right after
 onUserStopped) and when the device shuts down. The settings of a user change atomically.
+
+Patch-File: datamap/0007-independent-review-fixes
 ---
  .../server/datamap/DataMapService.java        | 108 +++++++++++++++---
  .../android/server/datamap/DataMapStore.java  |  33 +++++-
@@ -30,7 +32,7 @@ onUserStopped) and when the device shuts down. The settings of a user change ato
  5 files changed, 202 insertions(+), 31 deletions(-)
 
 diff --git a/services/core/java/com/android/server/datamap/DataMapService.java b/services/core/java/com/android/server/datamap/DataMapService.java
-index 30b8022..05534b1 100644
+index ff3fc7575bda62ff377a205832832af9991007bb..1bca315c82066a1e0a3c91a549eeacc864b93c73 100644
 --- a/services/core/java/com/android/server/datamap/DataMapService.java
 +++ b/services/core/java/com/android/server/datamap/DataMapService.java
 @@ -74,16 +74,38 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
@@ -73,7 +75,7 @@ index 30b8022..05534b1 100644
      private final AtomicLong mDropped = new AtomicLong();
      private final AtomicLong mEvents = new AtomicLong();
      private final AtomicLong mLastNotify = new AtomicLong();
-@@ -133,6 +155,11 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
+@@ -135,6 +157,11 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
              mService.onUserUnlocked(user.getUserIdentifier());
          }
  
@@ -85,7 +87,7 @@ index 30b8022..05534b1 100644
          @Override
          public void onUserStopped(@NonNull TargetUser user) {
              mService.onUserStopped(user.getUserIdentifier());
-@@ -156,6 +183,16 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
+@@ -158,6 +185,16 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
                  mPackageOfUid.clear();
              }
          }, filter, null, mHandler);
@@ -102,7 +104,7 @@ index 30b8022..05534b1 100644
          mHandler.post(() -> {
              mClassifier = loadClassifier();
              refreshRegistration();
-@@ -250,7 +287,8 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
+@@ -252,7 +289,8 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
              return;   // the user turned it off while the event waited
          }
          int storeUid = uid < Process.FIRST_APPLICATION_UID ? Process.SYSTEM_UID : uid;
@@ -112,7 +114,7 @@ index 30b8022..05534b1 100644
          mEvents.incrementAndGet();
          notifyObservers(userId);
      }
-@@ -339,7 +377,7 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
+@@ -341,7 +379,7 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
          }
          long wall = System.currentTimeMillis();
          UserSettings st = settingsOf(user);
@@ -121,7 +123,7 @@ index 30b8022..05534b1 100644
          Classifier c = mClassifier;
  
          DataMapSnapshot out = new DataMapSnapshot();
-@@ -417,7 +455,7 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
+@@ -419,7 +457,7 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
          out.owners = owners.toArray(new DataMapOwner[0]);
  
          List<DataMapLink> links = new ArrayList<>();
@@ -130,7 +132,7 @@ index 30b8022..05534b1 100644
              DataMapLink dto = new DataMapLink();
              dto.packageA = l.pkgA;
              dto.packageB = l.pkgB;
-@@ -436,20 +474,36 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
+@@ -438,20 +476,36 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
          return out;
      }
  
@@ -175,7 +177,7 @@ index 30b8022..05534b1 100644
      }
  
      @Override
-@@ -466,13 +520,16 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
+@@ -468,13 +522,16 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
          if (observer != null) {
              mObservers.unregister(observer);
          }
@@ -194,7 +196,7 @@ index 30b8022..05534b1 100644
          EventLogTags.writeDatamapCollecting(user, collecting ? 1 : 0);
          mHandler.post(() -> {
              saveSettings(user, next);
-@@ -483,8 +540,10 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
+@@ -485,8 +542,10 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
      @Override
      public void setHistory(boolean enabled, int days) {
          int user = enforceCaller();
@@ -207,7 +209,7 @@ index 30b8022..05534b1 100644
          EventLogTags.writeDatamapHistory(user, enabled ? 1 : 0, days);
          mHandler.post(() -> {
              saveSettings(user, next);
-@@ -503,6 +562,8 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
+@@ -505,6 +564,8 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
      public void clear() {
          int user = enforceCaller();
          mStore.clearUser(user);
@@ -216,7 +218,7 @@ index 30b8022..05534b1 100644
          EventLogTags.writeDatamapCleared(user);
          mHandler.post(() -> {
              // The events that were waiting for the service thread when the user pressed clear are
-@@ -536,11 +597,23 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
+@@ -538,11 +599,23 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
          });
      }
  
@@ -241,7 +243,7 @@ index 30b8022..05534b1 100644
              mStore.clearUser(user);
              mSettings.remove(user);
              mWrittenVersion.remove(user);
-@@ -636,6 +709,7 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
+@@ -638,6 +711,7 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
          days.put(liveDay, mStore.snapshot(user));
          days = HistoryCodec.prune(days, today, st.days);
          if (writeAtomically(historyFile(user), HistoryCodec.encode(days))) {
@@ -250,7 +252,7 @@ index 30b8022..05534b1 100644
                  mStore.clearUser(user);   // yesterday is on disk; today starts empty
                  mLiveDay.put(user, today);
 diff --git a/services/core/java/com/android/server/datamap/DataMapStore.java b/services/core/java/com/android/server/datamap/DataMapStore.java
-index 3dfe271..c1a2d0c 100644
+index 3dfe271468cdabe115cf2d91ff21418be58c7acd..c1a2d0ce8b37765e61a96ba06f353381465c6270 100644
 --- a/services/core/java/com/android/server/datamap/DataMapStore.java
 +++ b/services/core/java/com/android/server/datamap/DataMapStore.java
 @@ -100,7 +100,12 @@ final class DataMapStore {
@@ -301,7 +303,7 @@ index 3dfe271..c1a2d0c 100644
      synchronized List<Row> snapshot(int userId) {
          List<Row> out = new ArrayList<>();
 diff --git a/services/core/java/com/android/server/datamap/LinkDeriver.java b/services/core/java/com/android/server/datamap/LinkDeriver.java
-index b71dc0a..b8307ee 100644
+index b71dc0ad3dd90d0721a40fcfe97e920287200d6d..b8307ee37f965b95b52f6510df088a61016c1602 100644
 --- a/services/core/java/com/android/server/datamap/LinkDeriver.java
 +++ b/services/core/java/com/android/server/datamap/LinkDeriver.java
 @@ -43,6 +43,12 @@ final class LinkDeriver {
@@ -318,7 +320,7 @@ index b71dc0a..b8307ee 100644
       * @param windowMs two apps count as in the same window when their contact with a shared service
       *     lies within this distance of each other.
 diff --git a/services/core/java/com/android/server/datamap/RecentAnswers.java b/services/core/java/com/android/server/datamap/RecentAnswers.java
-index ec23626..6c81436 100644
+index ec2362602a40e645465aeef4da686659cf92632c..6c81436c9866cb14149468e3e1865e5cf3070e36 100644
 --- a/services/core/java/com/android/server/datamap/RecentAnswers.java
 +++ b/services/core/java/com/android/server/datamap/RecentAnswers.java
 @@ -1,35 +1,61 @@
@@ -396,7 +398,7 @@ index ec23626..6c81436 100644
      }
  }
 diff --git a/services/core/java/com/android/server/datamap/ServiceKeys.java b/services/core/java/com/android/server/datamap/ServiceKeys.java
-index 12a8f4e..b90ec5c 100644
+index 12a8f4e6891aaff7493fe944e73d4cdccd85920a..b90ec5cf05a3533b630ddc6afbf7a534c7b215ee 100644
 --- a/services/core/java/com/android/server/datamap/ServiceKeys.java
 +++ b/services/core/java/com/android/server/datamap/ServiceKeys.java
 @@ -44,6 +44,40 @@ final class ServiceKeys {
@@ -448,6 +450,3 @@ index 12a8f4e..b90ec5c 100644
 +        return "ip:" + normalizeIp(ip);
      }
  }
--- 
-2.56.0
-

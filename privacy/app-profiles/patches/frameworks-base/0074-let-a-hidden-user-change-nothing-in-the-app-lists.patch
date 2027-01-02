@@ -1,4 +1,4 @@
-From 6a7058239ab8b8ae9c49c7c28ee6c29d9fea2211 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 20:22:40 +0100
 Subject: [PATCH] app-profiles: let a hidden user change nothing in the app
@@ -45,15 +45,16 @@ Left: the package manager lists an app of which a profile only has kept data
 while no user has it installed, a hidden one included.
 Test: privacy/app-profiles/settings-apps/test, every way in which five users can
 hold an app, against the same phone without the hidden users.
+
+Patch-File: privacy/app-profiles/0074-let-a-hidden-user-change-nothing-in-the-app-lists
 ---
  .../model/app/AppListRepository.kt            |  9 ++-
  .../applications/ApplicationsState.java       | 16 +++-
  .../settingslib/applications/HiddenUsers.java | 74 +++++++++++++++++++
  3 files changed, 96 insertions(+), 3 deletions(-)
- create mode 100644 packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java
 
 diff --git a/packages/SettingsLib/SpaPrivileged/src/com/android/settingslib/spaprivileged/model/app/AppListRepository.kt b/packages/SettingsLib/SpaPrivileged/src/com/android/settingslib/spaprivileged/model/app/AppListRepository.kt
-index f7d6e5f25..b2014dd5d 100644
+index f7d6e5f2598a55149d912ebf4ae29e500c998c9b..b2014dd5d31527412b9215ce382fe15712d97e84 100644
 --- a/packages/SettingsLib/SpaPrivileged/src/com/android/settingslib/spaprivileged/model/app/AppListRepository.kt
 +++ b/packages/SettingsLib/SpaPrivileged/src/com/android/settingslib/spaprivileged/model/app/AppListRepository.kt
 @@ -28,6 +28,7 @@ import android.os.UserHandle
@@ -90,7 +91,7 @@ index f7d6e5f25..b2014dd5d 100644
              }
          }
 diff --git a/packages/SettingsLib/src/com/android/settingslib/applications/ApplicationsState.java b/packages/SettingsLib/src/com/android/settingslib/applications/ApplicationsState.java
-index f000716d4..d9c277850 100644
+index f000716d4eb0a5183a21c1d7a367b8f0ac49a3cf..d9c2778506414a1df57c3f11c4597319bfb8866f 100644
 --- a/packages/SettingsLib/src/com/android/settingslib/applications/ApplicationsState.java
 +++ b/packages/SettingsLib/src/com/android/settingslib/applications/ApplicationsState.java
 @@ -300,6 +300,8 @@ public class ApplicationsState {
@@ -136,7 +137,7 @@ index f000716d4..d9c277850 100644
                              != PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER) {
 diff --git a/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java b/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java
 new file mode 100644
-index 000000000..ba3f4c0a9
+index 0000000000000000000000000000000000000000..ba3f4c0a98b881f756ce27fd62fcde3e44613be9
 --- /dev/null
 +++ b/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java
 @@ -0,0 +1,74 @@
@@ -214,6 +215,3 @@ index 000000000..ba3f4c0a9
 +        return false;
 +    }
 +}
--- 
-2.47.3
-

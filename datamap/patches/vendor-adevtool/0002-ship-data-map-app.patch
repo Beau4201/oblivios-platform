@@ -4,14 +4,16 @@ Date: Sun, 11 Oct 2026 18:52:44 +0200
 Subject: [PATCH] datamap: ship DataMapApp on every Pixel target via
  device-common.mk
 
+Patch-File: datamap/0002-ship-data-map-app
 ---
  config/mk/google_devices/common/device-common.mk | 5 +++++
  1 file changed, 5 insertions(+)
 
 diff --git a/config/mk/google_devices/common/device-common.mk b/config/mk/google_devices/common/device-common.mk
+index b354b45f57756a7f8010adb05191489c88dfa78e..12286b1fdff8d1fd86c379c1b1bc122216b6c406 100644
 --- a/config/mk/google_devices/common/device-common.mk
 +++ b/config/mk/google_devices/common/device-common.mk
-@@ -105,3 +105,8 @@ PRODUCT_PRODUCT_PROPERTIES += mmd.zram.size=100%
+@@ -74,3 +74,8 @@ PRODUCT_PRODUCT_PROPERTIES += mmd.zram.size=100%
  # Pixel target carries it.
  PRODUCT_PACKAGES += \
      datamap-classifier.tsv
@@ -20,6 +22,3 @@ diff --git a/config/mk/google_devices/common/device-common.mk b/config/mk/google
 +# READ_DATA_MAP; DataMapApp pulls in its privapp-permissions and sysconfig files itself ("required").
 +PRODUCT_PACKAGES += \
 +    DataMapApp
--- 
-2.56.0
-

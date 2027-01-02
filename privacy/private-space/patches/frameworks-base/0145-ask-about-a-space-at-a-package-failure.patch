@@ -1,4 +1,4 @@
-From 25e801160f5b5607451f905f8c7c47160df82f69 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: rebase <rebase@invalid>
 Date: Wed, 30 Dec 2026 17:02:44 +0100
 Subject: [PATCH] fix(private-space): ask about a space when a package failure
@@ -11,12 +11,16 @@ background thread, when a removed space is gone.
 Consumers: onInstallFailed (InstallRequest.setError, both forms) and onUninstallFailed (DeletePackageHelper.deletePackageX) post nothing when a space can be meant; reportInstallationFailureToSecurityLog and reportUninstallationFailureToSecurityLog keep their own gate, and mayFailInPrivateSpace now reads getUserInfos, a local list under mUsersLock, as deletePackageX already reads user ids under mPm.mLock.
 Same pattern: onUninstallSucceeded, reportInstallationToSecurityLog, onVerificationFailed and withoutPrivateProfileUsers ask one id at a time, where a partial user is found and a gone one counts as a space; a success for all users names a package that another user has too.
 States: a space running, quiet, being made, being removed, gone before the thread writes; no space; the owner, a secondary user, a removed user, USER_ALL; the decoy has no private type of its own.
+
+Patch-File: privacy/private-space/0145-ask-about-a-space-at-a-package-failure
 ---
  .../com/android/server/pm/PackageMetrics.java | 24 ++++++++++++-------
- 1 file changed, 16 insertions(+), 8 deletions(-)
+ .../android/server/pm/PrivateSpaceStats.java  | 18 ++++++++++++++
+ .../android/server/pm/UserManagerService.java |  1 +
+ 3 files changed, 35 insertions(+), 8 deletions(-)
 
 diff --git a/services/core/java/com/android/server/pm/PackageMetrics.java b/services/core/java/com/android/server/pm/PackageMetrics.java
-index 612e15615..45c253e22 100644
+index 612e156150eb4a4d0997bb607748494b9ea646c9..2db659c9d090422cc5f5af2f35be896b7689c397 100644
 --- a/services/core/java/com/android/server/pm/PackageMetrics.java
 +++ b/services/core/java/com/android/server/pm/PackageMetrics.java
 @@ -271,11 +271,16 @@ public final class PackageMetrics {
@@ -47,8 +51,8 @@ index 612e15615..45c253e22 100644
          if (userId == UserHandle.USER_ALL) {
 -            return umi.getUsers(/* excludeDying= */ false).stream()
 -                    .anyMatch(UserInfo::isPrivateProfile);
-+            // All of them: a space that is being made or removed is not in the list of users.
-+            return Arrays.stream(umi.getUserInfos()).anyMatch(UserInfo::isPrivateProfile);
++            // Not the list of users: a space can be gone when a posted report asks (REB-206).
++            return PrivateSpaceStats.isSeen();
          }
          final UserInfo info = umi.getUserInfo(userId);
          return info == null || info.isPrivateProfile();
@@ -64,6 +68,46 @@ index 612e15615..45c253e22 100644
              // Dispatch to background thread since uninstallation failure checks are called while
              // holding PackageManagerService.mLock.
              BackgroundThread.getHandler().post(() ->
--- 
-2.47.3
-
+diff --git a/services/core/java/com/android/server/pm/PrivateSpaceStats.java b/services/core/java/com/android/server/pm/PrivateSpaceStats.java
+index ffb062c7cb2995282afb3b93b70dd5d75533a03b..3cd17cf7d189f813ff5dff980e8c7b3c35915558 100644
+--- a/services/core/java/com/android/server/pm/PrivateSpaceStats.java
++++ b/services/core/java/com/android/server/pm/PrivateSpaceStats.java
+@@ -15,8 +15,26 @@ import java.util.function.Predicate;
+  * creation time, last login and unlock state.
+  */
+ final class PrivateSpaceStats {
++    /** Whether a Private Space is or was on the device since it started. Never set back. */
++    private static volatile boolean sSeen;
++
+     private PrivateSpaceStats() {}
+ 
++    /** Called for each user that is registered, at the start and when it is made. */
++    static void onUserRegistered(boolean isPrivate) {
++        if (isPrivate) {
++            sSeen = true;
++        }
++    }
++
++    /**
++     * ObliviOS (ADR-481): a line that names no user can be about a space that is gone when it is
++     * written, however late that is, so the answer does not turn back with its removal (REB-206).
++     */
++    static boolean isSeen() {
++        return sSeen;
++    }
++
+     /**
+      * The users of the pull atom, in their order, without the Private Spaces. The caller counts the
+      * result, not the input: a device whose only other user is a space is a one-user device to statsd.
+diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
+index e12124f9f28b80a351bd4d98fe1dedb618fe6307..9842e7302879014c3e46cb9339c0f933ae5ba02d 100644
+--- a/services/core/java/com/android/server/pm/UserManagerService.java
++++ b/services/core/java/com/android/server/pm/UserManagerService.java
+@@ -9007,6 +9007,7 @@ public class UserManagerService extends IUserManager.Stub {
+         // type is known, and forgets it when another type takes the id (PS-07).
+         mUserJourneyLogger.setPrivateSpace(userData.info.id,
+                 UserManager.USER_TYPE_PROFILE_PRIVATE.equals(userData.info.userType));
++        PrivateSpaceStats.onUserRegistered(userData.info.isPrivateProfile());
+     }
+ 
+     /**

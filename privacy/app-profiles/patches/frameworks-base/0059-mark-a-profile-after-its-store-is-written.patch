@@ -1,4 +1,4 @@
-From ee6c14d509a1ab9349d1f88e5265bf0edafd6022 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 17:33:03 +0100
 Subject: [PATCH] app-profiles: mark a profile as the last step of its creation
@@ -25,6 +25,8 @@ and the launcher once more after a failed creation; they read the same list.
 Same pattern: startWithPolicies marks last already.
 Tests: aFailedCreationLeavesNoMark, red before; the walk gets the new port. The test of AP-AUD-39 also covers a slot that is not in
 the list, which a mutant showed to be missing. AppProfilesService is type-checked with a planted error; no host test reaches it.
+
+Patch-File: privacy/app-profiles/0059-mark-a-profile-after-its-store-is-written
 ---
  .../appprofiles/AppProfilesController.java    | 11 +++-
  .../appprofiles/AppProfilesService.java       | 13 ++++-
@@ -32,7 +34,7 @@ the list, which a mutant showed to be missing. AppProfilesService is type-checke
  3 files changed, 68 insertions(+), 6 deletions(-)
 
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
-index 3d49605..1a3eee7 100644
+index 8c6469a3007365b46b1393caa295211e1b89bf0b..890a3b4d8f014caff6bed1ff36aced3cddc9e742 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
 @@ -65,8 +65,10 @@ public final class AppProfilesController {
@@ -47,7 +49,7 @@ index 3d49605..1a3eee7 100644
          void persistStore(byte[] encoded);
          byte[] loadStore();
          Map<Integer, Boolean> listLiveSlotsGms();
-@@ -269,6 +271,10 @@ public final class AppProfilesController {
+@@ -272,6 +274,10 @@ public final class AppProfilesController {
          AppProfileRecord record;
          AppProfilesStore next;
          try {
@@ -58,7 +60,7 @@ index 3d49605..1a3eee7 100644
              mPorts.applyInitialStoragePolicy(packageName, slotUserId, sharedFiles);
              mPorts.applyInitialContactsPolicy(packageName, slotUserId);
              // AP-AUD-37: a new level keeps the place of an entry that is left of an earlier installation.
-@@ -276,7 +282,6 @@ public final class AppProfilesController {
+@@ -279,7 +285,6 @@ public final class AppProfilesController {
              mPorts.applyInitialCompartmentsPolicy(packageName, slotUserId, compartmentsProfile);
              // AP-AUD-17: an earlier creation that failed can have switched it off, and an install does not switch it on.
              mPorts.setPackageEnabledInSlot(packageName, slotUserId, true);
@@ -66,7 +68,7 @@ index 3d49605..1a3eee7 100644
  
              long profileId = nextUniqueId();
              record = new AppProfileRecord(
-@@ -287,8 +292,10 @@ public final class AppProfilesController {
+@@ -290,8 +295,10 @@ public final class AppProfilesController {
              next = next.withProfile(record);
              byte[] encoded = next.encode();
              mPorts.persistStore(encoded);
@@ -78,7 +80,7 @@ index 3d49605..1a3eee7 100644
          }
          mStore = next;
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
-index afb1bec..9320981 100644
+index afb1becf8fc1cdf858837374f6de5a0e4a26fc5d..93209816d05a9e1da45bd66f9284a439f15805e8 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 @@ -722,11 +722,20 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
@@ -105,7 +107,7 @@ index afb1bec..9320981 100644
              }
              // AP-AUD-20: queues the write of the mark and the scopes at once instead of in ten seconds. A crash before it
 diff --git a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
-index d308583..3f6e5fd 100644
+index d308583d9d08f708e1cea5a0126f04304b468d0c..3f6e5fd8284948c29252fd2024667f85d8e01d80 100644
 --- a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
 +++ b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
 @@ -185,7 +185,12 @@ public final class AppProfilesControllerTest {
@@ -187,6 +189,3 @@ index d308583..3f6e5fd 100644
          aProfileGoesWithoutTheCompartmentsWrite();
          aNewProfileStartsWithoutKeptData();
          theDeviceIsFollowedWithoutAWrite();
--- 
-2.47.3
-

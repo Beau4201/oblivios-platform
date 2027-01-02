@@ -1,17 +1,17 @@
-From 7a7ac5b08214f74aa9a7510add96a5356cb9d578 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: oblivios <dev@invalid>
 Date: Wed, 16 Dec 2026 19:13:04 +0100
 Subject: [PATCH] hide private space from profile list
 
+Patch-File: privacy/private-space/0006-hide-private-space-from-profile-list
 ---
  .../android/server/pm/HiddenProfileGate.java  | 145 ++++++++++++++++++
  .../android/server/pm/UserManagerService.java | 118 +++++++++++++-
  2 files changed, 257 insertions(+), 6 deletions(-)
- create mode 100644 services/core/java/com/android/server/pm/HiddenProfileGate.java
 
 diff --git a/services/core/java/com/android/server/pm/HiddenProfileGate.java b/services/core/java/com/android/server/pm/HiddenProfileGate.java
 new file mode 100644
-index 000000000..0ff7e3cd7
+index 0000000000000000000000000000000000000000..0ff7e3cd72acd28954b4f39c70cb15c61fea3405
 --- /dev/null
 +++ b/services/core/java/com/android/server/pm/HiddenProfileGate.java
 @@ -0,0 +1,145 @@
@@ -161,7 +161,7 @@ index 000000000..0ff7e3cd7
 +    }
 +}
 diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
-index 68c0496e2..fdff43117 100644
+index b75dc586afb6bdf8585cc30d2e84240153cf58bc..cbeac36a70315707161434120e89c81307a8ad6e 100644
 --- a/services/core/java/com/android/server/pm/UserManagerService.java
 +++ b/services/core/java/com/android/server/pm/UserManagerService.java
 @@ -87,6 +87,7 @@ import android.app.StatsManager;
@@ -189,7 +189,7 @@ index 68c0496e2..fdff43117 100644
                      Slogf.d(LOG_TAG, "Not scheduling auto-lock alarm for %d, "
                              + "quiet mode already enabled", privateProfileUserId);
                      return;
-@@ -2277,6 +2279,9 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -2279,6 +2281,9 @@ public class UserManagerService extends IUserManager.Stub {
  
      @Override
      public List<UserInfo> getProfiles(@UserIdInt int userId, boolean enabledOnly) {
@@ -199,7 +199,7 @@ index 68c0496e2..fdff43117 100644
          boolean returnFullInfo;
          if (userId != UserHandle.getCallingUserId()) {
              checkQueryOrCreateUsersPermission("getting profiles related to user " + userId);
-@@ -2286,9 +2291,13 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -2288,9 +2293,13 @@ public class UserManagerService extends IUserManager.Stub {
          }
          final long ident = Binder.clearCallingIdentity();
          try {
@@ -214,7 +214,7 @@ index 68c0496e2..fdff43117 100644
          } finally {
              Binder.restoreCallingIdentity(ident);
          }
-@@ -2296,7 +2305,13 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -2298,7 +2307,13 @@ public class UserManagerService extends IUserManager.Stub {
  
      @Override
      public int[] getProfileIds(@UserIdInt int userId, boolean enabledOnly) {
@@ -229,7 +229,7 @@ index 68c0496e2..fdff43117 100644
      }
  
      /**
-@@ -2411,6 +2426,69 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -2413,6 +2428,69 @@ public class UserManagerService extends IUserManager.Stub {
                  == UserProperties.PROFILE_API_VISIBILITY_HIDDEN;
      }
  
@@ -299,7 +299,7 @@ index 68c0496e2..fdff43117 100644
      @Override
      public int getCredentialOwnerProfile(@UserIdInt int userId) {
          checkManageUsersPermission("get the credential owner");
-@@ -2841,6 +2919,14 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -2843,6 +2921,14 @@ public class UserManagerService extends IUserManager.Stub {
  
      @Override
      public boolean isQuietModeEnabled(@UserIdInt int userId) {
@@ -314,7 +314,7 @@ index 68c0496e2..fdff43117 100644
          synchronized (mPackagesLock) {
              UserInfo info;
              synchronized (mUsersLock) {
-@@ -3642,8 +3728,11 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -3644,8 +3730,11 @@ public class UserManagerService extends IUserManager.Stub {
       */
      private void checkManageOrInteractPermissionIfCallerInOtherProfileGroup(@UserIdInt int userId,
              String name) {
@@ -327,7 +327,7 @@ index 68c0496e2..fdff43117 100644
              return;
          }
          if (hasManageUsersPermission()) {
-@@ -3670,8 +3759,11 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -3672,8 +3761,11 @@ public class UserManagerService extends IUserManager.Stub {
       */
      private void checkQueryOrInteractPermissionIfCallerInOtherProfileGroup(
              @UserIdInt int userId, String name) {
@@ -340,7 +340,7 @@ index 68c0496e2..fdff43117 100644
              return;
          }
          if (hasQueryUsersPermission()) {
-@@ -3699,8 +3791,11 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -3701,8 +3793,11 @@ public class UserManagerService extends IUserManager.Stub {
       */
      private void checkQueryOrCreateUsersPermissionIfCallerInOtherProfileGroup(
              @UserIdInt int userId, String name) {
@@ -353,7 +353,7 @@ index 68c0496e2..fdff43117 100644
              return;
          }
          checkQueryOrCreateUsersPermission(name);
-@@ -8434,6 +8529,10 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -8438,6 +8533,10 @@ public class UserManagerService extends IUserManager.Stub {
  
      @Override
      public int getUserSerialNumber(@UserIdInt int userId) {
@@ -364,7 +364,7 @@ index 68c0496e2..fdff43117 100644
          synchronized (mUsersLock) {
              final UserInfo userInfo = getUserInfoLU(userId);
              return userInfo != null ? userInfo.serialNumber : -1;
-@@ -8458,6 +8557,13 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -8462,6 +8561,13 @@ public class UserManagerService extends IUserManager.Stub {
  
      @Override
      public int getUserHandle(int userSerialNumber) {
@@ -378,6 +378,3 @@ index 68c0496e2..fdff43117 100644
          synchronized (mUsersLock) {
              for (int userId : mUserIds) {
                  UserInfo info = getUserInfoLU(userId);
--- 
-2.47.3
-

@@ -1,20 +1,22 @@
-From 70b533100f40eb37590881bc9564a3b8327c6c66 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Tue, 3 Nov 2026 16:36:08 +0100
 Subject: [PATCH] Settings: the info row of a platform-signed app reads System
 
 Same cause as Custom: the row showed the profile where the Compartments
 pages show System (ADR-211). It reads IDENTITY_SYSTEM of getIdentity.
+
+Patch-File: privacy/exit/0006-info-row-reads-system-for-platform-apps
 ---
  res/values/strings_ext.xml                                      | 2 ++
  .../settings/spa/app/appinfo/AppCompartmentsPreference.kt       | 1 +
  2 files changed, 3 insertions(+)
 
 diff --git a/res/values/strings_ext.xml b/res/values/strings_ext.xml
-index 63e5e4c..7a74b5a 100644
+index 1f6ac82c8b753a38abafddb287cc705cdfc62571..9183096eb91945139c159c45603670e642c017f0 100644
 --- a/res/values/strings_ext.xml
 +++ b/res/values/strings_ext.xml
-@@ -384,6 +384,8 @@ For compatibility, this app can still see clipboard metadata, such as whether an
+@@ -401,6 +401,8 @@ For compatibility, this app can still see clipboard metadata, such as whether an
      <string name="app_compartments_profile_isolated">Substituted</string>
      <!-- The same row when the user set a detail to something the identity does not give (as on the Compartments pages). -->
      <string name="app_compartments_profile_custom">Custom</string>
@@ -24,7 +26,7 @@ index 63e5e4c..7a74b5a 100644
           would type). -->
      <string name="compartments_title">Compartments</string>
 diff --git a/src/com/android/settings/spa/app/appinfo/AppCompartmentsPreference.kt b/src/com/android/settings/spa/app/appinfo/AppCompartmentsPreference.kt
-index 39f14aa..ce2a33d 100644
+index 39ae09bf0ad878e23e65068b9224f6baf2f64994..81c5bf411788891b26722eea81b8a77e151a26ab 100644
 --- a/src/com/android/settings/spa/app/appinfo/AppCompartmentsPreference.kt
 +++ b/src/com/android/settings/spa/app/appinfo/AppCompartmentsPreference.kt
 @@ -78,6 +78,7 @@ private fun profileLabel(context: Context, packageName: String): String =
@@ -35,6 +37,3 @@ index 39f14aa..ce2a33d 100644
              ICompartmentsPolicy.PROFILE_TRUSTED -> context.getString(R.string.app_compartments_profile_trusted)
              ICompartmentsPolicy.PROFILE_PROTECTED -> context.getString(R.string.app_compartments_profile_protected)
              ICompartmentsPolicy.PROFILE_ISOLATED -> context.getString(R.string.app_compartments_profile_isolated)
--- 
-2.56.0
-

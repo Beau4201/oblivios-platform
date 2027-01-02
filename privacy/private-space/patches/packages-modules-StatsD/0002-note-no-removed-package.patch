@@ -1,4 +1,4 @@
-From d9f450aadd6353663abeedabe75d268b456435d4 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 31 Dec 2026 03:54:17 +0100
 Subject: [PATCH] security: note no removed package on user builds (REB-229)
@@ -9,15 +9,17 @@ Consumers: StatsCompanionService calls informOnePackageRemoved in system_server 
 Same pattern: informOnePackage and informAllUidData are gated already.
 States: a removal in any user, or of a whole Private Space, is noted on an eng or userdebug build only.
 Tests: run-statsd-user-build.sh of the package, outside this repository; not compiled in a tree.
+
+Patch-File: privacy/private-space/0002-note-no-removed-package
 ---
  statsd/src/StatsService.cpp | 5 +++++
  1 file changed, 5 insertions(+)
 
 diff --git a/statsd/src/StatsService.cpp b/statsd/src/StatsService.cpp
-index 172904e..90fa1f1 100644
+index 7fbc709e994bb3007857eea252870c67883ba171..820d8cbc4152710e686a1b9db0646103e8ba0455 100644
 --- a/statsd/src/StatsService.cpp
 +++ b/statsd/src/StatsService.cpp
-@@ -1151,6 +1151,11 @@ Status StatsService::informOnePackageRemoved(const string& app, int32_t uid) {
+@@ -1157,6 +1157,11 @@ Status StatsService::informOnePackageRemoved(const string& app, int32_t uid) {
      ENFORCE_UID(AID_SYSTEM);
  
      VLOG("StatsService::informOnePackageRemoved was called");
@@ -29,6 +31,3 @@ index 172904e..90fa1f1 100644
      mUidMap->removeApp(getElapsedRealtimeNs(), app, uid);
      mConfigManager->RemoveConfigs(uid);
      return Status::ok();
--- 
-2.47.3
-

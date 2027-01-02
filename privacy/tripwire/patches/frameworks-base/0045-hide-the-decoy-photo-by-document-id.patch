@@ -1,4 +1,4 @@
-From ec7a23de8bc22ae97ed4a285f11fba02662dcff3 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 21:13:41 +0100
 Subject: [PATCH] tripwire: answer for the decoy photo by document id as for a
@@ -8,15 +8,17 @@ Consumers: buildFile is reached by getFileForDocId (every by-id operation of Fil
 Same pattern: listings and search already hide it (shouldHideInEveryListing, shouldHideDocument).
 Doors: queryDocument, openDocument, openDocumentThumbnail, getDocumentMetadata, getDocumentType, deleteDocument, renameDocument, moveDocument, trashDocument, createDocument under it, isChildDocument and findDocumentPath go through buildFile. A delete, rename or move of a folder that holds the photo takes it along: not closed.
 Failures: when the check itself fails the file is missing, as in shouldHideInEveryListing.
+
+Patch-File: privacy/tripwire/0045-hide-the-decoy-photo-by-document-id
 ---
  .../com/android/externalstorage/ExternalStorageProvider.java  | 4 +++-
  1 file changed, 3 insertions(+), 1 deletion(-)
 
 diff --git a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
-index 34ee8e8..766c5f8 100644
+index 5a98ec487c115b7cce40ff7e8d11ce4e3ec4abbc..0e1b12ffd85faae004d57b45cf4b5a20c3a40888 100644
 --- a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
 +++ b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
-@@ -692,7 +692,9 @@ public class ExternalStorageProvider extends FileSystemProvider {
+@@ -875,7 +875,9 @@ public class ExternalStorageProvider extends FileSystemProvider {
              throw new FileNotFoundException("Failed to canonicalize path " + path);
          }
  
@@ -27,6 +29,3 @@ index 34ee8e8..766c5f8 100644
              throw new FileNotFoundException("Missing file for " + docId + " at " + target);
          }
          return target;
--- 
-2.47.3
-

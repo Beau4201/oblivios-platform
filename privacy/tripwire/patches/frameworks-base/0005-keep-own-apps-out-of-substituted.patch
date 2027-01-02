@@ -1,16 +1,18 @@
-From 7fe2c99ab93f20f902bcb967d586a0f79daac675 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 18 Dec 2026 04:26:25 +0100
 Subject: [PATCH] tripwire: keep the owner's own apps out of the Substituted
  rule (ADR-470)
 
 A preinstalled app, the default dialer and the default SMS app are served People only by a per-app override, never because they are Substituted. The state is read for the People surface only: the clipboard asks the decoy mode under its own lock.
+
+Patch-File: privacy/tripwire/0005-keep-own-apps-out-of-substituted
 ---
  .../server/tripwire/TripwireService.java      | 29 +++++++++++++++++--
  1 file changed, 27 insertions(+), 2 deletions(-)
 
 diff --git a/services/core/java/com/android/server/tripwire/TripwireService.java b/services/core/java/com/android/server/tripwire/TripwireService.java
-index 6d4a0d9..9ac8cfd 100644
+index 6d4a0d9803077455c5dec174e2d8fbd2c91205eb..9ac8cfd5455b39b03d71085213fa971b2546c716 100644
 --- a/services/core/java/com/android/server/tripwire/TripwireService.java
 +++ b/services/core/java/com/android/server/tripwire/TripwireService.java
 @@ -7,6 +7,7 @@ import android.app.ActivityManager;
@@ -63,6 +65,3 @@ index 6d4a0d9..9ac8cfd 100644
      }
  
      @Nullable
--- 
-2.47.3
-

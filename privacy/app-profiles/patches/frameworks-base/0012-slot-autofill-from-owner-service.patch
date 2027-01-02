@@ -1,10 +1,12 @@
-From 42406b311b80cdd84e144f8cf87e969bb445f2b3 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <binglebangle5@proton.me>
 Date: Tue, 15 Dec 2026 03:19:51 +0100
 Subject: [PATCH] app-profiles: serve a slot app's autofill from the owner's
  autofill service
 
 An App Profiles slot installs no autofill service, so the slot's service lookup found nothing and a slot app got no offer from Passwords (PRF-020). The slot now reads its autofill service from its parent and looks it up and binds it as the parent, so the owner's Passwords app serves it from its one process. The service is read again for each session, the caller check of the service accepts only a caller of the parent, and the system credential service stays bound as the slot. Any other user keeps its own service.
+
+Patch-File: privacy/app-profiles/0012-slot-autofill-from-owner-service
 ---
  .../autofill/AutofillManagerServiceImpl.java  | 35 ++++++++++++++++---
  .../com/android/server/autofill/Session.java  |  7 ++--
@@ -12,7 +14,7 @@ An App Profiles slot installs no autofill service, so the slot's service lookup 
  3 files changed, 48 insertions(+), 8 deletions(-)
 
 diff --git a/services/autofill/java/com/android/server/autofill/AutofillManagerServiceImpl.java b/services/autofill/java/com/android/server/autofill/AutofillManagerServiceImpl.java
-index a8c909f..e3d8782 100644
+index 1aa7c8a9cb2d7f71c239f76aeda6f3da70102717..053e6aa59761e7b4a7ac05ae7138b0688bd07090 100644
 --- a/services/autofill/java/com/android/server/autofill/AutofillManagerServiceImpl.java
 +++ b/services/autofill/java/com/android/server/autofill/AutofillManagerServiceImpl.java
 @@ -92,6 +92,7 @@ import com.android.internal.logging.MetricsLogger;
@@ -81,7 +83,7 @@ index a8c909f..e3d8782 100644
                              /* callbacks= */ null,
                              mMaster.isInstantServiceAllowed(),
                              /* credentialAutofillService= */ null);
-@@ -1493,7 +1515,11 @@ final class AutofillManagerServiceImpl
+@@ -1478,7 +1500,11 @@ final class AutofillManagerServiceImpl
      @GuardedBy("mLock")
      private boolean isCalledByServiceLocked(@NonNull String methodName, int callingUid) {
          final String servicePackageName = getServicePackageName();
@@ -93,7 +95,7 @@ index a8c909f..e3d8782 100644
                  || !mPmInternal.isSameApp(servicePackageName, callingUid,
                          UserHandle.getUserId(callingUid))) {
              Slog.w(TAG, methodName + "() called by UID " + callingUid
-@@ -1700,7 +1726,8 @@ final class AutofillManagerServiceImpl
+@@ -1685,7 +1711,8 @@ final class AutofillManagerServiceImpl
      void requestSavedPasswordCount(IResultReceiver receiver) {
          RemoteFillService remoteService =
                  new RemoteFillService(
@@ -104,10 +106,10 @@ index a8c909f..e3d8782 100644
                          mMaster.mCredentialAutofillService);
          remoteService.onSavedPasswordCountRequest(receiver);
 diff --git a/services/autofill/java/com/android/server/autofill/Session.java b/services/autofill/java/com/android/server/autofill/Session.java
-index 07cdf08..47adfd7 100644
+index cfe188bfb1ccb81fdc972c35d3661501f8f20d65..37e8e435811cb635fc081a3f0cad7cd3760ed822 100644
 --- a/services/autofill/java/com/android/server/autofill/Session.java
 +++ b/services/autofill/java/com/android/server/autofill/Session.java
-@@ -1735,13 +1735,16 @@ final class Session
+@@ -1767,13 +1767,16 @@ final class Session
                          + ", secondary service component name: "
                          + secondaryServiceComponentName);
  
@@ -125,7 +127,7 @@ index 07cdf08..47adfd7 100644
                                  this,
                                  bindInstantServiceAllowed,
                                  mCredentialAutofillService);
-@@ -1750,7 +1753,7 @@ final class Session
+@@ -1782,7 +1785,7 @@ final class Session
                          ? null
                          : new SecondaryProviderHandler(
                                  context,
@@ -135,10 +137,10 @@ index 07cdf08..47adfd7 100644
                                  this::onSecondaryFillResponse,
                                  secondaryServiceComponentName,
 diff --git a/services/core/java/com/android/server/infra/AbstractPerUserSystemService.java b/services/core/java/com/android/server/infra/AbstractPerUserSystemService.java
-index 452fca4..6bbb4a8 100644
+index 7f10a9f620349546075bd92c8c91b227b22b75fe..9f42931a90f10c1f57f232cf66a575129f05821c 100644
 --- a/services/core/java/com/android/server/infra/AbstractPerUserSystemService.java
 +++ b/services/core/java/com/android/server/infra/AbstractPerUserSystemService.java
-@@ -180,6 +180,14 @@ public abstract class AbstractPerUserSystemService<S extends AbstractPerUserSyst
+@@ -181,6 +181,14 @@ public abstract class AbstractPerUserSystemService<S extends AbstractPerUserSyst
      /**
       * Updates the internal reference to the service info, and returns the service's component.
       */
@@ -153,7 +155,7 @@ index 452fca4..6bbb4a8 100644
      @GuardedBy("mLock")
      protected final ComponentName[] updateServiceInfoListLocked() {
          if (mMaster.mServiceNameResolver == null) {
-@@ -210,7 +218,7 @@ public abstract class AbstractPerUserSystemService<S extends AbstractPerUserSyst
+@@ -211,7 +219,7 @@ public abstract class AbstractPerUserSystemService<S extends AbstractPerUserSyst
                  try {
                      serviceComponent = ComponentName.unflattenFromString(componentName);
                      serviceInfo = AppGlobals.getPackageManager().getServiceInfo(serviceComponent,
@@ -162,7 +164,7 @@ index 452fca4..6bbb4a8 100644
                      if (serviceInfo == null) {
                          Slog.e(mTag, "Bad service name: " + componentName);
                      }
-@@ -274,7 +282,9 @@ public abstract class AbstractPerUserSystemService<S extends AbstractPerUserSyst
+@@ -275,7 +283,9 @@ public abstract class AbstractPerUserSystemService<S extends AbstractPerUserSyst
      @Nullable
      @GuardedBy("mLock")
      protected final String getComponentNameLocked() {
@@ -173,6 +175,3 @@ index 452fca4..6bbb4a8 100644
      }
  
      /**
--- 
-2.47.3
-

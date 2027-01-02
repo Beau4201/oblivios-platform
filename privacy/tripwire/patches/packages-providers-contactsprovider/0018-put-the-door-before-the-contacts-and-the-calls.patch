@@ -1,4 +1,4 @@
-From bb687c92f0ed28efd63ec9d2606da310fc78884c Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sat, 26 Dec 2026 05:22:03 +0100
 Subject: [PATCH] tripwire: put the door before the contacts and the calls
@@ -16,6 +16,8 @@ Doors: all of ContentInterface through the door; Contact Scopes wins.
 Kept: the fields of a decoy live as long as it does, in the process only.
 Tests: decoy-provider/test/twin.py door, people and calls.
 Not done: the mutants, and a reading of each site that selfcheck.py lists.
+
+Patch-File: privacy/tripwire/0018-put-the-door-before-the-contacts-and-the-calls
 ---
  .../CallComposerLocationProvider.java         |  27 +-
  .../providers/contacts/CallLogProvider.java   |  42 +--
@@ -27,7 +29,7 @@ Not done: the mutants, and a reading of each site that selfcheck.py lists.
  7 files changed, 252 insertions(+), 412 deletions(-)
 
 diff --git a/src/com/android/providers/contacts/CallComposerLocationProvider.java b/src/com/android/providers/contacts/CallComposerLocationProvider.java
-index 7ca8a9a..3b7fc83 100644
+index 7ca8a9a2647947ba055a996d573c01943c6c1a7e..3b7fc83bb0096f1c1295b961da10708b9eb18df0 100644
 --- a/src/com/android/providers/contacts/CallComposerLocationProvider.java
 +++ b/src/com/android/providers/contacts/CallComposerLocationProvider.java
 @@ -18,7 +18,6 @@ package com.android.providers.contacts;
@@ -106,7 +108,7 @@ index 7ca8a9a..3b7fc83 100644
          switch (match) {
              case LOCATION_ID:
 diff --git a/src/com/android/providers/contacts/CallLogProvider.java b/src/com/android/providers/contacts/CallLogProvider.java
-index 48287f3..847ef91 100644
+index 48287f33d6fd3b7a4a8c36ed1aee87f6243b11a9..847ef9130fc3de84ea44d6bf49d0496ea42f8c8e 100644
 --- a/src/com/android/providers/contacts/CallLogProvider.java
 +++ b/src/com/android/providers/contacts/CallLogProvider.java
 @@ -21,7 +21,6 @@ import static com.android.providers.contacts.util.DbQueryUtils.getEqualityClause
@@ -238,7 +240,7 @@ index 48287f3..847ef91 100644
                          + " does not correspond to a valid file.");
              }
 diff --git a/src/com/android/providers/contacts/ContactsProvider2.java b/src/com/android/providers/contacts/ContactsProvider2.java
-index 104782e..4dffeee 100644
+index 104782e39b0e62ccf11fa7e670c4de376cc0e616..4dffeee54cff213bb7dd3213e629c4fad8b9d42f 100644
 --- a/src/com/android/providers/contacts/ContactsProvider2.java
 +++ b/src/com/android/providers/contacts/ContactsProvider2.java
 @@ -61,8 +61,6 @@ import android.content.SharedPreferences;
@@ -724,7 +726,7 @@ index 104782e..4dffeee 100644
          }
      }
 diff --git a/src/com/android/providers/contacts/FastScrollingIndexCache.java b/src/com/android/providers/contacts/FastScrollingIndexCache.java
-index 99da602..455317b 100644
+index 99da602b3f50ccbf5b75d4c3993da9ebcabcaeab..455317b5cc626f0284d1020baf693d40cb004266 100644
 --- a/src/com/android/providers/contacts/FastScrollingIndexCache.java
 +++ b/src/com/android/providers/contacts/FastScrollingIndexCache.java
 @@ -108,7 +108,8 @@ public class FastScrollingIndexCache {
@@ -738,7 +740,7 @@ index 99da602..455317b 100644
      }
  
 diff --git a/src/com/android/providers/contacts/SearchIndexManager.java b/src/com/android/providers/contacts/SearchIndexManager.java
-index 94c4b63..4f6a594 100644
+index 94c4b638ea19241edc27049597b2735c49c11930..4f6a594955b75a2a77945dba1ca2cb3041cbd124 100644
 --- a/src/com/android/providers/contacts/SearchIndexManager.java
 +++ b/src/com/android/providers/contacts/SearchIndexManager.java
 @@ -44,7 +44,6 @@ import com.google.common.annotations.VisibleForTesting;
@@ -789,7 +791,7 @@ index 94c4b63..4f6a594 100644
                      dataRowHandler.appendSearchableData(mIndexBuilder);
                      mIndexBuilder.commit();
 diff --git a/src/com/android/providers/contacts/TripwireCallLog.java b/src/com/android/providers/contacts/TripwireCallLog.java
-index 9551ab3..c8a0c8a 100644
+index 9551ab30a0c59b6991349e7f2c10d055526eccf0..c8a0c8aa5bb1f2ae4b7031794d838b1c179e3a31 100644
 --- a/src/com/android/providers/contacts/TripwireCallLog.java
 +++ b/src/com/android/providers/contacts/TripwireCallLog.java
 @@ -4,87 +4,108 @@
@@ -945,7 +947,7 @@ index 9551ab3..c8a0c8a 100644
          try {
              for (int i = 0; i < persona.calls().size(); i++) {
 diff --git a/src/com/android/providers/contacts/TripwirePeople.java b/src/com/android/providers/contacts/TripwirePeople.java
-index 25f193b..81e2298 100644
+index 25f193bb1d396611c3e2665ec4aededba1bad7c1..81e2298e7318a775262c433647d87a2ae161edcd 100644
 --- a/src/com/android/providers/contacts/TripwirePeople.java
 +++ b/src/com/android/providers/contacts/TripwirePeople.java
 @@ -1,73 +1,106 @@
@@ -1234,6 +1236,3 @@ index 25f193b..81e2298 100644
      }
  
      /** The schema of the real database, in memory: it tells nobody that it was made. */
--- 
-2.47.3
-

@@ -1,4 +1,4 @@
-From f0bcd8f9c978489b23c03d6f54b423cdcb2b30c7 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sat, 26 Dec 2026 15:46:06 +0100
 Subject: [PATCH] fix: AP-AUD-80 hide a user that went before the rule was made
@@ -24,12 +24,14 @@ States: user removed before the rule is made: hidden; hidden or shown when it
 is made: as before; all users: shown.
 Failures: none is caught.
 Test: userThatIsNoLongerThereIsHidden.
+
+Patch-File: privacy/app-profiles/0084-hide-a-user-that-went-before-the-rule
 ---
  .../com/android/settingslib/applications/HiddenUsers.java   | 6 +++++-
  1 file changed, 5 insertions(+), 1 deletion(-)
 
 diff --git a/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java b/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java
-index ea147ef..bea2805 100644
+index ea147ef4fd1cb3612ca2f150bca204dc3b343fc8..bea2805529e99972a5b2c6acbf8dccbd558e7299 100644
 --- a/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java
 +++ b/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java
 @@ -77,8 +77,12 @@ public final class HiddenUsers {

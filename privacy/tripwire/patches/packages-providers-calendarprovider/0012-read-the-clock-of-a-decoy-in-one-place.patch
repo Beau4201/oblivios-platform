@@ -1,4 +1,4 @@
-From 6fd5e63bc543715042310ab954e56bb840b8785e Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sat, 26 Dec 2026 20:40:27 +0100
 Subject: [PATCH] tripwire: read the clock of a decoy in one place (TW2-REV-64)
@@ -8,12 +8,14 @@ No behaviour changes.
 
 Consumers: startOfThePhone and now are private to TripwireCalendar and read by its checks only.
 Same pattern: none, no other decoy has checks.
+
+Patch-File: privacy/tripwire/0012-read-the-clock-of-a-decoy-in-one-place
 ---
  .../providers/calendar/TripwireCalendar.java  | 21 +++++++++++++------
  1 file changed, 15 insertions(+), 6 deletions(-)
 
 diff --git a/src/com/android/providers/calendar/TripwireCalendar.java b/src/com/android/providers/calendar/TripwireCalendar.java
-index 7852f8f..f2e49db 100644
+index 7852f8ff3e164ddd66d750442ceaeacf39a73f44..f2e49dba681d7e179012770c1dbf6a264ba4fc3b 100644
 --- a/src/com/android/providers/calendar/TripwireCalendar.java
 +++ b/src/com/android/providers/calendar/TripwireCalendar.java
 @@ -73,7 +73,7 @@ final class TripwireCalendar extends CalendarProvider2 {
@@ -80,6 +82,3 @@ index 7852f8f..f2e49db 100644
              if (now > before) {
                  Set<Long> passed = mAlarms.subSet(before + 1, now + 1);
                  if (!passed.isEmpty()) {
--- 
-2.47.3
-

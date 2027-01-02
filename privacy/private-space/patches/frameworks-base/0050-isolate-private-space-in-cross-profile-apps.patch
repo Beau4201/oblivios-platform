@@ -1,4 +1,4 @@
-From bea69d19878b3ebfa1af25261ed2ee0e2415fb62 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 20 Dec 2026 20:41:55 +0100
 Subject: [PATCH] Isolate hidden profiles in CrossProfileAppsServiceImpl
@@ -12,15 +12,17 @@ user-0 activities via startMainActivity/startActivityAsUser. Route all
 five profile-id lookups through getCrossProfileIds (returning empty when
 userId is hidden) and reject hidden profiles in either direction in
 isSameProfileGroup.
+
+Patch-File: privacy/private-space/0050-isolate-private-space-in-cross-profile-apps
 ---
  .../pm/CrossProfileAppsServiceImpl.java       | 59 +++++++++++++++----
  1 file changed, 46 insertions(+), 13 deletions(-)
 
 diff --git a/services/core/java/com/android/server/pm/CrossProfileAppsServiceImpl.java b/services/core/java/com/android/server/pm/CrossProfileAppsServiceImpl.java
-index b9aa28e..729bc35 100644
+index d57b73596c2c2d9213ec82a1c962a5a47143753f..dfe0fb62f9e74b3406dd67d1b75f5d0ef640c720 100644
 --- a/services/core/java/com/android/server/pm/CrossProfileAppsServiceImpl.java
 +++ b/services/core/java/com/android/server/pm/CrossProfileAppsServiceImpl.java
-@@ -49,6 +49,7 @@ import android.content.pm.PackageInfo;
+@@ -50,6 +50,7 @@ import android.content.pm.PackageInfo;
  import android.content.pm.PackageManager;
  import android.content.pm.PackageManagerInternal;
  import android.content.pm.ResolveInfo;
@@ -28,7 +30,7 @@ index b9aa28e..729bc35 100644
  import android.content.pm.UserProperties;
  import android.os.Binder;
  import android.os.Bundle;
-@@ -269,8 +270,7 @@ public class CrossProfileAppsServiceImpl extends ICrossProfileApps.Stub {
+@@ -268,8 +269,7 @@ public class CrossProfileAppsServiceImpl extends ICrossProfileApps.Stub {
      private boolean canRequestInteractAcrossProfilesUnchecked(String packageName) {
          final int callingUserId = mInjector.getCallingUserId();
          final int[] enabledProfileIds =
@@ -38,7 +40,7 @@ index b9aa28e..729bc35 100644
          if (enabledProfileIds.length < 2) {
              return false;
          }
-@@ -352,8 +352,7 @@ public class CrossProfileAppsServiceImpl extends ICrossProfileApps.Stub {
+@@ -351,8 +351,7 @@ public class CrossProfileAppsServiceImpl extends ICrossProfileApps.Stub {
              String packageName, @UserIdInt int userId) {
          return mInjector.withCleanCallingIdentity(() -> {
              final int[] enabledProfileIds =
@@ -48,7 +50,7 @@ index b9aa28e..729bc35 100644
  
              List<UserHandle> targetProfiles = new ArrayList<>();
              for (final int profileId : enabledProfileIds) {
-@@ -468,9 +467,7 @@ public class CrossProfileAppsServiceImpl extends ICrossProfileApps.Stub {
+@@ -467,9 +466,7 @@ public class CrossProfileAppsServiceImpl extends ICrossProfileApps.Stub {
                      + " app " + packageName);
              return;
          }
@@ -59,7 +61,7 @@ index b9aa28e..729bc35 100644
          for (int profileId : profileIds) {
              if (!isPackageInstalled(packageName, profileId)) {
                  continue;
-@@ -635,9 +632,7 @@ public class CrossProfileAppsServiceImpl extends ICrossProfileApps.Stub {
+@@ -634,9 +631,7 @@ public class CrossProfileAppsServiceImpl extends ICrossProfileApps.Stub {
  
      private boolean canUserAttemptToConfigureInteractAcrossProfiles(
              String packageName, @UserIdInt int userId) {
@@ -70,7 +72,7 @@ index b9aa28e..729bc35 100644
          if (profileIds.length < 2) {
              return false;
          }
-@@ -680,9 +675,7 @@ public class CrossProfileAppsServiceImpl extends ICrossProfileApps.Stub {
+@@ -679,9 +674,7 @@ public class CrossProfileAppsServiceImpl extends ICrossProfileApps.Stub {
  
      private boolean hasOtherProfileWithPackageInstalled(String packageName, @UserIdInt int userId) {
          return mInjector.withCleanCallingIdentity(() -> {
@@ -81,7 +83,7 @@ index b9aa28e..729bc35 100644
              for (int profileId : profileIds) {
                  if (profileId != userId && isPackageInstalled(packageName, profileId)) {
                      return true;
-@@ -733,7 +726,47 @@ public class CrossProfileAppsServiceImpl extends ICrossProfileApps.Stub {
+@@ -732,7 +725,47 @@ public class CrossProfileAppsServiceImpl extends ICrossProfileApps.Stub {
          return mLocalService;
      }
  
@@ -129,5 +131,3 @@ index b9aa28e..729bc35 100644
          return mInjector.withCleanCallingIdentity(() ->
                  mInjector.getUserManager().isSameProfileGroup(callerUserId, userId));
      }
--- 
-2.47.3

@@ -1,16 +1,17 @@
-From 2d3182de15d3bf3b41966c30aa40c2418b0d84ae Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Mon, 30 Nov 2026 03:14:19 +0100
 Subject: [PATCH] app-profiles: bind-mount per-slot Android/media and track
  multi-slot shared mounts
 
+Patch-File: privacy/app-profiles/0001-bind-mount-per-slot-media
 ---
  model/EmulatedVolume.cpp | 59 ++++++++++++++++++++++++++++++++--------
  model/EmulatedVolume.h   |  8 ++++--
  2 files changed, 53 insertions(+), 14 deletions(-)
 
 diff --git a/model/EmulatedVolume.cpp b/model/EmulatedVolume.cpp
-index 2df35cb..eff8f30 100644
+index 2df35cb32150b78ac6323c306b57a05e0f8aaf50..eff8f30452365d717d2d674a1cd0c64794fbbf79 100644
 --- a/model/EmulatedVolume.cpp
 +++ b/model/EmulatedVolume.cpp
 @@ -109,8 +109,8 @@ status_t EmulatedVolume::bindMountVolume(const EmulatedVolume& volume,
@@ -116,7 +117,7 @@ index 2df35cb..eff8f30 100644
  }
  
 diff --git a/model/EmulatedVolume.h b/model/EmulatedVolume.h
-index 322dd38..09afd53 100644
+index 322dd385d25f33e3d92da63a03f5ffa566d2898e..09afd53bf29a01178d5f2e2ba9ef797efbea2419 100644
 --- a/model/EmulatedVolume.h
 +++ b/model/EmulatedVolume.h
 @@ -20,6 +20,7 @@
@@ -148,6 +149,3 @@ index 322dd38..09afd53 100644
  
      DISALLOW_COPY_AND_ASSIGN(EmulatedVolume);
  };
--- 
-2.47.3
-

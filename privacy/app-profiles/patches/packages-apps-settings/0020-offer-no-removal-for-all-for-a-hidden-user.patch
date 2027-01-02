@@ -1,4 +1,4 @@
-From 4768c1ed9ff00963065bb3ffae2beabd264beb9e Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 20:23:42 +0100
 Subject: [PATCH] app-profiles: offer no removal for all because of a hidden
@@ -28,16 +28,18 @@ Kept: nothing is stored.
 Failures: a user that goes away during the question is hidden.
 Test: privacy/app-profiles/settings-apps/test, menuForAllUsersCountsNoHiddenUser
 and oldMenuForAllUsersCountsNoHiddenUser.
+
+Patch-File: privacy/app-profiles/0020-offer-no-removal-for-all-for-a-hidden-user
 ---
  src/com/android/settings/Utils.java                       | 8 ++++----
  .../applications/appinfo/AppInfoDashboardFragment.java    | 5 +++++
  2 files changed, 9 insertions(+), 4 deletions(-)
 
 diff --git a/src/com/android/settings/Utils.java b/src/com/android/settings/Utils.java
-index 719c47c..0ec725e 100644
+index 680f8a78576ded6403e23dc8869549181f18562c..4ea1e2dae4170646bf1443ba10b1c8bfaa4f6988 100644
 --- a/src/com/android/settings/Utils.java
 +++ b/src/com/android/settings/Utils.java
-@@ -132,6 +132,7 @@ import com.android.settings.dashboard.profileselector.ProfileSelectFragment.Prof
+@@ -136,6 +136,7 @@ import com.android.settings.dashboard.profileselector.ProfileSelectFragment.Prof
  import com.android.settings.flags.Flags;
  import com.android.settings.password.ChooseLockSettingsHelper;
  import com.android.settings.password.ConfirmDeviceCredentialActivity;
@@ -45,7 +47,7 @@ index 719c47c..0ec725e 100644
  import com.android.settingslib.widget.ActionBarShadowController;
  import com.android.settingslib.widget.AdaptiveIcon;
  
-@@ -1516,13 +1517,12 @@ public final class Utils extends com.android.settingslib.Utils {
+@@ -1583,13 +1584,12 @@ public final class Utils extends com.android.settingslib.Utils {
      }
  
      /**
@@ -63,7 +65,7 @@ index 719c47c..0ec725e 100644
  
      /**
 diff --git a/src/com/android/settings/applications/appinfo/AppInfoDashboardFragment.java b/src/com/android/settings/applications/appinfo/AppInfoDashboardFragment.java
-index 33f4363..deaf084 100644
+index 6e4c1b3216b5d417e02688fe2e758dff06389ed3..f38fb73c794366c3c326cf4b88b8cd78bee824f9 100644
 --- a/src/com/android/settings/applications/appinfo/AppInfoDashboardFragment.java
 +++ b/src/com/android/settings/applications/appinfo/AppInfoDashboardFragment.java
 @@ -58,6 +58,7 @@ import androidx.annotation.VisibleForTesting;
@@ -74,7 +76,7 @@ index 33f4363..deaf084 100644
  import com.android.settings.applications.manageapplications.ManageApplications;
  import com.android.settings.applications.specialaccess.interactacrossprofiles.InteractAcrossProfilesDetailsPreferenceController;
  import com.android.settings.applications.specialaccess.pictureinpicture.PictureInPictureDetailPreferenceController;
-@@ -727,6 +728,10 @@ public class AppInfoDashboardFragment extends DashboardFragment
+@@ -738,6 +739,10 @@ public class AppInfoDashboardFragment extends DashboardFragment
          int count = 0;
  
          for (final UserInfo userInfo : userInfos) {
@@ -85,6 +87,3 @@ index 33f4363..deaf084 100644
              try {
                  // Use this API to check whether user has this package
                  final ApplicationInfo info = mPm.getApplicationInfoAsUser(
--- 
-2.47.3
-

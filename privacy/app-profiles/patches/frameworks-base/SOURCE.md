@@ -40,3 +40,33 @@ Checks: each test fails without its fix (`docs/quality/proofs.tsv` of `oblivios-
 `test-support/framework-tests/run.sh`); `check-defects.py` OK; `typecheck-duress-frameworks.sh` ends `typecheck: OK`. Not done: a
 planted-error control of that type-check for these files, a mutation run, the reader of the round and
 the entry in `patch-order.txt`, which the landing writes.
+
+## Folded patches
+
+Folded by the conversion to git branches on 2026122600 (ADR-575); `-`: a later patch took all of it back, so neither
+is left. A number above that is listed here names a file that is gone; `retired-patches.tsv` holds the whole list.
+
+| Gone | Now in |
+|---|---|
+| `patches/frameworks-base/0013-profile-first-in-notification-header.patch` | `patches/frameworks-base/0011-notification-head-with-app-and-profile.patch` |
+| `patches/frameworks-base/0022-keep-a-slot-that-could-not-be-listed.patch` | `patches/frameworks-base/0002-service-aidl-permissions-wiring.patch` |
+| `patches/frameworks-base/0027-test-sync-the-controller-test.patch` | `patches/frameworks-base/0002-service-aidl-permissions-wiring.patch` |
+| `patches/frameworks-base/0028-test-allow-settings-in-an-app-slot.patch` | `patches/frameworks-base/0001-app-slot-user-type-and-allowlist.patch` |
+| `patches/frameworks-base/0029-test-give-the-app-slot-test-its-package-states.patch` | `patches/frameworks-base/0001-app-slot-user-type-and-allowlist.patch` |
+| `patches/frameworks-base/0041-unreadable-install-state-changes-nothing.patch` | `patches/frameworks-base/0036-decide-removal-by-what-is-installed.patch` |
+| `patches/frameworks-base/0050-delete-a-profile-from-the-uninstall-screen.patch` | `patches/frameworks-base/0002-service-aidl-permissions-wiring.patch` |
+| `patches/frameworks-base/0055-answer-a-locked-space-like-an-unused-id.patch` | `patches/frameworks-base/0053-name-no-package-of-another-user.patch` |
+| `patches/frameworks-base/0060-say-when-the-closed-defaults-come.patch` | `patches/frameworks-base/0045-run-a-slot-app-only-with-its-policies.patch` |
+| `patches/frameworks-base/0065-name-the-profile-that-a-takeover-closes.patch` | `patches/frameworks-base/0061-keep-the-policies-of-an-earlier-build.patch` |
+| `patches/frameworks-base/0066-name-the-creation-that-closes-an-app.patch` | `patches/frameworks-base/0045-run-a-slot-app-only-with-its-policies.patch` |
+| `patches/frameworks-base/0067-name-the-list-in-the-check-of-the-target.patch` | `patches/frameworks-base/0053-name-no-package-of-another-user.patch` |
+| `patches/frameworks-base/0068-tell-nothing-of-a-space-of-another-user.patch` | `patches/frameworks-base/0064-tell-another-administrator-nothing-of-a-slot.patch` |
+| `patches/frameworks-base/0077-keep-data-in-a-slot-for-a-stored-archive-only.patch` | `patches/frameworks-base/0071-erase-the-data-of-a-slot-when-its-app-leaves.patch` |
+| `patches/frameworks-base/0088-let-a-slot-app-save-files-and-open-links.patch` | `patches/frameworks-base/0001-app-slot-user-type-and-allowlist.patch` |
+| `patches/frameworks-base/0090-name-the-decision-first-in-slot-comment.patch` | `patches/frameworks-base/0086-give-a-slot-the-packages-apps-need.patch` |
+| `patches/frameworks-base/0091-test-the-packages-a-slot-now-has.patch` | `patches/frameworks-base/0001-app-slot-user-type-and-allowlist.patch` |
+| `patches/frameworks-base/0092-hold-back-a-slot-where-a-user-starts.patch` | `patches/frameworks-base/0086-give-a-slot-the-packages-apps-need.patch` |
+| `patches/frameworks-base/0093-keep-slot-intents-out-of-owner-settings.patch` | `patches/frameworks-base/0089-open-settings-pages-of-a-slot-app.patch` |
+| `patches/frameworks-base/0097-start-no-slot-without-its-service.patch` | `patches/frameworks-base/0086-give-a-slot-the-packages-apps-need.patch` |
+| `patches/frameworks-base/0098-narrow-a-slot-share-to-mail-only.patch` | `patches/frameworks-base/0089-open-settings-pages-of-a-slot-app.patch` |
+| `patches/frameworks-base/0100-start-no-slot-with-a-refused-sms-mark.patch` | `patches/frameworks-base/0096-start-no-slot-without-its-sms-mark.patch` |

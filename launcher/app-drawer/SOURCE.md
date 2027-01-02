@@ -117,3 +117,14 @@ so no upstream resource file changes.
 ## Assets and access
 
 No assets, no network access, no new permission.
+
+## Folded patches
+
+Folded by the conversion to git branches on 2026122600 (ADR-575); `-`: a later patch took all of it back, so neither
+is left. A number above that is listed here names a file that is gone; `retired-patches.tsv` holds the whole list.
+
+| Gone | Now in |
+|---|---|
+| `patches/packages-apps-launcher3/0004-two-groups-per-row-rtl-preview.patch` | `patches/packages-apps-launcher3/0002-category-groups-view.patch` |
+| `patches/packages-apps-launcher3/0005-group-names-in-phone-language.patch` | `patches/packages-apps-launcher3/0002-category-groups-view.patch` |
+| `patches/packages-apps-launcher3/0006-maps-group-uses-platform-category.patch` | `patches/packages-apps-launcher3/0002-category-groups-view.patch` |

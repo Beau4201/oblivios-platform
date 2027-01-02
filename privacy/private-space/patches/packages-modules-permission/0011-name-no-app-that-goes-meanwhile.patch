@@ -1,4 +1,4 @@
-From c13cafcacf344ac819e19a85571b43a481759c47 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 27 Dec 2026 18:22:07 +0100
 Subject: [PATCH] security: name no app that goes while its data is read
@@ -21,6 +21,8 @@ Failures: a read that fails for another reason logs the class of the exception
 and not its text.
 Tests: jobNamesNoAppThatGoesWhileItRuns in PermissionAppWalkTest of the
 package: the app goes at each call that the job makes to the package manager.
+
+Patch-File: privacy/private-space/0011-name-no-app-that-goes-meanwhile
 ---
  .../permission/data/LightPackageInfoLiveData.kt     | 13 ++++---------
  .../data/v34/LightInstallSourceInfoLiveData.kt      |  3 ++-
@@ -28,7 +30,7 @@ package: the app goes at each call that the job makes to the package manager.
  3 files changed, 8 insertions(+), 11 deletions(-)
 
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/data/LightPackageInfoLiveData.kt b/PermissionController/src/com/android/permissioncontroller/permission/data/LightPackageInfoLiveData.kt
-index 586299d..5aeca15 100644
+index 586299dd46edfd5123da1c74df8b7db098d13e4f..5aeca151d6ac8dc5df453e4c623e2e76edcb6d94 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/data/LightPackageInfoLiveData.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/data/LightPackageInfoLiveData.kt
 @@ -22,7 +22,6 @@ import android.content.Context
@@ -61,7 +63,7 @@ index 586299d..5aeca15 100644
                  invalidateSingle(Triple(packageName, user, deviceId))
                  null
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/data/v34/LightInstallSourceInfoLiveData.kt b/PermissionController/src/com/android/permissioncontroller/permission/data/v34/LightInstallSourceInfoLiveData.kt
-index 1b6fa70..8ddaa65 100644
+index 1b6fa7026f177f0c223e2415ab449c7d60f27f47..8ddaa659585c75fb2df9651cab823deaf16d7a4b 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/data/v34/LightInstallSourceInfoLiveData.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/data/v34/LightInstallSourceInfoLiveData.kt
 @@ -78,7 +78,8 @@ private constructor(
@@ -75,7 +77,7 @@ index 1b6fa70..8ddaa65 100644
                  INSTALL_SOURCE_UNAVAILABLE
              }
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/utils/v34/SafetyLabelUtils.kt b/PermissionController/src/com/android/permissioncontroller/permission/utils/v34/SafetyLabelUtils.kt
-index 8f5e094..c4b5f0a 100644
+index 8f5e09454ad8338946e51e3db4adf8ca58b89762..c4b5f0a99ec92955343268f56d63a40f40e2fc99 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/utils/v34/SafetyLabelUtils.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/utils/v34/SafetyLabelUtils.kt
 @@ -78,7 +78,8 @@ object SafetyLabelUtils {

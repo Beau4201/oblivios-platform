@@ -1,4 +1,4 @@
-From a53b5c13f36787c47bc938f53d564b6e84302439 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 27 Dec 2026 14:29:07 +0100
 Subject: [PATCH] security: leave a locked Private Space out of Active apps
@@ -33,13 +33,15 @@ Tests: testLockedPrivateSpaceIsNotCounted,
 testLockedPrivateSpaceIsNotCounted_fromTheStart and
 testDialogDropsAppsOfPrivateSpaceThatLocks, with setSpaceProfile and
 runAll as helpers.
+
+Patch-File: privacy/private-space/0117-keep-locked-space-out-of-active-apps
 ---
  .../systemui/qs/FgsManagerControllerTest.java | 81 +++++++++++++++++++
  .../systemui/qs/FgsManagerController.kt       | 13 ++-
  2 files changed, 92 insertions(+), 2 deletions(-)
 
 diff --git a/packages/SystemUI/multivalentTests/src/com/android/systemui/qs/FgsManagerControllerTest.java b/packages/SystemUI/multivalentTests/src/com/android/systemui/qs/FgsManagerControllerTest.java
-index 8c20d53..c2feb29 100644
+index 8c20d53ae9efc5bb684763e17dd937528fabf58e..c2feb297292530071bf94fdb4b9f75b01d36a77d 100644
 --- a/packages/SystemUI/multivalentTests/src/com/android/systemui/qs/FgsManagerControllerTest.java
 +++ b/packages/SystemUI/multivalentTests/src/com/android/systemui/qs/FgsManagerControllerTest.java
 @@ -36,15 +36,21 @@ import android.app.job.JobScheduler;
@@ -147,7 +149,7 @@ index 8c20d53..c2feb29 100644
      public void testButtonVisibilityOnShowAllowlistButtonFlagChange() throws Exception {
          setUserProfiles(0);
 diff --git a/packages/SystemUI/src/com/android/systemui/qs/FgsManagerController.kt b/packages/SystemUI/src/com/android/systemui/qs/FgsManagerController.kt
-index a5e1fa8..e4f1721 100644
+index a5e1fa8463a8627992a6ca45f4b909b3e19ba4d7..e4f17210724d69833d3ec75201ac5255c15ea73a 100644
 --- a/packages/SystemUI/src/com/android/systemui/qs/FgsManagerController.kt
 +++ b/packages/SystemUI/src/com/android/systemui/qs/FgsManagerController.kt
 @@ -214,9 +214,11 @@ constructor(
@@ -200,6 +202,3 @@ index a5e1fa8..e4f1721 100644
      }
  
      private fun stopPackage(userId: Int, packageName: String, timeStarted: Long) {
--- 
-2.47.3
-

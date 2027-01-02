@@ -1,4 +1,4 @@
-From b85a956c6f2497dab9d9bab87a2d2fa549a3dea9 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 27 Dec 2026 21:26:40 +0100
 Subject: [PATCH] fix: keep the owner's stored and SIM messages from an app
@@ -12,13 +12,15 @@ Consumers: isDecoy is still read by InboundSmsHandler and SMSDispatcher, which m
 Same pattern: update, copy, read of the SIM and the two stored sends; getSmsCapacityOnIcc gives a count of places and no message.
 States: a user that cannot be read is refused, as for a decoy.
 Failures: none added.
+
+Patch-File: privacy/app-profiles/0001-keep-owner-messages-from-a-slot
 ---
  .../internal/telephony/DecoyUsers.java        | 13 +++++++++++++
  .../telephony/IccSmsInterfaceManager.java     | 19 ++++++++++---------
  2 files changed, 23 insertions(+), 9 deletions(-)
 
 diff --git a/src/java/com/android/internal/telephony/DecoyUsers.java b/src/java/com/android/internal/telephony/DecoyUsers.java
-index 069d119..819276e 100644
+index 069d119e32083bb1208ee002795466d0ce70b2b0..819276ed051ad99ec4ea70b70adf27adba657b65 100644
 --- a/src/java/com/android/internal/telephony/DecoyUsers.java
 +++ b/src/java/com/android/internal/telephony/DecoyUsers.java
 @@ -17,6 +17,19 @@ import android.os.UserManager;
@@ -42,7 +44,7 @@ index 069d119..819276e 100644
          if (userId <= UserHandle.USER_SYSTEM) {
              return false;
 diff --git a/src/java/com/android/internal/telephony/IccSmsInterfaceManager.java b/src/java/com/android/internal/telephony/IccSmsInterfaceManager.java
-index ecc2fdb..86c6f63 100644
+index ecc2fdbb38015f47a408897f6c74e53da5590fdc..86c6f6397db6689aa75c2c7ab00aa45244cf7e5a 100644
 --- a/src/java/com/android/internal/telephony/IccSmsInterfaceManager.java
 +++ b/src/java/com/android/internal/telephony/IccSmsInterfaceManager.java
 @@ -263,11 +263,12 @@ public class IccSmsInterfaceManager {
@@ -107,6 +109,3 @@ index ecc2fdb..86c6f63 100644
              returnUnspecifiedFailure(sentIntents);
              return;
          }
--- 
-2.47.3
-

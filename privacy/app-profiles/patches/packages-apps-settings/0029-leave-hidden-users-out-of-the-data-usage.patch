@@ -1,7 +1,8 @@
-From 676181876963c716207b401176c79075f35563e8 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sat, 26 Dec 2026 05:26:20 +0100
-Subject: [PATCH] fix(app-profiles): leave hidden users out of the data usage (AP-AUD-67)
+Subject: [PATCH] fix(app-profiles): leave hidden users out of the data usage
+ (AP-AUD-67)
 
 The list skipped a locked space among the own profiles, but had a row for a
 space or slot of another owner, a row for the owner in the decoy, and an empty
@@ -17,12 +18,14 @@ the decoy.
 Kept: nothing.
 Failures: a user that goes in between is hidden or in the row of the removed.
 Test: the two tests of data use in settings-apps/test.
+
+Patch-File: privacy/app-profiles/0029-leave-hidden-users-out-of-the-data-usage
 ---
- .../datausage/lib/AppDataUsageRepository.kt        | 26 ++++++++--------------
- 1 file changed, 9 insertions(+), 17 deletions(-)
+ .../datausage/lib/AppDataUsageRepository.kt   | 28 ++++++++-----------
+ 1 file changed, 11 insertions(+), 17 deletions(-)
 
 diff --git a/src/com/android/settings/datausage/lib/AppDataUsageRepository.kt b/src/com/android/settings/datausage/lib/AppDataUsageRepository.kt
-index 6cc09c9..e087dbd 100644
+index 6cc09c97750ef4057551f2c2360973b59fc793e0..238279a03e7f09e33adf1680599f100b31e86fd6 100644
 --- a/src/com/android/settings/datausage/lib/AppDataUsageRepository.kt
 +++ b/src/com/android/settings/datausage/lib/AppDataUsageRepository.kt
 @@ -18,12 +18,10 @@ package com.android.settings.datausage.lib
@@ -79,22 +82,24 @@ index 6cc09c9..e087dbd 100644
          knownItems: SparseArray<AppItem>,
      ) {
          for (bucket in buckets) {
-@@ -116,11 +113,12 @@ class AppDataUsageRepository(
+@@ -116,11 +113,14 @@ class AppDataUsageRepository(
              val collapseKey: Int
              val category: Int
              val userId = UserHandle.getUserId(uid)
 -            if (userIdToIsHiddenMap[userId] == true) {
-+            // ObliviOS (ADR-534): the uids below are the system of the device, not of user 0.
-+            if (uid >= Process.FIRST_APPLICATION_UID && hiddenUsers.hides(userId)) {
++            // ObliviOS (ADR-534): the uids below are the system of the device, not of user 0. A user that
++            // is gone is hidden too, and what it used belongs to the removed users.
++            val isHidden = uid >= Process.FIRST_APPLICATION_UID && hiddenUsers.hides(userId)
++            if (isHidden && context.userManager.getUserInfo(userId) != null) {
                  continue
              }
              if (UserHandle.isApp(uid) || Process.isSdkSandboxUid(uid)) {
 -                if (userIdToIsHiddenMap.keys.contains(userId)) {
-+                if (userId in profileIds) {
++                if (userId in profileIds && !isHidden) {
                      if (userId != currentUserId) {
                          // Add to a managed user item.
                          accumulate(
-@@ -163,12 +161,6 @@ class AppDataUsageRepository(
+@@ -163,12 +163,6 @@ class AppDataUsageRepository(
          }
      }
  
@@ -107,6 +112,3 @@ index 6cc09c9..e087dbd 100644
      /**
       * Accumulate data usage of a network stats entry for the item mapped by the collapse key.
       * Creates the item if needed.
--- 
-2.47.3
-

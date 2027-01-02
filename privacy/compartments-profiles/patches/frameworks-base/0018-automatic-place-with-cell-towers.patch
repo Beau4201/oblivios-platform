@@ -1,4 +1,4 @@
-From cacb637b3db42daec989f599b3123437dd02fb8b Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Sun, 1 Nov 2026 21:24:58 +0100
 Subject: [PATCH] compartments: choose an automatic place among the places that
@@ -10,6 +10,8 @@ makes the automatic choice take a place with cells when the country has one (a f
 the farthest with cells); the places themselves, the search and the places a user chooses are not
 changed. The service builds the preferring list once both files are read (placesForAutomatic) and
 uses it in applyPersona; an app that keeps its place from an earlier run keeps it.
+
+Patch-File: privacy/compartments-profiles/0018-automatic-place-with-cell-towers
 ---
  .../server/compartments/CellSubset.java       |  6 ++++
  .../CompartmentsPolicyService.java            | 30 +++++++++++++++-
@@ -17,7 +19,7 @@ uses it in applyPersona; an app that keeps its place from an earlier run keeps i
  3 files changed, 67 insertions(+), 3 deletions(-)
 
 diff --git a/services/core/java/com/android/server/compartments/CellSubset.java b/services/core/java/com/android/server/compartments/CellSubset.java
-index 9e5ab65..336c847 100644
+index 9e5ab6549f0c655d40617dc314996b29aa92ea47..336c8478b92fceae1a570bc788d40673d11081df 100644
 --- a/services/core/java/com/android/server/compartments/CellSubset.java
 +++ b/services/core/java/com/android/server/compartments/CellSubset.java
 @@ -6,6 +6,7 @@ import java.util.Collections;
@@ -41,7 +43,7 @@ index 9e5ab65..336c847 100644
      List<Cell> cellsFor(int placeId) {
          List<Cell> all = byPlace.get(placeId);
 diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
-index d0dde38..df5d713 100644
+index c582e5353ad0c7717213e399b1a7bbfbf4bcd4d0..1e0c7bb781581f827d8aff69bc47a4856478e0a6 100644
 --- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 +++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 @@ -116,6 +116,9 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
@@ -96,7 +98,7 @@ index d0dde38..df5d713 100644
      private String operatorOf(int placeId) {
          if (!mCellsRead) {
 diff --git a/services/core/java/com/android/server/compartments/Places.java b/services/core/java/com/android/server/compartments/Places.java
-index 2e9b384..90d9ba5 100644
+index 2e9b384821cc2b2594038cbfa9b8b7dba8ac99b2..90d9ba52709e942cedd09fea772e03c853982878 100644
 --- a/services/core/java/com/android/server/compartments/Places.java
 +++ b/services/core/java/com/android/server/compartments/Places.java
 @@ -4,8 +4,10 @@ package com.android.server.compartments;
@@ -177,6 +179,3 @@ index 2e9b384..90d9ba5 100644
          }
          if (far.isEmpty()) {
              return farthest == null ? 0 : farthest.id;
--- 
-2.56.0
-

@@ -1,8 +1,8 @@
-From e2a1ff6871cb38922dcd041332867ea6f61ed075 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 18:54:42 +0100
-Subject: [PATCH 3/5] app-profiles: tell another administrator nothing of a
- slot of the owner (AP-AUD-47)
+Subject: [PATCH] app-profiles: tell another administrator nothing of a slot of
+ the owner (AP-AUD-47)
 
 A secondary user who is an administrator can uninstall an app for all users. Two answers of that screen depended on the app slots of the
 owner: an app that only a slot holds was asked about by name instead of being unknown, and the offer to keep the data went away
@@ -20,31 +20,35 @@ Same pattern: isLockedPrivateSpace in mayNameTarget is about the asked user and 
 picks the text for the asked profile. isSingleUserOnDevice counts the users of the display list and tells of no app.
 Test: copyInASlotOfAnotherUserChangesNothing, red on the code before it.
 Not landed, not built.
+
+Patch-File: privacy/app-profiles/0064-tell-another-administrator-nothing-of-a-slot
 ---
- .../v2/model/UninstallRepository.kt           | 23 +++++++++++--------
- 1 file changed, 13 insertions(+), 10 deletions(-)
+ .../v2/model/UninstallRepository.kt           | 25 +++++++++++--------
+ 1 file changed, 15 insertions(+), 10 deletions(-)
 
 diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
-index 9d47320..fd22314 100644
+index 56a40a96d5d410e1b397ee507529a72b5a31c0fd..f8faef7aba485a6b044d10a63b9ab577b47ac2b1 100644
 --- a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
 +++ b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
-@@ -235,10 +235,13 @@ class UninstallRepository(private val context: Context) {
+@@ -234,10 +234,15 @@ class UninstallRepository(private val context: Context) {
  
      /**
       * ObliviOS (ADR-529): the users that this screen may tell of when an uninstall is for all of them: the display list, which in
 -     * the decoy is the decoy, without a locked Private Space (AP-AUD-46).
-+     * the decoy is the decoy, without a locked Private Space (AP-AUD-46) and without the app slots of another user, who alone
-+     * may know of the profiles (AP-AUD-47).
++     * the decoy is the decoy. A Private Space and an app slot are known to their owner alone, open or not (AP-AUD-47,
++     * AP-AUD-48), and a locked space to nobody (AP-AUD-46).
       */
      private fun shownUsers(): List<UserHandle> =
 -        userManager!!.getUsersForUiDisplay(true).map { it.userHandle }.filter { !isLockedPrivateSpace(it) }
-+        userManager!!.getUsersForUiDisplay(true).map { it.userHandle }.filter {
-+            !isLockedPrivateSpace(it) && (!isAppSlot(it) || userManager.isSameProfileGroup(Process.myUserHandle(), it))
-+        }
++        userManager!!.getUsersForUiDisplay(true).filter {
++            val isLockedSpace = it.isPrivateProfile && it.isQuietModeEnabled
++            val isForItsOwner = it.isPrivateProfile || it.isAppSlotProfile
++            !isLockedSpace && (!isForItsOwner || userManager.isSameProfileGroup(Process.myUserHandle(), it.userHandle))
++        }.map { it.userHandle }
  
      private fun isLockedPrivateSpace(userHandle: UserHandle): Boolean =
          contextOfUserToRead(userHandle).getSystemService(UserManager::class.java)!!
-@@ -518,13 +521,13 @@ class UninstallRepository(private val context: Context) {
+@@ -517,13 +522,13 @@ class UninstallRepository(private val context: Context) {
      }
  
      /**
@@ -64,7 +68,7 @@ index 9d47320..fd22314 100644
  
      private fun isAppSlot(userHandle: UserHandle): Boolean =
          contextOfUserToRead(userHandle).getSystemService(UserManager::class.java)!!.isAppSlotProfile
-@@ -832,8 +835,8 @@ class UninstallRepository(private val context: Context) {
+@@ -808,8 +813,8 @@ class UninstallRepository(private val context: Context) {
      }
  
      /**
@@ -75,6 +79,3 @@ index 9d47320..fd22314 100644
       */
      private fun usersOfUninstall(): List<UserHandle> =
          if (uninstallFromAllUsers) shownUsers() else listOf(uninstalledUser!!)
--- 
-2.47.3
-

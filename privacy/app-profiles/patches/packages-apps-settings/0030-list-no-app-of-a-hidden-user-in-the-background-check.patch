@@ -1,7 +1,8 @@
-From e3e0d3c741d94738c661e9c6216a074f065276c3 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sat, 26 Dec 2026 05:26:20 +0100
-Subject: [PATCH] fix(app-profiles): list no app of a hidden user in the background check (AP-AUD-68)
+Subject: [PATCH] fix(app-profiles): list no app of a hidden user in the
+ background check (AP-AUD-68)
 
 AppOpsService answers for every user, and the page listed each package of it.
 
@@ -14,12 +15,14 @@ States: locked, open, another owner, the decoy.
 Kept: nothing.
 Failures: no answer of the service is an empty list, as before.
 Test: backgroundCheckListsNoAppOfAHiddenUser in settings-apps/test.
+
+Patch-File: privacy/app-profiles/0030-list-no-app-of-a-hidden-user-in-the-background-check
 ---
- src/com/android/settings/applications/appops/AppOpsState.java | 8 ++++++++
+ .../android/settings/applications/appops/AppOpsState.java | 8 ++++++++
  1 file changed, 8 insertions(+)
 
 diff --git a/src/com/android/settings/applications/appops/AppOpsState.java b/src/com/android/settings/applications/appops/AppOpsState.java
-index eab3dda..1adb5c8 100644
+index eab3dda0cdc1dd0c41713fb588a5b37806b65941..1adb5c8afd6f930e9901cd88e9fe1032ab27620d 100644
 --- a/src/com/android/settings/applications/appops/AppOpsState.java
 +++ b/src/com/android/settings/applications/appops/AppOpsState.java
 @@ -26,11 +26,14 @@ import android.content.res.Resources;
@@ -51,6 +54,3 @@ index eab3dda..1adb5c8 100644
                  AppEntry appEntry = getAppEntry(context, appEntries, pkgOps.getPackageName(), null);
                  if (appEntry == null) {
                      continue;
--- 
-2.47.3
-

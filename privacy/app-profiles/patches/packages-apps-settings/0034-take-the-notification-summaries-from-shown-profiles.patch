@@ -1,7 +1,8 @@
-From 28c530bac8fa297968d14dbbe952059acd6ac00d Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sat, 26 Dec 2026 05:26:20 +0100
-Subject: [PATCH] fix(app-profiles): take the notification summaries from shown profiles (AP-AUD-72)
+Subject: [PATCH] fix(app-profiles): take the notification summaries from shown
+ profiles (AP-AUD-72)
 
 The line under "Manage apps" of the bundles and of the summaries went away when
 an app in a locked Private Space was left out of them.
@@ -13,13 +14,15 @@ States: locked, open, removed.
 Kept: nothing.
 Failures: not known is hidden.
 Test: summaryOfNotificationsTellsOfNoHiddenProfile in settings-apps/test.
+
+Patch-File: privacy/app-profiles/0034-take-the-notification-summaries-from-shown-profiles
 ---
- .../settings/notification/BundleManageAppsPreferenceController.java   | 4 ++++
- .../notification/SummarizationManageAppsPreferenceController.java     | 4 ++++
+ .../notification/BundleManageAppsPreferenceController.java    | 4 ++++
+ .../SummarizationManageAppsPreferenceController.java          | 4 ++++
  2 files changed, 8 insertions(+)
 
 diff --git a/src/com/android/settings/notification/BundleManageAppsPreferenceController.java b/src/com/android/settings/notification/BundleManageAppsPreferenceController.java
-index 3249623..ab7c91f 100644
+index 32496230c0f30b5a0505c0cfdda7e9a7d8443f1a..ab7c91f54b2db48d3e05601cd07e87aa22b33113 100644
 --- a/src/com/android/settings/notification/BundleManageAppsPreferenceController.java
 +++ b/src/com/android/settings/notification/BundleManageAppsPreferenceController.java
 @@ -28,6 +28,7 @@ import androidx.preference.Preference;
@@ -41,7 +44,7 @@ index 3249623..ab7c91f 100644
              if (!mBackend.getAdjustmentDeniedPackages(userId, KEY_TYPE).isEmpty()) {
                  hasDeniedPackages = true;
 diff --git a/src/com/android/settings/notification/SummarizationManageAppsPreferenceController.java b/src/com/android/settings/notification/SummarizationManageAppsPreferenceController.java
-index 3f37b0f..72f583b 100644
+index 3f37b0fc8f2e6dc76b934c600697a5846ffd8a4a..72f583bcab37e5be2ccc958268306146cc659e82 100644
 --- a/src/com/android/settings/notification/SummarizationManageAppsPreferenceController.java
 +++ b/src/com/android/settings/notification/SummarizationManageAppsPreferenceController.java
 @@ -28,6 +28,7 @@ import androidx.preference.Preference;
@@ -62,6 +65,3 @@ index 3f37b0f..72f583b 100644
              int userId = userHandle.getIdentifier();
              if (!mBackend.getAdjustmentDeniedPackages(userId, KEY_SUMMARIZATION).isEmpty()) {
                  hasDeniedPackages = true;
--- 
-2.47.3
-

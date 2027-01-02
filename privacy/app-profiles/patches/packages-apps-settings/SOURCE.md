@@ -196,3 +196,18 @@ landed, not built, not seen on a screen. Read once by the reader of the round; o
 ```bash
 git -C packages/apps/Settings am privacy/app-profiles/patches/packages-apps-settings/00*.patch
 ```
+
+## Folded patches
+
+Folded by the conversion to git branches on 2026122600 (ADR-575); `-`: a later patch took all of it back, so neither
+is left. A number above that is listed here names a file that is gone; `retired-patches.tsv` holds the whole list.
+
+| Gone | Now in |
+|---|---|
+| `patches/packages-apps-settings/0002-launcher-menu-starts-edit-and-delete.patch` | `patches/packages-apps-settings/0001-settings-add-name-manage-delete.patch` |
+| `patches/packages-apps-settings/0004-divider-at-its-default.patch` | `patches/packages-apps-settings/0001-settings-add-name-manage-delete.patch` |
+| `patches/packages-apps-settings/0006-identity-key-and-badge-grid-width.patch` | `patches/packages-apps-settings/0001-settings-add-name-manage-delete.patch` |
+| `patches/packages-apps-settings/0007-uninstall-dialog-shows-both-choices.patch` | `patches/packages-apps-settings/0001-settings-add-name-manage-delete.patch` |
+| `patches/packages-apps-settings/0010-correct-the-export-statements-of-the-pages.patch` | `patches/packages-apps-settings/0001-settings-add-name-manage-delete.patch` |
+| `patches/packages-apps-settings/0016-app-profiles-screen-lock-before-profile-delete.patch` | `patches/packages-apps-settings/0014-app-profiles-pages-as-settings-pages.patch` |
+| `patches/packages-apps-settings/0041-count-the-data-of-a-removed-user-as-removed.patch` | `patches/packages-apps-settings/0029-leave-hidden-users-out-of-the-data-usage.patch` |

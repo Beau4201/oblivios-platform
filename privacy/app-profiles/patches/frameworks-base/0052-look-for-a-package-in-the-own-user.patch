@@ -1,8 +1,8 @@
-From 77c12b849504f7bfd615672589a11ce471719e1d Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 16:46:57 +0100
-Subject: [PATCH 52/53] app-profiles: look for an installed package in the own
- user only (AP-AUD-31)
+Subject: [PATCH] app-profiles: look for an installed package in the own user
+ only (AP-AUD-31)
 
 An install request with a package: address looked for the package in every user of the device with the rights of the installer,
 which may know hidden profiles. An app that is in two users learned from the dialog or the refusal what the other user holds:
@@ -20,12 +20,14 @@ Same pattern: the uninstall screen finds its target in any user (AP-AUD-33). Pac
 run on a phone with this SDK. The unarchive screen reads the own user.
 Lost: such a request no longer installs an app that only another user has; no system app that was searched sends one.
 No test: no test of the module builds InstallRepository on a host.
+
+Patch-File: privacy/app-profiles/0052-look-for-a-package-in-the-own-user
 ---
  .../v2/model/InstallRepository.kt             | 29 +++++++------------
  1 file changed, 11 insertions(+), 18 deletions(-)
 
 diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/InstallRepository.kt b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/InstallRepository.kt
-index ccb3cb8fa..516131c60 100644
+index ccb3cb8fa0ae164d46c1bbe62f7f9807576e2aa0..516131c60fec284b41756ffc9a97d5e6b63d98dc 100644
 --- a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/InstallRepository.kt
 +++ b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/InstallRepository.kt
 @@ -807,25 +807,18 @@ class InstallRepository(private val context: Context) : EventResultPersister.Eve
@@ -65,6 +67,3 @@ index ccb3cb8fa..516131c60 100644
                  }
                  if (newPackageInfo == null) {
                      Log.e(
--- 
-2.47.3
-

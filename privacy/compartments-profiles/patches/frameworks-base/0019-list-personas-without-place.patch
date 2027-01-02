@@ -1,4 +1,4 @@
-From 01c4ab0d74074752f412ab68ee47a0138b407167 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Mon, 2 Nov 2026 13:40:04 +0100
 Subject: [PATCH] compartments: list the apps that have a persona without a
@@ -12,13 +12,15 @@ hasPersona(), which is true for both a place line and an n line. Review item P8 
 The writer lists them (MirrorPlan.personaFile, personaLessAppIds): the packages whose location is substituted but that
 have no place, and, under Isolated defaults without place data, the installed packages without an entry. PersonaFile
 parses and formats the n line and answers hasPersona().
+
+Patch-File: privacy/compartments-profiles/0019-list-personas-without-place
 ---
  .../server/compartments/MirrorPlan.java       | 43 ++++++++++--
  .../server/compartments/PersonaFile.java      | 68 ++++++++++++++++---
  2 files changed, 95 insertions(+), 16 deletions(-)
 
 diff --git a/services/core/java/com/android/server/compartments/MirrorPlan.java b/services/core/java/com/android/server/compartments/MirrorPlan.java
-index a8430f6..f8b0ccd 100644
+index a8430f6af1120c636f120a22d4f78d24cb1acfb6..f8b0ccd3f540111d2c48e9a327e6c637a31e2f1b 100644
 --- a/services/core/java/com/android/server/compartments/MirrorPlan.java
 +++ b/services/core/java/com/android/server/compartments/MirrorPlan.java
 @@ -220,9 +220,11 @@ final class MirrorPlan {
@@ -93,7 +95,7 @@ index a8430f6..f8b0ccd 100644
          for (String pkg : packages) {
              int appId = ordinaryAppId(r.uidOf(pkg));
 diff --git a/services/core/java/com/android/server/compartments/PersonaFile.java b/services/core/java/com/android/server/compartments/PersonaFile.java
-index 5be2847..38f0799 100644
+index 5be28470eb292e5fb97747a841f70db4ce00acb4..38f079998b51698ffe5419d8e54c587324b2bdaa 100644
 --- a/services/core/java/com/android/server/compartments/PersonaFile.java
 +++ b/services/core/java/com/android/server/compartments/PersonaFile.java
 @@ -3,8 +3,11 @@ package com.android.server.compartments;
@@ -242,6 +244,3 @@ index 5be2847..38f0799 100644
 +        return appId;
      }
  }
--- 
-2.56.0
-

@@ -1,4 +1,4 @@
-From c11564b246cdd5f25764ab406e4dab421e271c63 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 21:52:19 +0100
 Subject: [PATCH] compartments: hold apps in the persona file before an apply
@@ -10,13 +10,15 @@ holdBack writes the last applied table with a line without a place for each subs
 
 Consumers: uncoveredApps by takeFromUncovered; holdingFile by writeHoldingFile; writeHoldingFile by holdBack; holdBack by applyMirrors; loadPersona by the constructor; mWritten by takeFromUncovered and the restore gate of applyPersona.
 Same pattern: the sensor file and the loopback list are other files read by other processes; each is written in its own step and stays old only when that write fails. Not changed here.
+
+Patch-File: privacy/compartments-profiles/0071-hold-apps-in-persona-file
 ---
  .../CompartmentsPolicyService.java            | 48 +++++++++++++++----
  .../server/compartments/MirrorPlan.java       | 30 ++++++++++--
  2 files changed, 66 insertions(+), 12 deletions(-)
 
 diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
-index 652bec6..1b32dd3 100644
+index 652bec6cb9ff94e6fb661f20327e4b440fe578a5..1b32dd34be26ea1f8808e4e4310b79c47c3ab8e4 100644
 --- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 +++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 @@ -140,8 +140,12 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
@@ -120,7 +122,7 @@ index 652bec6..1b32dd3 100644
      }
  
 diff --git a/services/core/java/com/android/server/compartments/MirrorPlan.java b/services/core/java/com/android/server/compartments/MirrorPlan.java
-index 37f0623..b7829f8 100644
+index 37f06230581922d31dcead73198ca97d5c2e0db5..b7829f8be1503f6e836c627106d254ca96252a79 100644
 --- a/services/core/java/com/android/server/compartments/MirrorPlan.java
 +++ b/services/core/java/com/android/server/compartments/MirrorPlan.java
 @@ -490,18 +490,42 @@ final class MirrorPlan {
@@ -169,6 +171,3 @@ index 37f0623..b7829f8 100644
      /** User-0 packages whose location is substituted but that have no place. */
      static Set<String> personaLessPackages(PolicyStore s, UidResolver r, long salt, Places places, String country, double lat,
              double lon, PolicyStore before, PersonaFile table) {
--- 
-2.47.3
-

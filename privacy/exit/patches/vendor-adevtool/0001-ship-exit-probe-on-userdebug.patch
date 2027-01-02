@@ -1,17 +1,18 @@
-From 3bb8b2e2119143dd11e8558b662e5bdf9f154684 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Tue, 20 Oct 2026 20:37:10 +0200
 Subject: [PATCH] exit: ship ExitProbe on userdebug images via device-common.mk
 
+Patch-File: privacy/exit/0001-ship-exit-probe-on-userdebug
 ---
  config/mk/google_devices/common/device-common.mk | 7 +++++++
  1 file changed, 7 insertions(+)
 
 diff --git a/config/mk/google_devices/common/device-common.mk b/config/mk/google_devices/common/device-common.mk
-index 37fb8c9..e9b9850 100644
+index 96c8f559f028ea1a9aad8f4ebcf75d4a546e9828..006b5d94819853ad3ab92c5405df54999d74c772 100644
 --- a/config/mk/google_devices/common/device-common.mk
 +++ b/config/mk/google_devices/common/device-common.mk
-@@ -122,3 +122,10 @@ PRODUCT_PACKAGES += \
+@@ -90,3 +90,10 @@ PRODUCT_PACKAGES += \
  # READ_DATA_MAP; DataMapApp pulls in its privapp-permissions and sysconfig files itself ("required").
  PRODUCT_PACKAGES += \
      DataMapApp

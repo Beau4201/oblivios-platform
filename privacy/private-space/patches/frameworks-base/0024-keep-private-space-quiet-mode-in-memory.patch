@@ -1,18 +1,19 @@
-From b2487486faf9c8f84754ef2a6cba79f03555f7a7 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: oblivios <dev@invalid>
 Date: Thu, 17 Dec 2026 15:33:59 +0100
-Subject: [PATCH 24/25] keep private space quiet mode in memory to avoid
- rewriting user xml
+Subject: [PATCH] keep private space quiet mode in memory to avoid rewriting
+ user xml
 
+Patch-File: privacy/private-space/0024-keep-private-space-quiet-mode-in-memory
 ---
  .../android/server/pm/UserManagerService.java | 21 ++++++++++++++++---
  1 file changed, 18 insertions(+), 3 deletions(-)
 
 diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
-index 825fac4..2275388 100644
+index b6f45d4a0c8d72144919302b555a450909d98b45..6bc2327b56f7eabf7608a57e97475e49bc6d58ab 100644
 --- a/services/core/java/com/android/server/pm/UserManagerService.java
 +++ b/services/core/java/com/android/server/pm/UserManagerService.java
-@@ -2646,8 +2646,14 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -2941,8 +2941,14 @@ public class UserManagerService extends IUserManager.Stub {
              }
              profileUserData = getUserDataLU(profile.id);
          }
@@ -29,7 +30,7 @@ index 825fac4..2275388 100644
          }
  
          try {
-@@ -6167,7 +6173,12 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -6483,7 +6489,12 @@ public class UserManagerService extends IUserManager.Stub {
          serializer.startTag(null, TAG_USER);
          serializer.attributeInt(null, ATTR_ID, userInfo.id);
          serializer.attributeInt(null, ATTR_SERIAL_NO, userInfo.serialNumber);
@@ -43,7 +44,7 @@ index 825fac4..2275388 100644
          serializer.attribute(null, ATTR_TYPE, userInfo.userType);
          serializer.attributeLong(null, ATTR_CREATION_TIME, userInfo.creationTime);
          serializer.attributeLong(null, ATTR_LAST_LOGGED_IN_TIME, userInfo.lastLoggedInTime);
-@@ -6562,6 +6573,10 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -6861,6 +6872,10 @@ public class UserManagerService extends IUserManager.Stub {
              }
          }
  
@@ -54,5 +55,3 @@ index 825fac4..2275388 100644
          // Create the UserInfo object that gets passed around
          UserInfo userInfo = new UserInfo(id, name, iconPath, flags, userType);
          userInfo.serialNumber = serialNumber;
--- 
-2.47.3

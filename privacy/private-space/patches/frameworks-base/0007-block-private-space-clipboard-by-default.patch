@@ -1,9 +1,11 @@
-From 7f36e64cebedafb7d98c1f76fa19796ca085f3bf Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: oblivios <dev@invalid>
 Date: Wed, 16 Dec 2026 19:21:30 +0100
 Subject: [PATCH] block private space clipboard by default
 
 An unset cross_profile_clipboard_access follows FOLLOW_DEFAULT for every user, so a copy in the Private Space reaches user 0 and the reverse. IntSetting gets a package-private per-user default (twin of BoolSetting.withPerUserDefault) and the setting resolves BLOCK for a Private Space. A stored value, also FOLLOW_DEFAULT, stays the owner's choice.
+
+Patch-File: privacy/private-space/0007-block-private-space-clipboard-by-default
 ---
  .../CrossProfileClipboardAccessSettings.java  |  8 +++--
  .../android/ext/settings/ExtSettings.java     |  3 +-
@@ -11,7 +13,7 @@ An unset cross_profile_clipboard_access follows FOLLOW_DEFAULT for every user, s
  3 files changed, 38 insertions(+), 7 deletions(-)
 
 diff --git a/core/java/android/ext/settings/CrossProfileClipboardAccessSettings.java b/core/java/android/ext/settings/CrossProfileClipboardAccessSettings.java
-index 8318573f5..b31a8e93e 100644
+index 8318573f5fe9c54b1513a50bc007db95f8d864aa..b31a8e93efdb11f2ba4a398f3ba81b9f415e1c6c 100644
 --- a/core/java/android/ext/settings/CrossProfileClipboardAccessSettings.java
 +++ b/core/java/android/ext/settings/CrossProfileClipboardAccessSettings.java
 @@ -13,10 +13,12 @@ public class CrossProfileClipboardAccessSettings {
@@ -31,7 +33,7 @@ index 8318573f5..b31a8e93e 100644
              FOLLOW_DEFAULT, ALLOW_IMPORT_DEFAULTS_ONLY, ALLOW_EXPORT_DEFAULTS_ONLY, BLOCK
      );
 diff --git a/core/java/android/ext/settings/ExtSettings.java b/core/java/android/ext/settings/ExtSettings.java
-index 9b9fea48f..57fe54929 100644
+index 9b9fea48f54aa3acd5f8319a6e39609db6c7cc77..57fe54929ccbff7a40d0217e6cc8e7330f624204 100644
 --- a/core/java/android/ext/settings/ExtSettings.java
 +++ b/core/java/android/ext/settings/ExtSettings.java
 @@ -155,7 +155,8 @@ public class ExtSettings {
@@ -45,7 +47,7 @@ index 9b9fea48f..57fe54929 100644
          if (um == null) {
              Log.w("ExtSettings", "UserManager unavailable; defaulting delayed-locking disallow "
 diff --git a/core/java/android/ext/settings/IntSetting.java b/core/java/android/ext/settings/IntSetting.java
-index aaf9661f1..58717f780 100644
+index aaf9661f1e6a1d4a6cf65ad2b6cdde920ff67d8d..58717f780b35e2a1bb67897b84692260ffd847e3 100644
 --- a/core/java/android/ext/settings/IntSetting.java
 +++ b/core/java/android/ext/settings/IntSetting.java
 @@ -10,6 +10,8 @@ import android.annotation.Nullable;
@@ -124,6 +126,3 @@ index aaf9661f1..58717f780 100644
      private int getDefaultValue(Context ctx) {
          ToIntFunction<Context> supplier = defaultValueSupplier;
          if (supplier != null) {
--- 
-2.47.3
-

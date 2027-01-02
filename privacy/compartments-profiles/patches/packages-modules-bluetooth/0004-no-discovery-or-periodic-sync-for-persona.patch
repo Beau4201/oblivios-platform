@@ -1,17 +1,19 @@
-From 6b7c5f3c7f11512409feeb42d7ab208023a3b1f1 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Sat, 31 Oct 2026 02:04:07 +0100
 Subject: [PATCH] bluetooth: give an app with a persona no discovery and no
  periodic sync
 
 Classic discovery (AdapterService.startDiscovery) answers false and the periodic advertising sync (ScanBinder.registerSync) is not registered for the uid of an app with a persona, so it receives no device or report of the real place.
+
+Patch-File: privacy/compartments-profiles/0004-no-discovery-or-periodic-sync-for-persona
 ---
  .../com/android/bluetooth/btservice/AdapterService.java    | 7 +++++++
  .../app/src/com/android/bluetooth/le_scan/ScanBinder.kt    | 4 ++++
  2 files changed, 11 insertions(+)
 
 diff --git a/android/app/src/com/android/bluetooth/btservice/AdapterService.java b/android/app/src/com/android/bluetooth/btservice/AdapterService.java
-index 2dc8d67..35c692d 100644
+index a1b9b3cb47a12075f7714b993857c146e40b04d6..dacd7dd3fd45415674ec01f57f5c0b87b3f09555 100644
 --- a/android/app/src/com/android/bluetooth/btservice/AdapterService.java
 +++ b/android/app/src/com/android/bluetooth/btservice/AdapterService.java
 @@ -143,6 +143,7 @@ import com.android.bluetooth.le_audio.LeAudioService;
@@ -32,7 +34,7 @@ index 2dc8d67..35c692d 100644
      private final Map<BluetoothDevice, RemoteCallbackList<IBluetoothMetadataListener>>
              mMetadataListeners = new HashMap<>();
  
-@@ -2740,6 +2744,9 @@ public class AdapterService extends Service {
+@@ -2746,6 +2750,9 @@ public class AdapterService extends Service {
          UserHandle callingUser = Binder.getCallingUserHandle();
          String callingPackage = source.getPackageName();
          mAppOps.checkPackage(Binder.getCallingUid(), callingPackage);
@@ -43,7 +45,7 @@ index 2dc8d67..35c692d 100644
          boolean hasDisavowedLocation =
                  PermissionUtil.hasDisavowedLocationForScan(this, source, mTestModeEnabled);
 diff --git a/android/app/src/com/android/bluetooth/le_scan/ScanBinder.kt b/android/app/src/com/android/bluetooth/le_scan/ScanBinder.kt
-index aa077db..6113554 100644
+index aa077db94ba789f98b7ca4d2395044840d77fb52..611355437440ab30f3d8b0f74d0792a68b6a3d6b 100644
 --- a/android/app/src/com/android/bluetooth/le_scan/ScanBinder.kt
 +++ b/android/app/src/com/android/bluetooth/le_scan/ScanBinder.kt
 @@ -63,6 +63,9 @@ class ScanBinder(
@@ -64,6 +66,3 @@ index aa077db..6113554 100644
          getController(source, "registerSync")?.post {
              registerSync(scanResult, skip, timeout, callback)
          }
--- 
-2.47.3
-

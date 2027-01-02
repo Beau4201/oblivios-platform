@@ -1,4 +1,4 @@
-From f301e1bc6d15ed39abd58d27277bd5e1b35b291b Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 27 Dec 2026 14:22:33 +0100
 Subject: [PATCH] security: leave custom groups of a locked space out of the
@@ -29,6 +29,8 @@ Tests: NamesOfTheLockedSpaceTest, in the package of the patch.
 
 Correction to the message of PS-REV-126: onCountPermissionAppsLiveData
 answers for the user of the process.
+
+Patch-File: privacy/private-space/0002-keep-locked-space-out-of-custom-groups
 ---
  .../permission/data/UnusedPackagesLiveData.kt            | 9 +++++++++
  .../ui/model/ManageCustomPermissionsViewModel.kt         | 5 ++++-
@@ -36,7 +38,7 @@ answers for the user of the process.
  3 files changed, 15 insertions(+), 2 deletions(-)
 
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/data/UnusedPackagesLiveData.kt b/PermissionController/src/com/android/permissioncontroller/permission/data/UnusedPackagesLiveData.kt
-index 075922f..493409a 100644
+index 075922fbe618cd3fbcf9e60f8ef050432de1af1f..493409a86c89e13c6c6ae27a8bdc225b815e1220 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/data/UnusedPackagesLiveData.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/data/UnusedPackagesLiveData.kt
 @@ -122,6 +122,15 @@ fun <V> Map<Pair<String, UserHandle>, V>.ofShownUsers(): Map<Pair<String, UserHa
@@ -56,7 +58,7 @@ index 075922f..493409a 100644
      val userManager =
          PermissionControllerApplication.get().getSystemService(UserManager::class.java)!!
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/ui/model/ManageCustomPermissionsViewModel.kt b/PermissionController/src/com/android/permissioncontroller/permission/ui/model/ManageCustomPermissionsViewModel.kt
-index 41b2fdd..2b3b0a6 100644
+index 41b2fdd2d157ca1c9003cf3d3429629b3fe6950f..2b3b0a6a03e5ff542aa3cd18fcf4db656467c25c 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/ui/model/ManageCustomPermissionsViewModel.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/ui/model/ManageCustomPermissionsViewModel.kt
 @@ -30,6 +30,7 @@ import com.android.permissioncontroller.R
@@ -79,10 +81,10 @@ index 41b2fdd..2b3b0a6 100644
  
      override fun onUpdate() {
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/ui/model/ManageStandardPermissionsViewModel.kt b/PermissionController/src/com/android/permissioncontroller/permission/ui/model/ManageStandardPermissionsViewModel.kt
-index 429fedc..ec9b2de 100644
+index 9e91acd2ffa038f353e84ea1e0af8faf2fbe5cae..b093b0a816745a0ff37033c1a77d892d4e4b34bb 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/ui/model/ManageStandardPermissionsViewModel.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/ui/model/ManageStandardPermissionsViewModel.kt
-@@ -31,6 +31,7 @@ import com.android.permissioncontroller.permission.data.PermGroupsPackagesLiveDa
+@@ -37,6 +37,7 @@ import com.android.permissioncontroller.permission.data.PermGroupsPackagesLiveDa
  import com.android.permissioncontroller.permission.data.PermGroupsPackagesUiInfoLiveData
  import com.android.permissioncontroller.permission.data.SmartUpdateMediatorLiveData
  import com.android.permissioncontroller.permission.data.StandardPermGroupNamesLiveData
@@ -90,7 +92,7 @@ index 429fedc..ec9b2de 100644
  import com.android.permissioncontroller.permission.data.ofShownUsers
  import com.android.permissioncontroller.permission.data.unusedAutoRevokePackagesLiveData
  import com.android.permissioncontroller.permission.utils.Utils
-@@ -106,7 +107,7 @@ class NumCustomPermGroupsWithPackagesLiveData() : SmartUpdateMediatorLiveData<In
+@@ -124,7 +125,7 @@ class NumCustomPermGroupsWithPackagesLiveData() : SmartUpdateMediatorLiveData<In
      }
  
      override fun onUpdate() {
@@ -99,6 +101,3 @@ index 429fedc..ec9b2de 100644
      }
  }
  
--- 
-2.47.3
-

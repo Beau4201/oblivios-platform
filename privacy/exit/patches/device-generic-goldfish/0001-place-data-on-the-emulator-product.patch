@@ -1,15 +1,16 @@
-From 875f4b4475a76b4c20d0e622a607127e403d528c Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Tue, 15 Dec 2026 18:14:08 +0100
 Subject: [PATCH] exit: ship the Compartments place data on the emulator
  product
 
+Patch-File: privacy/exit/0001-place-data-on-the-emulator-product
 ---
  64bitonly/product/sdk_phone64_x86_64.mk | 5 +++++
  1 file changed, 5 insertions(+)
 
 diff --git a/64bitonly/product/sdk_phone64_x86_64.mk b/64bitonly/product/sdk_phone64_x86_64.mk
-index 85f5f9a..7189667 100644
+index 85f5f9a345c2468fde074c3438609897f7587673..7189667859599f046fba2dcde3d918f0a7f6e70b 100644
 --- a/64bitonly/product/sdk_phone64_x86_64.mk
 +++ b/64bitonly/product/sdk_phone64_x86_64.mk
 @@ -28,6 +28,11 @@ PRODUCT_SDK_ADDON_SYS_IMG_SOURCE_PROP := \
@@ -24,6 +25,3 @@ index 85f5f9a..7189667 100644
  PRODUCT_BRAND := Android
  PRODUCT_NAME := sdk_phone64_x86_64
  PRODUCT_DEVICE := emu64x
--- 
-2.47.3
-

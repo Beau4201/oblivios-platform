@@ -1,4 +1,4 @@
-From da960fd6af7ecfc48074feabf61a0588adbed8d7 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 23 Dec 2026 04:06:58 +0100
 Subject: [PATCH] security: tell a launcher which Private Space to withhold
@@ -18,6 +18,8 @@ Consumers: the new call has one caller, Launcher3 (its own patch). The switch
 observer keeps its refresh and overlay update and adds the notification.
 Same pattern: SystemUI reads the switch itself (PrivateSpaceA11y) and needs no
 call.
+
+Patch-File: privacy/private-space/0069-tell-launcher-which-space-to-withhold
 ---
  .../accessibility/AccessibilityManager.java   | 25 +++++++++++++
  .../accessibility/IAccessibilityManager.aidl  |  4 ++
@@ -27,7 +29,7 @@ call.
  5 files changed, 109 insertions(+)
 
 diff --git a/core/java/android/view/accessibility/AccessibilityManager.java b/core/java/android/view/accessibility/AccessibilityManager.java
-index 0b30a2a84..5c1b92074 100644
+index 0b30a2a84de0f19dcea5c4a8436e5512ec93f50a..5c1b92074d71b385e0319e9c3c4752ac0789d8a2 100644
 --- a/core/java/android/view/accessibility/AccessibilityManager.java
 +++ b/core/java/android/view/accessibility/AccessibilityManager.java
 @@ -1224,6 +1224,31 @@ public final class AccessibilityManager {
@@ -63,7 +65,7 @@ index 0b30a2a84..5c1b92074 100644
       * Registers a {@link AccessibilityServicesStateChangeListener}.
       *
 diff --git a/core/java/android/view/accessibility/IAccessibilityManager.aidl b/core/java/android/view/accessibility/IAccessibilityManager.aidl
-index 79c5f7aa1..e209ecbf1 100644
+index 79c5f7aa1f94cc8bd4f0899028f4e8abd122fb64..e209ecbf1a5598a0e0fe7a306d76f0612bc2b649 100644
 --- a/core/java/android/view/accessibility/IAccessibilityManager.aidl
 +++ b/core/java/android/view/accessibility/IAccessibilityManager.aidl
 @@ -217,4 +217,8 @@ interface IAccessibilityManager {
@@ -76,7 +78,7 @@ index 79c5f7aa1..e209ecbf1 100644
 +    boolean isProfileWithheldFromAccessibility(int userId);
  }
 diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java b/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
-index 4645c3939..0c72b25f5 100644
+index 4645c3939994f966995fe08312fb86772d0e09b0..0c72b25f549be61bb8bb50b3ee6e20071f1698f7 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
 @@ -1072,6 +1072,42 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
@@ -131,7 +133,7 @@ index 4645c3939..0c72b25f5 100644
                  }
              }
 diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java b/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java
-index 7ad29d04e..c5e605239 100644
+index 7ad29d04e5c1d0fbbeb2acbc8e72ef69fe342186..c5e605239926a4447ca3643c3521a91425af06b2 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java
 @@ -760,6 +760,19 @@ public class AccessibilitySecurityPolicy {
@@ -155,7 +157,7 @@ index 7ad29d04e..c5e605239 100644
          return PrivateSpaceA11yGate.blocks(mAccessibilityUserManager.getCurrentUserIdLocked(),
                  ownerUserId, () -> isPrivateSpaceUser(ownerUserId),
 diff --git a/services/tests/servicestests/src/com/android/server/accessibility/AccessibilitySecurityPolicyTest.java b/services/tests/servicestests/src/com/android/server/accessibility/AccessibilitySecurityPolicyTest.java
-index 96d246732..6222fc3a9 100644
+index 96d246732e8149d0664c5a85ed1264403aba0a77..6222fc3a951e92fcc78706256f421eee05a31787 100644
 --- a/services/tests/servicestests/src/com/android/server/accessibility/AccessibilitySecurityPolicyTest.java
 +++ b/services/tests/servicestests/src/com/android/server/accessibility/AccessibilitySecurityPolicyTest.java
 @@ -48,6 +48,7 @@ import android.content.pm.UserInfo;
@@ -209,6 +211,3 @@ index 96d246732..6222fc3a9 100644
      private void initServiceInfoAndConnection(ComponentName componentName,
              AccessibilityServiceConnection connection,
              boolean isAccessibilityTool) {
--- 
-2.47.3
-

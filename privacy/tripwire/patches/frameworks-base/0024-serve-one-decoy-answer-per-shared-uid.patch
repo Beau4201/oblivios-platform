@@ -1,4 +1,4 @@
-From 423787d199f7fe289bf82d27bcb6dfff1d576dab Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 04:56:30 +0100
 Subject: [PATCH] tripwire: serve one decoy answer to all packages of a shared
@@ -19,13 +19,15 @@ for the whole uid, which is what is wanted; isSubstitutedApp stays per package
 and only feeds the package that is not installed.
 Tests: the core test of modeForUid failed with the one-package rule first; no
 test reaches the service.
+
+Patch-File: privacy/tripwire/0024-serve-one-decoy-answer-per-shared-uid
 ---
  .../android/server/tripwire/DecoyPolicy.java  |  9 ++++++
  .../server/tripwire/TripwireService.java      | 30 ++++++++++++++++---
  2 files changed, 35 insertions(+), 4 deletions(-)
 
 diff --git a/services/core/java/com/android/server/tripwire/DecoyPolicy.java b/services/core/java/com/android/server/tripwire/DecoyPolicy.java
-index aac555f..2ed0648 100644
+index aac555fb64e4ae0aca671925565ba80aabb03b40..2ed06488c6e3c0842d11663dda4b8f407c217ea0 100644
 --- a/services/core/java/com/android/server/tripwire/DecoyPolicy.java
 +++ b/services/core/java/com/android/server/tripwire/DecoyPolicy.java
 @@ -170,6 +170,15 @@ public final class DecoyPolicy {
@@ -45,10 +47,10 @@ index aac555f..2ed0648 100644
          return new DecoyPolicy(enabled, retentionDays, mDefaultBaitEnabled, mOverrides, mClipboardDecoyGlobal);
      }
 diff --git a/services/core/java/com/android/server/tripwire/TripwireService.java b/services/core/java/com/android/server/tripwire/TripwireService.java
-index 18d91d7..ad0e972 100644
+index eba9f64ee175abbfc5c0d5d85404445f820a5463..a685adab309063550884de7f82a53136fb8587f1 100644
 --- a/services/core/java/com/android/server/tripwire/TripwireService.java
 +++ b/services/core/java/com/android/server/tripwire/TripwireService.java
-@@ -586,10 +586,18 @@ public final class TripwireService extends ITripwireService.Stub {
+@@ -593,10 +593,18 @@ public final class TripwireService extends ITripwireService.Stub {
              boolean platformSigned = isPlatformSigned(packageName);
              boolean identified = !platformSigned && isIdentifiedApp(userId, packageName);
              boolean substituted = !platformSigned && isSubstitutedApp(userId, packageName);
@@ -68,7 +70,7 @@ index 18d91d7..ad0e972 100644
              }
              detail.decoyModes = modes;
              return detail;
-@@ -820,10 +828,14 @@ public final class TripwireService extends ITripwireService.Stub {
+@@ -827,10 +835,14 @@ public final class TripwireService extends ITripwireService.Stub {
          if (!SurfaceCatalog.validPackage(pkg) || isPlatformSigned(pkg)) {
              return DecoyPolicy.DECOY_OFF;
          }
@@ -86,7 +88,7 @@ index 18d91d7..ad0e972 100644
      }
  
      private long resolveDecoySeed(int uid) {
-@@ -978,6 +990,16 @@ public final class TripwireService extends ITripwireService.Stub {
+@@ -985,6 +997,16 @@ public final class TripwireService extends ITripwireService.Stub {
          }
      }
  
@@ -103,6 +105,3 @@ index 18d91d7..ad0e972 100644
      @Nullable
      private String resolveProfileLabel(int userId, String packageName) {
          if (userId <= UserHandle.USER_SYSTEM || packageName == null) {
--- 
-2.47.3
-

@@ -1,4 +1,4 @@
-From b78328fcb438ab7ebad18db136665b3dd9fb2648 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 05:23:54 +0100
 Subject: [PATCH] tripwire: keep a dismiss of a finding whose profile is closed
@@ -14,13 +14,15 @@ finishUserUnlockLocked and removeUserOnWorker.
 Same pattern: clearAppRecordsLocked and wipeHistoryLocked already leave a mark.
 The "guard exists" sites of the base commit before this one are the upstream
 file import and unchanged.
+
+Patch-File: privacy/tripwire/0027-keep-a-dismiss-of-a-closed-profile
 ---
  .../android/server/tripwire/PendingWipes.java | 24 ++++++++++++++++++-
  .../server/tripwire/TripwireService.java      | 22 ++++++++++++++++-
  2 files changed, 44 insertions(+), 2 deletions(-)
 
 diff --git a/services/core/java/com/android/server/tripwire/PendingWipes.java b/services/core/java/com/android/server/tripwire/PendingWipes.java
-index 268ac35..e9396f7 100644
+index 268ac3580b6ca87c67905508cf15d61ee5eaa146..e9396f724b968c4759d3d23d77d9aba3476c401f 100644
 --- a/services/core/java/com/android/server/tripwire/PendingWipes.java
 +++ b/services/core/java/com/android/server/tripwire/PendingWipes.java
 @@ -31,12 +31,27 @@ public final class PendingWipes {
@@ -67,10 +69,10 @@ index 268ac35..e9396f7 100644
  
      private String[] list() {
 diff --git a/services/core/java/com/android/server/tripwire/TripwireService.java b/services/core/java/com/android/server/tripwire/TripwireService.java
-index ad0e972..94d6571 100644
+index a685adab309063550884de7f82a53136fb8587f1..1d362b2bcb632d3157689ceb629c52434510b451 100644
 --- a/services/core/java/com/android/server/tripwire/TripwireService.java
 +++ b/services/core/java/com/android/server/tripwire/TripwireService.java
-@@ -420,7 +420,9 @@ public final class TripwireService extends ITripwireService.Stub {
+@@ -427,7 +427,9 @@ public final class TripwireService extends ITripwireService.Stub {
          PendingWipes wipes = pendingWipesLocked();
          boolean userWiped = wipes != null && wipes.isUserMarked(userId);
          Set<String> wipedApps = wipes != null ? wipes.markedApps(userId) : Collections.emptySet();
@@ -81,7 +83,7 @@ index ad0e972..94d6571 100644
          if (!current.historyEnabled()) {
              deleteHistoryFileLocked(userId);
          } else {
-@@ -433,6 +435,7 @@ public final class TripwireService extends ITripwireService.Stub {
+@@ -440,6 +442,7 @@ public final class TripwireService extends ITripwireService.Stub {
                      Map<String, UpdateLog.Entry> updates =
                              new HashMap<>(readUpdatesFileLocked(userId));
                      updates.keySet().removeAll(wipedApps);
@@ -89,7 +91,7 @@ index ad0e972..94d6571 100644
                      mUpdates.restore(userId, updates);
                  }
              }
-@@ -758,6 +761,9 @@ public final class TripwireService extends ITripwireService.Stub {
+@@ -765,6 +768,9 @@ public final class TripwireService extends ITripwireService.Stub {
              requireOwnerOrSlotUser(userId);
              synchronized (mStorageLock) {
                  mUpdates.remove(userId, packageName);
@@ -99,7 +101,7 @@ index ad0e972..94d6571 100644
                  flushHistoryForUserLocked(userId, System.currentTimeMillis());
              }
          } finally {
-@@ -1269,6 +1275,20 @@ public final class TripwireService extends ITripwireService.Stub {
+@@ -1296,6 +1302,20 @@ public final class TripwireService extends ITripwireService.Stub {
          }
      }
  
@@ -120,6 +122,3 @@ index ad0e972..94d6571 100644
      /** Markers live in the owner's CE directory, which is open whenever the owner can clear. */
      @Nullable
      private PendingWipes pendingWipesLocked() {
--- 
-2.47.3
-

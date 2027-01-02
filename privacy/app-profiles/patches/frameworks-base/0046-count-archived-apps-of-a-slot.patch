@@ -1,4 +1,4 @@
-From 8e936ad31a3fe5f12adbceba9c9ba7dd24c12312 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 06:28:05 +0100
 Subject: [PATCH] app-profiles: count the archived apps of a slot (AP-AUD-26)
@@ -22,13 +22,15 @@ Kept: the package manager keeps the package state of an archived app.
 Failures: as before.
 
 No host test reaches the service.
+
+Patch-File: privacy/app-profiles/0046-count-archived-apps-of-a-slot
 ---
  .../server/appprofiles/AppProfilesController.java      |  3 ++-
  .../android/server/appprofiles/AppProfilesService.java | 10 ++++++----
  2 files changed, 8 insertions(+), 5 deletions(-)
 
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
-index a6ec4c7..5304d6a 100644
+index cb3ebc546e56c4818a73d1c11f3ed32783c34a89..d5201a4cde5123d4426fc4abedc93fb3dd6d77f7 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
 @@ -58,7 +58,7 @@ public final class AppProfilesController {
@@ -49,7 +51,7 @@ index a6ec4c7..5304d6a 100644
          void notifyProfilesChanged();
          long nextProfileId();
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
-index 89d6a3f..d50282e 100644
+index 89d6a3fca22bf3eef6eb385709cad1f87f2473d4..d50282e7c237ea32b332366a649ef36d6439a1d8 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 @@ -698,7 +698,8 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
@@ -83,6 +85,3 @@ index 89d6a3f..d50282e 100644
                      for (ApplicationInfo ai : apps) {
                          boolean isSystem = (ai.flags & (ApplicationInfo.FLAG_SYSTEM
                                  | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0;
--- 
-2.47.3
-

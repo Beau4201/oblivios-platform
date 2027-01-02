@@ -1,17 +1,18 @@
-From 6946de7d1d33450404bb082405c6e6a8873f6b18 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Tue, 15 Dec 2026 05:27:44 +0100
 Subject: [PATCH] oblivios: clarify private space separate-lock setup copy
 
+Patch-File: privacy/private-space/0001-clarify-separate-lock-setup-copy
 ---
  res/values/strings.xml | 2 +-
  1 file changed, 1 insertion(+), 1 deletion(-)
 
 diff --git a/res/values/strings.xml b/res/values/strings.xml
-index 73e264d..0f0e4d0 100644
+index 306e4c19e7f11a8d851ea88ea9626a429514a0a6..fa23877f4d08746b5025e91039f0f44bbd34fefa 100644
 --- a/res/values/strings.xml
 +++ b/res/values/strings.xml
-@@ -1623,7 +1623,7 @@
+@@ -1622,7 +1622,7 @@
      <!-- Title for private space lock setup screen. [CHAR LIMIT=90] -->
      <string name="private_space_lockscreen_title">Choose a new lock for private space?</string>
      <!-- Summary for the private space lock setup screen. [CHAR LIMIT=NONE] -->
@@ -20,6 +21,3 @@ index 73e264d..0f0e4d0 100644
      <!-- Action label to use existing device lock for private space. [CHAR LIMIT=50] -->
      <string name="private_space_use_screenlock_label">Use screen lock</string>
      <!-- Label for private space lock setup button to choose a new lock. [CHAR LIMIT=50] -->
--- 
-2.47.3
-

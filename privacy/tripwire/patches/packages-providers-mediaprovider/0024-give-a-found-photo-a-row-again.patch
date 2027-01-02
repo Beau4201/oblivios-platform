@@ -1,4 +1,4 @@
-From 314713682f3af17b3678c11d6a19bba8b72d944e Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 02:49:11 +0100
 Subject: [PATCH] tripwire: give a found decoy photo a row again (TW3-REV-43)
@@ -16,12 +16,14 @@ States: photo not found: nothing changes. A scan that fails leaves no id,
 and the next event or arm scans again.
 No run: TripwireBait has no host harness; type-checked, with a planted
 error as the control.
+
+Patch-File: privacy/tripwire/0024-give-a-found-photo-a-row-again
 ---
  .../android/providers/media/TripwireBait.java | 31 +++++++++++--------
  1 file changed, 18 insertions(+), 13 deletions(-)
 
 diff --git a/src/com/android/providers/media/TripwireBait.java b/src/com/android/providers/media/TripwireBait.java
-index 04c301b..6f2765f 100644
+index 04c301b5c543a4bb38e8d9ab04493d25c329eb87..6f2765f80ef6d78831868ef40b8b66e71933de7e 100644
 --- a/src/com/android/providers/media/TripwireBait.java
 +++ b/src/com/android/providers/media/TripwireBait.java
 @@ -325,22 +325,27 @@ public final class TripwireBait {
@@ -65,6 +67,3 @@ index 04c301b..6f2765f 100644
      }
  
      /** What is kept of the written file, so that it is found again under another name. */
--- 
-2.47.3
-

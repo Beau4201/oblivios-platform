@@ -1,4 +1,4 @@
-From 5382ff2280dd8207288ef0604c3c426952e0877b Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 27 Dec 2026 21:12:12 +0100
 Subject: [PATCH] fix: write the Compartments files again after a removal
@@ -10,12 +10,14 @@ No test reaches it on the host; the run is matrix row PSP-042.
 
 Consumers: reapply is the pass that runs at boot and at a package addition; its stops are those of a changed persona only.
 Same pattern: pruneAbsent runs at boot, where reapply follows.
+
+Patch-File: privacy/private-space/0134-write-compartment-files-after-removal
 ---
  .../compartments/CompartmentsPolicyService.java    | 14 ++++++++++++++
  1 file changed, 14 insertions(+)
 
 diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
-index 8d491b1..76c183c 100644
+index 8d491b10e30220634965400fdf21948c8528288d..76c183c51931434aa8a2857bb9d9e2f621643aab 100644
 --- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 +++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 @@ -896,6 +896,18 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
@@ -46,6 +48,3 @@ index 8d491b1..76c183c 100644
          } catch (RuntimeException e) {
              Slog.w(TAG, "user removal cleanup failed: " + e.getClass().getSimpleName());
          }
--- 
-2.47.3
-

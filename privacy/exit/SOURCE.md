@@ -281,3 +281,22 @@ Conflict surface on a new upstream release: the two hooks in `resolv_cache_looku
 ### Apply
 
 On the build server, with no build running: `cd packages/modules/DnsResolver && git switch -c freeholdos-2026100600 && git am <path>/privacy/exit/patches/packages-modules-DnsResolver/0001-*.patch`, then `git am <path>/privacy/exit/patches/packages-modules-DnsResolver/0002-*.patch` (done on the server on 2026-11-10, see above).
+
+## Folded patches
+
+Folded by the conversion to git branches on 2026122600 (ADR-575); `-`: a later patch took all of it back, so neither
+is left. A number above that is listed here names a file that is gone; `retired-patches.tsv` holds the whole list.
+
+| Gone | Now in |
+|---|---|
+| `patches/packages-apps-Settings/0004-name-identity-on-info-row.patch` | `patches/packages-apps-Settings/0003-show-profile-on-info-row.patch` |
+| `patches/packages-apps-Settings/0005-info-row-reads-custom-on-difference.patch` | `patches/packages-apps-Settings/0003-show-profile-on-info-row.patch` |
+| `patches/packages-apps-Settings/0008-remove-leftover-patch-file.patch` | `patches/packages-apps-Settings/0001-row-on-app-info-page.patch` |
+| `patches/packages-apps-Settings/0011-info-row-off-ui-thread.patch` | `patches/packages-apps-Settings/0010-show-compartments-row-for-app-slots.patch` |
+| `patches/packages-apps-Settings/0012-key-info-row-on-app-and-user.patch` | `patches/packages-apps-Settings/0010-show-compartments-row-for-app-slots.patch` |
+| `patches/packages-apps-Settings/0013-name-answers-asked-off-ui-thread.patch` | `patches/packages-apps-Settings/0010-show-compartments-row-for-app-slots.patch` |
+| `patches/packages-modules-DnsResolver/0002-read-32-bit-company-ids-and-large-list.patch` | `patches/packages-modules-DnsResolver/0001-never-cache-mask-list-names.patch` |
+| `patches/packages-modules-DnsResolver/0004-read-mask-list-at-installed-path.patch` | `patches/packages-modules-DnsResolver/0001-never-cache-mask-list-names.patch` |
+| `patches/system-sepolicy/0002-neverallows-hold-in-combined-policy.patch` | `patches/system-sepolicy/0001-exit-service-domains.patch` |
+| `patches/system-sepolicy/0005-daemon-creates-tun-helper-brings-link-up.patch` | `patches/system-sepolicy/0001-exit-service-domains.patch` |
+| `patches/system-sepolicy/0006-route-helper-reads-interface-index.patch` | `patches/system-sepolicy/0001-exit-service-domains.patch` |

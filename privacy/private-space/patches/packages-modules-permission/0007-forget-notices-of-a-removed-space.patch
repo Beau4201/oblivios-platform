@@ -1,4 +1,4 @@
-From 8278811060790b2e246f60aaa1af2a82b5fa4a67 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 27 Dec 2026 15:20:53 +0100
 Subject: [PATCH] security: forget the location notices of a removed space
@@ -24,15 +24,17 @@ Failures: a write that fails is logged without a name, and the next load
 tries again. A call that throws leaves the file as it is.
 Tests: noticesOfARemovedSpaceAreForgottenAndNotLogged and
 noticesOfTheLockedSpaceAreKept in NamesOfTheLockedSpaceTest.
+
+Patch-File: privacy/private-space/0007-forget-notices-of-a-removed-space
 ---
  .../permission/service/LocationAccessCheck.java           | 8 +++++++-
  1 file changed, 7 insertions(+), 1 deletion(-)
 
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/service/LocationAccessCheck.java b/PermissionController/src/com/android/permissioncontroller/permission/service/LocationAccessCheck.java
-index 9934f6a..3c9e97b 100644
+index da346521d29d3d81eaa50d61692c4bc97328b80f..9c38d65b329588ce4c3bfa84fbb3260e3dd13f7a 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/service/LocationAccessCheck.java
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/service/LocationAccessCheck.java
-@@ -273,6 +273,7 @@ public class LocationAccessCheck {
+@@ -274,6 +274,7 @@ public class LocationAccessCheck {
          try (BufferedReader reader = new BufferedReader(new InputStreamReader(
              mContext.openFileInput(LOCATION_ACCESS_CHECK_ALREADY_NOTIFIED_FILE)))) {
              ArraySet<UserPackage> packages = new ArraySet<>();
@@ -40,7 +42,7 @@ index 9934f6a..3c9e97b 100644
  
              /*
               * The format of the file is <package> <serial of user> <dismissed in safety center>,
-@@ -300,9 +301,14 @@ public class LocationAccessCheck {
+@@ -301,9 +302,14 @@ public class LocationAccessCheck {
                              dismissedInSafetyCenter);
                      packages.add(userPkg);
                  } else {
@@ -56,6 +58,3 @@ index 9934f6a..3c9e97b 100644
              return packages;
          } catch (FileNotFoundException ignored) {
              return new ArraySet<>();
--- 
-2.47.3
-

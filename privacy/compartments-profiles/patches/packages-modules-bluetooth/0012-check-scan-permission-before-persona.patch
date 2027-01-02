@@ -1,4 +1,4 @@
-From 8205b41c10cccf2e5dca26ac4f9952437e677d33 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 19:23:00 +0100
 Subject: [PATCH] persona: check the scan permission before the persona answer
@@ -11,12 +11,14 @@ No run: not type-checked.
 Consumers: the three ScanBinder overrides; getController is what withControllerRunOnScanThread called, so a permitted caller takes the same path.
 Same pattern: AdapterServiceBinder.startDiscovery enforces BLUETOOTH_SCAN before AdapterService.startDiscovery asks the persona, so it is left.
 Failures: no permission or no controller answers nothing, as upstream does.
+
+Patch-File: privacy/compartments-profiles/0012-check-scan-permission-before-persona
 ---
  .../com/android/bluetooth/le_scan/ScanBinder.kt  | 16 +++++++---------
  1 file changed, 7 insertions(+), 9 deletions(-)
 
 diff --git a/android/app/src/com/android/bluetooth/le_scan/ScanBinder.kt b/android/app/src/com/android/bluetooth/le_scan/ScanBinder.kt
-index 5bb8fe1..5c5ad9b 100644
+index 5bb8fe10512a508fe01411dcf17fe128c51941bd..5c5ad9b4f1ae603c8a7ff29e9bc4c7375b484fe6 100644
 --- a/android/app/src/com/android/bluetooth/le_scan/ScanBinder.kt
 +++ b/android/app/src/com/android/bluetooth/le_scan/ScanBinder.kt
 @@ -223,6 +223,8 @@ class ScanBinder(
@@ -70,6 +72,3 @@ index 5bb8fe1..5c5ad9b 100644
      }
  
      // TODO(b/497584056): Delete on check_scan_hardware_resources_availability_in_binder cleanup
--- 
-2.47.3
-

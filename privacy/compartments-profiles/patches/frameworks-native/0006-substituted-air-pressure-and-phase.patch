@@ -1,4 +1,4 @@
-From 3279e3820c7998010ea7beefb187e0b394bc8232 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Sun, 1 Nov 2026 20:50:49 +0100
 Subject: [PATCH] sensorservice: give a Substituted app an invented air
@@ -15,14 +15,16 @@ Also in this patch, from the review fixes of 2026-10-31 that the package held bu
 the build tree: the phase of the invented streams is reduced in double (a float of seconds has 24
 bits, so after a day of uptime a 3.6 Hz sine stepped in 8 ms jumps, SN4), and the table is read
 through an atomic fast path, so concurrent sendEvents calls do not meet on a mutex (SN5).
+
+Patch-File: privacy/compartments-profiles/0006-substituted-air-pressure-and-phase
 ---
  services/sensorservice/SensorModeSource.h | 21 ++++++++-----
- services/sensorservice/SensorModes.h      | 11 +++++--
+ services/sensorservice/SensorModes.h      | 12 +++++--
  services/sensorservice/SubstituteStream.h | 38 ++++++++++++++++++-----
- 3 files changed, 53 insertions(+), 17 deletions(-)
+ 3 files changed, 54 insertions(+), 17 deletions(-)
 
 diff --git a/services/sensorservice/SensorModeSource.h b/services/sensorservice/SensorModeSource.h
-index cb8f011..2354426 100644
+index 079308c4ed1a65c8f1cf4b9e7d5a78ee28e9d2d7..a574755f9245388501766025ecd82837bb41a442 100644
 --- a/services/sensorservice/SensorModeSource.h
 +++ b/services/sensorservice/SensorModeSource.h
 @@ -6,7 +6,8 @@
@@ -88,7 +90,7 @@ index cb8f011..2354426 100644
      time_t mSec = 0;
      long mNsec = 0;
 diff --git a/services/sensorservice/SensorModes.h b/services/sensorservice/SensorModes.h
-index 5732b1c..ae2672b 100644
+index 0fbf9d475462efa25eb24a12223eb2756778e3df..3f3f7d847fc6cabf5c34a78802b53f7cb2c8b4e2 100644
 --- a/services/sensorservice/SensorModes.h
 +++ b/services/sensorservice/SensorModes.h
 @@ -51,6 +51,12 @@ inline bool isMotionType(int32_t type) {
@@ -104,13 +106,14 @@ index 5732b1c..ae2672b 100644
  // The types that the HAL derives from the same real motion (gravity, linear acceleration, the rotation vectors, the old
  // orientation, the steps and the detectors): the stream that SUBSTITUTE invents has no counterpart for them, and the real values
  // would contradict it, so SUBSTITUTE and BLOCKED both deliver none of them.
-@@ -63,11 +69,12 @@ inline bool isDerivedMotionType(int32_t type) {
+@@ -63,11 +69,13 @@ inline bool isDerivedMotionType(int32_t type) {
  }
  
  // A direct channel hands the HAL's own events to the app, so it must not exist where the app is not meant to see them:
 -// for a folded app the uncalibrated types (ADR-167), for a substituted or blocked app every motion type.
 +// for a folded app the uncalibrated types (ADR-167), for a blocked app every motion type, for a substituted app those and the
-+// air pressure.
++// air pressure. The type asked about is the sensor's, and no sensor is of the additional info type: additional info frames that
++// a HAL writes into the channel of an allowed sensor are not stopped here.
  inline bool directChannelRefused(SensorMode m, int32_t type) {
      switch (m) {
          case SensorMode::FOLDED: return eventCarriesBias(type);
@@ -120,7 +123,7 @@ index 5732b1c..ae2672b 100644
          default: return false;
      }
 diff --git a/services/sensorservice/SubstituteStream.h b/services/sensorservice/SubstituteStream.h
-index ee19e65..d4ccd46 100644
+index 52fa8417ae0ed2969447a2b104179a20a484d48f..359322867253e00c48e6ac832b0c4cdf2f79fe8f 100644
 --- a/services/sensorservice/SubstituteStream.h
 +++ b/services/sensorservice/SubstituteStream.h
 @@ -32,25 +32,45 @@ inline float noise(uint64_t seed, int64_t t, uint32_t channel) {
@@ -205,6 +208,3 @@ index ee19e65..d4ccd46 100644
  }
  
  // Copies n events from in to out, applies the mode to each copy and leaves out the events that are not to be delivered.
--- 
-2.56.0
-

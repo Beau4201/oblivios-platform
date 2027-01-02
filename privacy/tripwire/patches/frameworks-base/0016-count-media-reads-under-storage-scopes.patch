@@ -1,4 +1,4 @@
-From 7305e75ef5fa5de3f78d38ffd80fce85432ee0eb Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 23 Dec 2026 20:47:09 +0100
 Subject: [PATCH] tripwire: count media reads under Storage Scopes as
@@ -12,12 +12,14 @@ Consumers: the condition feeds recordActiveStart and record of the same
 handler, which took the flag before; isLocationLike is unchanged and no
 other caller of enqueueTouch changes.
 Same pattern: the location channels set the same flag for a persona.
+
+Patch-File: privacy/tripwire/0016-count-media-reads-under-storage-scopes
 ---
  .../android/server/tripwire/TripwireService.java | 16 +++++++++++++++-
  1 file changed, 15 insertions(+), 1 deletion(-)
 
 diff --git a/services/core/java/com/android/server/tripwire/TripwireService.java b/services/core/java/com/android/server/tripwire/TripwireService.java
-index e0c331b..22cffe9 100644
+index e0c331b75b4858eb2eb31f24c6b3dac4e90ca482..22cffe997a03f0e3bd34e1f6379d63e76b9d327f 100644
 --- a/services/core/java/com/android/server/tripwire/TripwireService.java
 +++ b/services/core/java/com/android/server/tripwire/TripwireService.java
 @@ -12,6 +12,8 @@ import android.content.BroadcastReceiver;

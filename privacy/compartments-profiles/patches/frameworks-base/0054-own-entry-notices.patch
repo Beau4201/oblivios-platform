@@ -1,4 +1,4 @@
-From c0cfd791d451fbed14ba993bdbfdd4a550c01ed0 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 16:38:01 +0100
 Subject: [PATCH] settings: tell a package of a change of its own entries only
@@ -23,13 +23,15 @@ legacy migration, failed upgrade) drops them for the default device; the next
 load seeds again. Announced, next, seen and changedFor are new, called only here.
 Same pattern: isAllowedForApps and isHiddenFromCaller are unchanged; the
 generation counter gives these keys no tracking already (0046).
+
+Patch-File: privacy/compartments-profiles/0054-own-entry-notices
 ---
- .../providers/settings/SettingsHardening.java | 45 +++++++++++++++++--
- .../providers/settings/SettingsProvider.java  | 42 ++++++++++++++++-
- 2 files changed, 83 insertions(+), 4 deletions(-)
+ .../providers/settings/SettingsHardening.java | 55 ++++++++++++++++++-
+ .../providers/settings/SettingsProvider.java  | 42 +++++++++++++-
+ 2 files changed, 93 insertions(+), 4 deletions(-)
 
 diff --git a/packages/SettingsProvider/src/com/android/providers/settings/SettingsHardening.java b/packages/SettingsProvider/src/com/android/providers/settings/SettingsHardening.java
-index 6e985a9..81be258 100644
+index 6e985a9146fb20268144c90e479a7fbf3e49c6b6..834f97317a397fee9491b0ed5a803d6e9a39008e 100644
 --- a/packages/SettingsProvider/src/com/android/providers/settings/SettingsHardening.java
 +++ b/packages/SettingsProvider/src/com/android/providers/settings/SettingsHardening.java
 @@ -1,6 +1,7 @@
@@ -69,7 +71,7 @@ index 6e985a9..81be258 100644
                  || name.startsWith("volume_") || name.matches("mobile_data[0-9]*"));
      }
  
-@@ -118,6 +121,42 @@ final class SettingsHardening {
+@@ -118,6 +121,52 @@ final class SettingsHardening {
          return own == null ? null : own.toString();
      }
  
@@ -78,34 +80,44 @@ index 6e985a9..81be258 100644
 +     * package is told of a change of its own entries and of no other.
 +     */
 +    static final class Announced {
-+        /** A change this soon after the last one keeps its "before", so neither notice is lost. */
++        /** A change this soon after the last one is compared together with it, so neither notice is lost. */
 +        private static final long MERGE_MS = 1000;
 +
-+        private final String before;
-+        private final String now;
++        /** The values of one merge window, the oldest first; an unchanged list has one. */
++        private final String[] values;
 +        private final long at;
 +
-+        private Announced(String before, String now, long at) {
-+            this.before = before;
-+            this.now = now;
++        private Announced(long at, String... values) {
 +            this.at = at;
++            this.values = values;
 +        }
 +
 +        /** The value that a hardened app was answered from, for a list not changed since boot. */
 +        static Announced seen(String value) {
-+            return new Announced(value, value, 0);
++            return new Announced(0, value);
 +        }
 +
 +        /** After a change to value at time at; last is null for a list nobody read or changed. */
 +        static Announced next(Announced last, String value, long at) {
-+            final String before =
-+                    last == null ? null : at - last.at < MERGE_MS ? last.before : last.now;
-+            return new Announced(before, value, at);
++            if (last == null) {
++                return new Announced(at, null, value);
++            }
++            final int kept = at - last.at < MERGE_MS ? last.values.length : 1;
++            final String[] values = new String[kept + 1];
++            System.arraycopy(last.values, last.values.length - kept, values, 0, kept);
++            values[kept] = value;
++            return new Announced(at, values);
 +        }
 +
-+        /** True if the entries of packageName differ between the two values. */
++        /** True if the entries of packageName differ between two values that follow each other. */
 +        boolean changedFor(String packageName) {
-+            return !Objects.equals(ownEntries(before, packageName), ownEntries(now, packageName));
++            for (int i = 1; i < values.length; i++) {
++                if (!Objects.equals(ownEntries(values[i - 1], packageName),
++                        ownEntries(values[i], packageName))) {
++                    return true;
++                }
++            }
++            return false;
 +        }
 +    }
 +
@@ -113,10 +125,10 @@ index 6e985a9..81be258 100644
      static boolean isAllowedForApps(String name) {
          return name != null && ALLOWED_FOR_APPS.contains(name);
 diff --git a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
-index 4aab113..eca7e9c 100644
+index 378a6c9113f466720270e4c7d06286beb70e21a0..e26222a2edb50e816958a1f91f32181ad5556243 100644
 --- a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
 +++ b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
-@@ -104,6 +104,7 @@ import android.os.RemoteCallback;
+@@ -105,6 +105,7 @@ import android.os.RemoteCallback;
  import android.os.RemoteException;
  import android.os.SELinux;
  import android.os.ServiceManager;
@@ -124,7 +136,7 @@ index 4aab113..eca7e9c 100644
  import android.os.SystemConfigManager;
  import android.os.SystemProperties;
  import android.os.UserHandle;
-@@ -165,6 +166,7 @@ import java.util.HashSet;
+@@ -166,6 +167,7 @@ import java.util.HashSet;
  import java.util.List;
  import java.util.Map;
  import java.util.Set;
@@ -132,7 +144,7 @@ index 4aab113..eca7e9c 100644
  import java.util.regex.Pattern;
  
  import javax.crypto.Mac;
-@@ -400,6 +402,12 @@ public class SettingsProvider extends ContentProvider {
+@@ -399,6 +401,12 @@ public class SettingsProvider extends ContentProvider {
  
      private final Object mLock = new Object();
  
@@ -145,7 +157,7 @@ index 4aab113..eca7e9c 100644
      @GuardedBy("mLock")
      private RemoteCallback mConfigMonitorCallback;
  
-@@ -2617,13 +2625,22 @@ public class SettingsProvider extends ContentProvider {
+@@ -2654,13 +2662,22 @@ public class SettingsProvider extends ContentProvider {
              return false;
          }
          final int userId = UserHandle.getUserId(appUid);
@@ -169,7 +181,7 @@ index 4aab113..eca7e9c 100644
                          return false;
                      }
                  }
-@@ -3938,6 +3955,16 @@ public class SettingsProvider extends ContentProvider {
+@@ -4008,6 +4025,16 @@ public class SettingsProvider extends ContentProvider {
                              + " with immutable value " + immutableValue);
                  }
              }
@@ -186,7 +198,7 @@ index 4aab113..eca7e9c 100644
              return true;
          }
  
-@@ -3981,6 +4008,10 @@ public class SettingsProvider extends ContentProvider {
+@@ -4051,6 +4078,10 @@ public class SettingsProvider extends ContentProvider {
          public void removeUserAndDeviceStateLocked(int userId, int deviceId, boolean permanently) {
              // We always keep the global settings in memory.
  
@@ -197,7 +209,7 @@ index 4aab113..eca7e9c 100644
              // Nuke system settings.
              final long systemKey = makeKey(SETTINGS_TYPE_SYSTEM, userId, deviceId);
              final SettingsState systemSettingsState = mSettingsStates.get(systemKey);
-@@ -4504,6 +4535,15 @@ public class SettingsProvider extends ContentProvider {
+@@ -4574,6 +4605,15 @@ public class SettingsProvider extends ContentProvider {
              // Increment the generation first, so observers always see the new value
              mGenerationRegistry.incrementGeneration(key, name);
  
@@ -213,6 +225,3 @@ index 4aab113..eca7e9c 100644
              if (isGlobalSettingsKey(key) || isConfigSettingsKey(key)) {
                  final long token = Binder.clearCallingIdentity();
                  try {
--- 
-2.47.3
-

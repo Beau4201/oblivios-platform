@@ -1,12 +1,14 @@
-From 8fefa3c6e0ef48bb2b0e87ded6277919890055f9 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <binglebangle5@proton.me>
 Date: Tue, 15 Dec 2026 16:14:48 +0100
 Subject: [PATCH] app-profiles: add, name, manage and delete a profile in
  Settings
 
 A flow of four setup-style steps adds a second profile of an app: what it is, the name and badge, what it may see, and ready. The service creates nothing before Create. An overview lists the apps that have profiles and the profile slots, with the Google Play switch of each slot when Play is installed. App Info of a profile gets Edit name and badge and Delete profile; an app that has profiles asks which copies an uninstall removes (ADR-371, ADR-456).
+
+Patch-File: privacy/app-profiles/0001-settings-add-name-manage-delete
 ---
- AndroidManifest.xml                           |  31 ++
+ AndroidManifest.xml                           |  36 ++
  res/drawable/ic_app_profile_badge_00.xml      |   8 +
  res/drawable/ic_app_profile_badge_01.xml      |   8 +
  res/drawable/ic_app_profile_badge_02.xml      |   8 +
@@ -28,56 +30,25 @@ A flow of four setup-style steps adds a second profile of an app: what it is, th
  res/values/colors_app_profiles.xml            |  14 +
  res/values/strings_app_profiles.xml           | 117 ++++++
  res/values/themes_app_profiles.xml            |  22 ++
- .../appprofiles/AddAppProfileActivity.java    | 366 ++++++++++++++++++
+ .../appprofiles/AddAppProfileActivity.java    | 368 ++++++++++++++++++
  .../settings/appprofiles/AppProfileDraft.java |  55 +++
- .../appprofiles/AppProfileSetupFragment.java  | 125 ++++++
+ .../appprofiles/AppProfileSetupFragment.java  | 124 ++++++
  .../settings/appprofiles/AppProfiles.java     | 181 +++++++++
  .../AppProfilesOverviewActivity.java          | 283 ++++++++++++++
- .../appprofiles/DeleteAppProfileActivity.java | 120 ++++++
+ .../appprofiles/DeleteAppProfileActivity.java | 121 ++++++
  .../appprofiles/EditAppProfileActivity.java   | 128 ++++++
  .../appprofiles/ProfileDraftHost.java         |  26 ++
- .../appprofiles/ProfileNameFragment.java      | 230 +++++++++++
+ .../appprofiles/ProfileNameFragment.java      | 239 ++++++++++++
  .../spa/app/appinfo/AppInfoSettings.kt        |   1 +
  .../spa/app/appinfo/AppProfilesPreference.kt  |  86 ++++
- .../spa/app/appinfo/AppUninstallButton.kt     |  61 +++
- 34 files changed, 1985 insertions(+)
- create mode 100644 res/drawable/ic_app_profile_badge_00.xml
- create mode 100644 res/drawable/ic_app_profile_badge_01.xml
- create mode 100644 res/drawable/ic_app_profile_badge_02.xml
- create mode 100644 res/drawable/ic_app_profile_badge_03.xml
- create mode 100644 res/drawable/ic_app_profile_badge_04.xml
- create mode 100644 res/drawable/ic_app_profile_badge_05.xml
- create mode 100644 res/drawable/ic_app_profile_badge_06.xml
- create mode 100644 res/drawable/ic_app_profile_badge_07.xml
- create mode 100644 res/drawable/ic_app_profile_badge_08.xml
- create mode 100644 res/drawable/ic_app_profile_badge_09.xml
- create mode 100644 res/drawable/ic_app_profile_badge_10.xml
- create mode 100644 res/drawable/ic_app_profile_badge_11.xml
- create mode 100644 res/drawable/ic_app_profile_copy.xml
- create mode 100644 res/drawable/ic_app_profile_edit.xml
- create mode 100644 res/drawable/ic_app_profile_eye.xml
- create mode 100644 res/drawable/ic_app_profile_folder.xml
- create mode 100644 res/drawable/ic_app_profile_play.xml
- create mode 100644 res/layout/app_profile_setup_preference.xml
- create mode 100644 res/values/colors_app_profiles.xml
- create mode 100644 res/values/strings_app_profiles.xml
- create mode 100644 res/values/themes_app_profiles.xml
- create mode 100644 src/com/android/settings/appprofiles/AddAppProfileActivity.java
- create mode 100644 src/com/android/settings/appprofiles/AppProfileDraft.java
- create mode 100644 src/com/android/settings/appprofiles/AppProfileSetupFragment.java
- create mode 100644 src/com/android/settings/appprofiles/AppProfiles.java
- create mode 100644 src/com/android/settings/appprofiles/AppProfilesOverviewActivity.java
- create mode 100644 src/com/android/settings/appprofiles/DeleteAppProfileActivity.java
- create mode 100644 src/com/android/settings/appprofiles/EditAppProfileActivity.java
- create mode 100644 src/com/android/settings/appprofiles/ProfileDraftHost.java
- create mode 100644 src/com/android/settings/appprofiles/ProfileNameFragment.java
- create mode 100644 src/com/android/settings/spa/app/appinfo/AppProfilesPreference.kt
+ .../spa/app/appinfo/AppUninstallButton.kt     |  62 +++
+ 34 files changed, 2002 insertions(+)
 
 diff --git a/AndroidManifest.xml b/AndroidManifest.xml
-index 0f0e4db..11cd872 100644
+index 03d4b198e1186343b0000b86b72a02db72a1bac0..1be325f7ac8584dbfe773b447c980eec38acc09c 100644
 --- a/AndroidManifest.xml
 +++ b/AndroidManifest.xml
-@@ -122,6 +122,9 @@
+@@ -132,6 +132,9 @@
      <uses-permission android:name="android.permission.NETWORK_SETTINGS" />
      <!-- ObliviOS (ADR-208): the profile label of one app, for the summary of the Compartments row on its info page. -->
      <uses-permission android:name="org.oblivios.permission.READ_COMPARTMENT_PROFILE" />
@@ -87,7 +58,7 @@ index 0f0e4db..11cd872 100644
      <uses-permission android:name="android.permission.TEST_BLACKLISTED_PASSWORD" />
      <uses-permission android:name="android.permission.USE_RESERVED_DISK" />
      <uses-permission android:name="android.permission.MANAGE_SCOPED_ACCESS_DIRECTORY_PERMISSIONS" />
-@@ -6505,5 +6508,33 @@
+@@ -6923,5 +6926,38 @@
                  android:value="@string/menu_key_apps"/>
          </activity>
  
@@ -108,22 +79,27 @@ index 0f0e4db..11cd872 100644
 +            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|fontScale|density|uiMode|locale|layoutDirection"
 +            android:exported="true" />
 +
++        <!-- Started by Settings and by the long-press menu of Launcher3, which names the profile with
++             EXTRA_PROFILE_ID. Like the add page, only a holder of MANAGE_APP_PROFILES may start them, and the service
++             refuses an id that is no profile. -->
 +        <activity android:name=".appprofiles.EditAppProfileActivity"
 +            android:label="@string/app_profile_edit_title"
 +            android:theme="@style/Theme.AppProfiles.Setup"
++            android:permission="org.oblivios.permission.MANAGE_APP_PROFILES"
 +            android:excludeFromRecents="true"
-+            android:exported="false" />
++            android:exported="true" />
 +
 +        <activity android:name=".appprofiles.DeleteAppProfileActivity"
 +            android:label="@string/app_profile_delete_title"
 +            android:theme="@style/Theme.AppProfiles.Setup"
++            android:permission="org.oblivios.permission.MANAGE_APP_PROFILES"
 +            android:excludeFromRecents="true"
-+            android:exported="false" />
++            android:exported="true" />
      </application>
  </manifest>
 diff --git a/res/drawable/ic_app_profile_badge_00.xml b/res/drawable/ic_app_profile_badge_00.xml
 new file mode 100644
-index 0000000..881e62d
+index 0000000000000000000000000000000000000000..881e62d2583465a1d31d372a564e002ec0d20c35
 --- /dev/null
 +++ b/res/drawable/ic_app_profile_badge_00.xml
 @@ -0,0 +1,8 @@
@@ -137,7 +113,7 @@ index 0000000..881e62d
 +</vector>
 diff --git a/res/drawable/ic_app_profile_badge_01.xml b/res/drawable/ic_app_profile_badge_01.xml
 new file mode 100644
-index 0000000..00468d7
+index 0000000000000000000000000000000000000000..00468d7b7969f41f4a0f9500b905cb563743ca70
 --- /dev/null
 +++ b/res/drawable/ic_app_profile_badge_01.xml
 @@ -0,0 +1,8 @@
@@ -151,7 +127,7 @@ index 0000000..00468d7
 +</vector>
 diff --git a/res/drawable/ic_app_profile_badge_02.xml b/res/drawable/ic_app_profile_badge_02.xml
 new file mode 100644
-index 0000000..064e700
+index 0000000000000000000000000000000000000000..064e7003f6c0b9673f5360eb25663260b37cc194
 --- /dev/null
 +++ b/res/drawable/ic_app_profile_badge_02.xml
 @@ -0,0 +1,8 @@
@@ -165,7 +141,7 @@ index 0000000..064e700
 +</vector>
 diff --git a/res/drawable/ic_app_profile_badge_03.xml b/res/drawable/ic_app_profile_badge_03.xml
 new file mode 100644
-index 0000000..a8d7ee4
+index 0000000000000000000000000000000000000000..a8d7ee4656c9e1f69eba62fafc7e2ef6f408c380
 --- /dev/null
 +++ b/res/drawable/ic_app_profile_badge_03.xml
 @@ -0,0 +1,8 @@
@@ -179,7 +155,7 @@ index 0000000..a8d7ee4
 +</vector>
 diff --git a/res/drawable/ic_app_profile_badge_04.xml b/res/drawable/ic_app_profile_badge_04.xml
 new file mode 100644
-index 0000000..6f8dfbe
+index 0000000000000000000000000000000000000000..6f8dfbef0fe3590ae0a4228cdb27ba8918b12d37
 --- /dev/null
 +++ b/res/drawable/ic_app_profile_badge_04.xml
 @@ -0,0 +1,8 @@
@@ -193,7 +169,7 @@ index 0000000..6f8dfbe
 +</vector>
 diff --git a/res/drawable/ic_app_profile_badge_05.xml b/res/drawable/ic_app_profile_badge_05.xml
 new file mode 100644
-index 0000000..79288bf
+index 0000000000000000000000000000000000000000..79288bf13371b9863c612bd215e66537c8f0179b
 --- /dev/null
 +++ b/res/drawable/ic_app_profile_badge_05.xml
 @@ -0,0 +1,8 @@
@@ -207,7 +183,7 @@ index 0000000..79288bf
 +</vector>
 diff --git a/res/drawable/ic_app_profile_badge_06.xml b/res/drawable/ic_app_profile_badge_06.xml
 new file mode 100644
-index 0000000..f67d00f
+index 0000000000000000000000000000000000000000..f67d00f3eccf0571ae7403e9138b849fc30e4bdc
 --- /dev/null
 +++ b/res/drawable/ic_app_profile_badge_06.xml
 @@ -0,0 +1,8 @@
@@ -221,7 +197,7 @@ index 0000000..f67d00f
 +</vector>
 diff --git a/res/drawable/ic_app_profile_badge_07.xml b/res/drawable/ic_app_profile_badge_07.xml
 new file mode 100644
-index 0000000..1789670
+index 0000000000000000000000000000000000000000..178967039a41cf54e2a964bf8ef9dbdb64011381
 --- /dev/null
 +++ b/res/drawable/ic_app_profile_badge_07.xml
 @@ -0,0 +1,8 @@
@@ -235,7 +211,7 @@ index 0000000..1789670
 +</vector>
 diff --git a/res/drawable/ic_app_profile_badge_08.xml b/res/drawable/ic_app_profile_badge_08.xml
 new file mode 100644
-index 0000000..599fcec
+index 0000000000000000000000000000000000000000..599fcec4758d6cb254ec05a5b422b5180708f27e
 --- /dev/null
 +++ b/res/drawable/ic_app_profile_badge_08.xml
 @@ -0,0 +1,8 @@
@@ -249,7 +225,7 @@ index 0000000..599fcec
 +</vector>
 diff --git a/res/drawable/ic_app_profile_badge_09.xml b/res/drawable/ic_app_profile_badge_09.xml
 new file mode 100644
-index 0000000..ab6273e
+index 0000000000000000000000000000000000000000..ab6273eea0fc980f389624a55dd369b6c1a2a663
 --- /dev/null
 +++ b/res/drawable/ic_app_profile_badge_09.xml
 @@ -0,0 +1,8 @@
@@ -263,7 +239,7 @@ index 0000000..ab6273e
 +</vector>
 diff --git a/res/drawable/ic_app_profile_badge_10.xml b/res/drawable/ic_app_profile_badge_10.xml
 new file mode 100644
-index 0000000..d291216
+index 0000000000000000000000000000000000000000..d291216737d13982d211c4f4875b4d13597734f6
 --- /dev/null
 +++ b/res/drawable/ic_app_profile_badge_10.xml
 @@ -0,0 +1,8 @@
@@ -277,7 +253,7 @@ index 0000000..d291216
 +</vector>
 diff --git a/res/drawable/ic_app_profile_badge_11.xml b/res/drawable/ic_app_profile_badge_11.xml
 new file mode 100644
-index 0000000..71903c4
+index 0000000000000000000000000000000000000000..71903c440cdb769369cb67f91352d666842bdf1b
 --- /dev/null
 +++ b/res/drawable/ic_app_profile_badge_11.xml
 @@ -0,0 +1,8 @@
@@ -291,7 +267,7 @@ index 0000000..71903c4
 +</vector>
 diff --git a/res/drawable/ic_app_profile_copy.xml b/res/drawable/ic_app_profile_copy.xml
 new file mode 100644
-index 0000000..789b7e2
+index 0000000000000000000000000000000000000000..789b7e239f0e50faa8b93dcdaf4203e70327b063
 --- /dev/null
 +++ b/res/drawable/ic_app_profile_copy.xml
 @@ -0,0 +1,7 @@
@@ -304,7 +280,7 @@ index 0000000..789b7e2
 +</vector>
 diff --git a/res/drawable/ic_app_profile_edit.xml b/res/drawable/ic_app_profile_edit.xml
 new file mode 100644
-index 0000000..48b20bf
+index 0000000000000000000000000000000000000000..48b20bfb2c3dbdb55cac54c34270dafe831883d7
 --- /dev/null
 +++ b/res/drawable/ic_app_profile_edit.xml
 @@ -0,0 +1,7 @@
@@ -317,7 +293,7 @@ index 0000000..48b20bf
 +</vector>
 diff --git a/res/drawable/ic_app_profile_eye.xml b/res/drawable/ic_app_profile_eye.xml
 new file mode 100644
-index 0000000..de40ac5
+index 0000000000000000000000000000000000000000..de40ac5198baab69dd7bdca89429e9dc5c5bae7f
 --- /dev/null
 +++ b/res/drawable/ic_app_profile_eye.xml
 @@ -0,0 +1,7 @@
@@ -330,7 +306,7 @@ index 0000000..de40ac5
 +</vector>
 diff --git a/res/drawable/ic_app_profile_folder.xml b/res/drawable/ic_app_profile_folder.xml
 new file mode 100644
-index 0000000..9ec49e4
+index 0000000000000000000000000000000000000000..9ec49e4d54d7ae0d9e9f115fbae47dc8a34799e0
 --- /dev/null
 +++ b/res/drawable/ic_app_profile_folder.xml
 @@ -0,0 +1,7 @@
@@ -343,7 +319,7 @@ index 0000000..9ec49e4
 +</vector>
 diff --git a/res/drawable/ic_app_profile_play.xml b/res/drawable/ic_app_profile_play.xml
 new file mode 100644
-index 0000000..94605a6
+index 0000000000000000000000000000000000000000..94605a603b057e2c9fded0c83d4adb60538af862
 --- /dev/null
 +++ b/res/drawable/ic_app_profile_play.xml
 @@ -0,0 +1,7 @@
@@ -356,7 +332,7 @@ index 0000000..94605a6
 +</vector>
 diff --git a/res/layout/app_profile_setup_preference.xml b/res/layout/app_profile_setup_preference.xml
 new file mode 100644
-index 0000000..47b32ad
+index 0000000000000000000000000000000000000000..47b32ad47385b84f77b8e3badd860e230aba6bdb
 --- /dev/null
 +++ b/res/layout/app_profile_setup_preference.xml
 @@ -0,0 +1,8 @@
@@ -370,7 +346,7 @@ index 0000000..47b32ad
 +    android:layout_height="match_parent" />
 diff --git a/res/values/colors_app_profiles.xml b/res/values/colors_app_profiles.xml
 new file mode 100644
-index 0000000..78b2060
+index 0000000000000000000000000000000000000000..78b206086a9f9dd7e5a609cf7255935e11ce93b6
 --- /dev/null
 +++ b/res/values/colors_app_profiles.xml
 @@ -0,0 +1,14 @@
@@ -390,7 +366,7 @@ index 0000000..78b2060
 +</resources>
 diff --git a/res/values/strings_app_profiles.xml b/res/values/strings_app_profiles.xml
 new file mode 100644
-index 0000000..9f1fd66
+index 0000000000000000000000000000000000000000..9f1fd66e4a157e06f2adb6e3a65ba4525b644f39
 --- /dev/null
 +++ b/res/values/strings_app_profiles.xml
 @@ -0,0 +1,117 @@
@@ -513,7 +489,7 @@ index 0000000..9f1fd66
 +</resources>
 diff --git a/res/values/themes_app_profiles.xml b/res/values/themes_app_profiles.xml
 new file mode 100644
-index 0000000..2bea3bd
+index 0000000000000000000000000000000000000000..2bea3bd31d863dafa931fc5d20113a11e5be383a
 --- /dev/null
 +++ b/res/values/themes_app_profiles.xml
 @@ -0,0 +1,22 @@
@@ -541,10 +517,10 @@ index 0000000..2bea3bd
 +</resources>
 diff --git a/src/com/android/settings/appprofiles/AddAppProfileActivity.java b/src/com/android/settings/appprofiles/AddAppProfileActivity.java
 new file mode 100644
-index 0000000..be9bdab
+index 0000000000000000000000000000000000000000..0ee756a02fa8fa4690eaf0e751dfc2d381be2712
 --- /dev/null
 +++ b/src/com/android/settings/appprofiles/AddAppProfileActivity.java
-@@ -0,0 +1,366 @@
+@@ -0,0 +1,368 @@
 +/*
 + * SPDX-License-Identifier: Apache-2.0
 + */
@@ -837,6 +813,8 @@ index 0000000..be9bdab
 +            card.addPreference(contacts);
 +
 +            ListPreference identity = new ListPreference(ctx);
++            // PRF-012: the dialog of a ListPreference reads its key and throws when there is none.
++            identity.setKey("app_profile_identity");
 +            identity.setPersistent(false);
 +            identity.setIcon(AppProfiles.glyph(ctx, 4));
 +            identity.setTitle(R.string.app_profile_identity_title);
@@ -913,7 +891,7 @@ index 0000000..be9bdab
 +}
 diff --git a/src/com/android/settings/appprofiles/AppProfileDraft.java b/src/com/android/settings/appprofiles/AppProfileDraft.java
 new file mode 100644
-index 0000000..c8e2f9a
+index 0000000000000000000000000000000000000000..c8e2f9a73e9a1bd664a824694ae03ce762c66307
 --- /dev/null
 +++ b/src/com/android/settings/appprofiles/AppProfileDraft.java
 @@ -0,0 +1,55 @@
@@ -974,10 +952,10 @@ index 0000000..c8e2f9a
 +}
 diff --git a/src/com/android/settings/appprofiles/AppProfileSetupFragment.java b/src/com/android/settings/appprofiles/AppProfileSetupFragment.java
 new file mode 100644
-index 0000000..f29d4b7
+index 0000000000000000000000000000000000000000..e2b3854b3d4b6e633cd468411e2bf2b729de868b
 --- /dev/null
 +++ b/src/com/android/settings/appprofiles/AppProfileSetupFragment.java
-@@ -0,0 +1,125 @@
+@@ -0,0 +1,124 @@
 +/*
 + * SPDX-License-Identifier: Apache-2.0
 + */
@@ -1000,7 +978,6 @@ index 0000000..f29d4b7
 +
 +import com.google.android.setupcompat.template.FooterBarMixin;
 +import com.google.android.setupcompat.template.FooterButton;
-+import com.google.android.setupdesign.DividerItemDecoration;
 +import com.google.android.setupdesign.GlifPreferenceLayout;
 +
 +/**
@@ -1016,9 +993,9 @@ index 0000000..f29d4b7
 +    @Override
 +    public RecyclerView onCreateRecyclerView(LayoutInflater inflater, ViewGroup parent, Bundle savedInstanceState) {
 +        GlifPreferenceLayout page = (GlifPreferenceLayout) parent;
-+        RecyclerView list = page.onCreateRecyclerView(inflater, parent, savedInstanceState);
-+        page.setDividerItemDecoration(new DividerItemDecoration());  // the cards of SettingsLib separate the rows
-+        return list;
++        // No setDividerItemDecoration: new DividerItemDecoration() has no divider drawable, RecyclerMixin.updateDivider wraps
++        // null and throws on the first layout. Stock Settings leaves the default in the expressive style too.
++        return page.onCreateRecyclerView(inflater, parent, savedInstanceState);
 +    }
 +
 +    @Override
@@ -1105,7 +1082,7 @@ index 0000000..f29d4b7
 +}
 diff --git a/src/com/android/settings/appprofiles/AppProfiles.java b/src/com/android/settings/appprofiles/AppProfiles.java
 new file mode 100644
-index 0000000..7ceeeb4
+index 0000000000000000000000000000000000000000..7ceeeb4723666a6ab932da4e8ddc42f3b3bd42a7
 --- /dev/null
 +++ b/src/com/android/settings/appprofiles/AppProfiles.java
 @@ -0,0 +1,181 @@
@@ -1292,7 +1269,7 @@ index 0000000..7ceeeb4
 +}
 diff --git a/src/com/android/settings/appprofiles/AppProfilesOverviewActivity.java b/src/com/android/settings/appprofiles/AppProfilesOverviewActivity.java
 new file mode 100644
-index 0000000..eef1c38
+index 0000000000000000000000000000000000000000..eef1c384f92c36ca9b4803b8f09bb46d0b7cd305
 --- /dev/null
 +++ b/src/com/android/settings/appprofiles/AppProfilesOverviewActivity.java
 @@ -0,0 +1,283 @@
@@ -1581,10 +1558,10 @@ index 0000000..eef1c38
 +}
 diff --git a/src/com/android/settings/appprofiles/DeleteAppProfileActivity.java b/src/com/android/settings/appprofiles/DeleteAppProfileActivity.java
 new file mode 100644
-index 0000000..16c96a1
+index 0000000000000000000000000000000000000000..96f611f3a4e4bfd4fdd5f2eca4e30fbfbd5b3528
 --- /dev/null
 +++ b/src/com/android/settings/appprofiles/DeleteAppProfileActivity.java
-@@ -0,0 +1,120 @@
+@@ -0,0 +1,121 @@
 +/*
 + * SPDX-License-Identifier: Apache-2.0
 + */
@@ -1609,7 +1586,8 @@ index 0000000..16c96a1
 +/**
 + * Asks before a profile is deleted (ADR-371, ADR-456): its account, chats and files are erased and the first copy is not
 + * touched. The profile is named by {@link EditAppProfileActivity#EXTRA_PROFILE_ID}. The service removes the slot user when the
-+ * profile was the last in it. Not exported: the App Info page of the profile starts it.
++ * profile was the last in it. Exported, behind READ_APP_PROFILES, so that the long-press menu of Launcher3 starts it;
++ * the App Info page of the profile starts it as well (AP-REV-19).
 + */
 +public class DeleteAppProfileActivity extends FragmentActivity {
 +    private static final String TAG = "DeleteAppProfile";
@@ -1707,7 +1685,7 @@ index 0000000..16c96a1
 +}
 diff --git a/src/com/android/settings/appprofiles/EditAppProfileActivity.java b/src/com/android/settings/appprofiles/EditAppProfileActivity.java
 new file mode 100644
-index 0000000..d7dbd03
+index 0000000000000000000000000000000000000000..3b1538cac43a36c65799bd194afed66b84ad3a5f
 --- /dev/null
 +++ b/src/com/android/settings/appprofiles/EditAppProfileActivity.java
 @@ -0,0 +1,128 @@
@@ -1731,8 +1709,8 @@ index 0000000..d7dbd03
 +
 +/**
 + * Edits the name and the badge of a profile (ADR-371, ADR-456): the page of the add flow's second step, with "Save" for
-+ * "Continue". The profile is named by the {@link #EXTRA_PROFILE_ID} extra; it is the App Info page of the profile's app that
-+ * starts the activity, so the activity is not exported.
++ * "Continue". The profile is named by the {@link #EXTRA_PROFILE_ID} extra; the App Info page of the profile's app and the
++ * long-press menu of Launcher3 start the activity, which is exported behind READ_APP_PROFILES (AP-REV-19).
 + */
 +public class EditAppProfileActivity extends FragmentActivity implements ProfileDraftHost {
 +    private static final String TAG = "EditAppProfile";
@@ -1841,7 +1819,7 @@ index 0000000..d7dbd03
 +}
 diff --git a/src/com/android/settings/appprofiles/ProfileDraftHost.java b/src/com/android/settings/appprofiles/ProfileDraftHost.java
 new file mode 100644
-index 0000000..34a5dc8
+index 0000000000000000000000000000000000000000..34a5dc8edd99e5cf3de969a8352bbe8f54c36dce
 --- /dev/null
 +++ b/src/com/android/settings/appprofiles/ProfileDraftHost.java
 @@ -0,0 +1,26 @@
@@ -1873,10 +1851,10 @@ index 0000000..34a5dc8
 +}
 diff --git a/src/com/android/settings/appprofiles/ProfileNameFragment.java b/src/com/android/settings/appprofiles/ProfileNameFragment.java
 new file mode 100644
-index 0000000..a3a7c7d
+index 0000000000000000000000000000000000000000..26d921861ef4c1243d490d479435c7996a487602
 --- /dev/null
 +++ b/src/com/android/settings/appprofiles/ProfileNameFragment.java
-@@ -0,0 +1,230 @@
+@@ -0,0 +1,239 @@
 +/*
 + * SPDX-License-Identifier: Apache-2.0
 + */
@@ -2020,13 +1998,14 @@ index 0000000..a3a7c7d
 +        root.setOrientation(LinearLayout.VERTICAL);
 +        root.setPadding(dp(24), dp(8), dp(24), 0);
 +        GridLayout glyphGrid = new GridLayout(ctx);
-+        glyphGrid.setColumnCount(6);
++        // PRF-012: six columns of 48 dp are wider than the dialog and the last one is cut off.
++        glyphGrid.setColumnCount(4);
 +        GridLayout colorGrid = new GridLayout(ctx);
 +        colorGrid.setColumnCount(4);
 +        root.addView(sectionTitle(ctx, R.string.app_profile_badge_glyph));
-+        root.addView(glyphGrid);
++        root.addView(glyphGrid, centred());
 +        root.addView(sectionTitle(ctx, R.string.app_profile_badge_color));
-+        root.addView(colorGrid);
++        root.addView(colorGrid, centred());
 +        String[] glyphNames = getResources().getStringArray(R.array.app_profile_badge_glyph_names);
 +        String[] colorNames = getResources().getStringArray(R.array.app_profile_badge_color_names);
 +        Runnable[] redraw = new Runnable[1];
@@ -2073,6 +2052,14 @@ index 0000000..a3a7c7d
 +                .show();
 +    }
 +
++    /** The grids sit in the middle of the dialog, not at its start edge. */
++    private static LinearLayout.LayoutParams centred() {
++        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
++                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
++        lp.gravity = Gravity.CENTER_HORIZONTAL;
++        return lp;
++    }
++
 +    private TextView sectionTitle(Context ctx, int text) {
 +        TextView t = new TextView(ctx);
 +        t.setText(text);
@@ -2108,10 +2095,10 @@ index 0000000..a3a7c7d
 +    }
 +}
 diff --git a/src/com/android/settings/spa/app/appinfo/AppInfoSettings.kt b/src/com/android/settings/spa/app/appinfo/AppInfoSettings.kt
-index 77b72cd..77c2f91 100644
+index 5688e15db5bde9214b015f5ad3edb2a4868e14cd..612b7d64ba4b0f8466d8871b13162176e7e8a656 100644
 --- a/src/com/android/settings/spa/app/appinfo/AppInfoSettings.kt
 +++ b/src/com/android/settings/spa/app/appinfo/AppInfoSettings.kt
-@@ -172,6 +172,7 @@ private fun AppInfoSettings(packageInfoPresenter: PackageInfoPresenter) {
+@@ -178,6 +178,7 @@ private fun AppInfoSettings(packageInfoPresenter: PackageInfoPresenter) {
              InstantAppDomainsPreference(app)
              AppDataUsagePreference(app)
              AppCompartmentsPreference(app)
@@ -2121,7 +2108,7 @@ index 77b72cd..77c2f91 100644
              AppLocalePreference(app)
 diff --git a/src/com/android/settings/spa/app/appinfo/AppProfilesPreference.kt b/src/com/android/settings/spa/app/appinfo/AppProfilesPreference.kt
 new file mode 100644
-index 0000000..9a2715d
+index 0000000000000000000000000000000000000000..9a2715d9525fea8cd355a03b9ead09f1df62dac8
 --- /dev/null
 +++ b/src/com/android/settings/spa/app/appinfo/AppProfilesPreference.kt
 @@ -0,0 +1,86 @@
@@ -2212,7 +2199,7 @@ index 0000000..9a2715d
 +    else AppProfiles.names(context, profiles)
 +}
 diff --git a/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt b/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt
-index 8cb2144..eac8e44 100644
+index 8cb2144a31665af0ad87e8a4c7899fe7be033486..429007241590342c4a3f0f8f728157a26fd68bde 100644
 --- a/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt
 +++ b/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt
 @@ -16,9 +16,13 @@
@@ -2245,7 +2232,7 @@ index 8cb2144..eac8e44 100644
  
  class AppUninstallButton(private val packageInfoPresenter: PackageInfoPresenter) {
      private val context = packageInfoPresenter.context
-@@ -84,9 +90,64 @@ class AppUninstallButton(private val packageInfoPresenter: PackageInfoPresenter)
+@@ -84,9 +90,65 @@ class AppUninstallButton(private val packageInfoPresenter: PackageInfoPresenter)
                  context.startActivityAsUser(uninstallDaIntent, app.userHandle)
                  return
          }
@@ -2279,7 +2266,8 @@ index 8cb2144..eac8e44 100644
 +        var all = false
 +        AlertDialog.Builder(context)
 +            .setTitle(context.getString(R.string.app_profile_uninstall_title, label))
-+            .setMessage(context.getString(R.string.app_profile_uninstall_message, label, names))
++            // PRF-014: a dialog that has a message draws the message and not the list; the two
++            // choices below name the profiles themselves.
 +            .setSingleChoiceItems(
 +                arrayOf<CharSequence>(
 +                    context.getString(R.string.app_profile_uninstall_keep, names),
@@ -2310,6 +2298,3 @@ index 8cb2144..eac8e44 100644
      private fun isCloneApp(app: ApplicationInfo): Boolean {
          val userInfo = userManager.getUserInfo(UserHandle.getUserId(app.uid))
          return userInfo != null && userInfo.isCloneProfile
--- 
-2.47.3
-

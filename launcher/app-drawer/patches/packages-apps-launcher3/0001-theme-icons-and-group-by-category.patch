@@ -1,8 +1,8 @@
-From 73dd04324cb90eea92347e0295a844d40f243eff Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Tue, 6 Oct 2026 17:43:03 +0200
-Subject: [PATCH 1/2] launcher: theme the icons of the app drawer and group
- apps by category
+Subject: [PATCH] launcher: theme the icons of the app drawer and group apps by
+ category
 
 launcher: theme the icons of the app drawer
 
@@ -11,19 +11,19 @@ Upstream themes only the workspace, folders and the taskbar, so the drawer stays
 launcher: group apps by category
 
 Pure logic: a category and a package name give one of eight groups; every app lands in exactly one group. Seven unit tests; six mutations of the logic each fail them.
+
+Patch-File: launcher/app-drawer/0001-theme-icons-and-group-by-category
 ---
  src/com/android/launcher3/BubbleTextView.java |   4 +-
  .../launcher3/allapps/category/AppGrouper.kt  |  80 ++++++++++++
  .../allapps/category/AppGrouperTest.kt        | 123 ++++++++++++++++++
  3 files changed, 206 insertions(+), 1 deletion(-)
- create mode 100644 src/com/android/launcher3/allapps/category/AppGrouper.kt
- create mode 100644 tests/multivalentTests/src/com/android/launcher3/allapps/category/AppGrouperTest.kt
 
 diff --git a/src/com/android/launcher3/BubbleTextView.java b/src/com/android/launcher3/BubbleTextView.java
-index b544a23..1c76eb5 100644
+index 454c650ec8ed875332dbed9d69bc4188e302d7f9..315600bdfea12282720e0be9ff9c0ce36d8155f0 100644
 --- a/src/com/android/launcher3/BubbleTextView.java
 +++ b/src/com/android/launcher3/BubbleTextView.java
-@@ -686,8 +686,10 @@ public class BubbleTextView extends TextView implements ItemInfoUpdateReceiver,
+@@ -687,8 +687,10 @@ public class BubbleTextView extends TextView implements ItemInfoUpdateReceiver,
      }
  
      protected boolean shouldUseTheme() {
@@ -37,7 +37,7 @@ index b544a23..1c76eb5 100644
      /**
 diff --git a/src/com/android/launcher3/allapps/category/AppGrouper.kt b/src/com/android/launcher3/allapps/category/AppGrouper.kt
 new file mode 100644
-index 0000000..b203135
+index 0000000000000000000000000000000000000000..aeb21b55dccfb22a67ff13b312e7ad9e845e1946
 --- /dev/null
 +++ b/src/com/android/launcher3/allapps/category/AppGrouper.kt
 @@ -0,0 +1,80 @@
@@ -123,7 +123,7 @@ index 0000000..b203135
 +}
 diff --git a/tests/multivalentTests/src/com/android/launcher3/allapps/category/AppGrouperTest.kt b/tests/multivalentTests/src/com/android/launcher3/allapps/category/AppGrouperTest.kt
 new file mode 100644
-index 0000000..43fc066
+index 0000000000000000000000000000000000000000..b0c0a11cbc9f44e9e5ec64ff21c530fb3a17f831
 --- /dev/null
 +++ b/tests/multivalentTests/src/com/android/launcher3/allapps/category/AppGrouperTest.kt
 @@ -0,0 +1,123 @@
@@ -250,6 +250,3 @@ index 0000000..43fc066
 +        assertTrue(grouped.none { it.apps.isEmpty() })
 +    }
 +}
--- 
-2.56.0
-

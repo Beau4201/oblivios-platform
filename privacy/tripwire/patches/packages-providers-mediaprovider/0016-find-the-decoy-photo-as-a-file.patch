@@ -1,4 +1,4 @@
-From 5cd18fa586ef6f5a679b9b7c874da1a9c81c0870 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 22:06:33 +0100
 Subject: [PATCH] tripwire: find the decoy photo as a file
@@ -15,14 +15,15 @@ Doors: none, a pure class without android imports.
 Kept: nothing. Failures: unmounted, an unreadable candidate or a failed walk
 throw.
 Tests: privacy/tripwire/media-bait/test in oblivios-platform.
+
+Patch-File: privacy/tripwire/0016-find-the-decoy-photo-as-a-file
 ---
  .../android/providers/media/DecoyFile.java    | 115 ++++++++++++++++++
  1 file changed, 115 insertions(+)
- create mode 100644 src/com/android/providers/media/DecoyFile.java
 
 diff --git a/src/com/android/providers/media/DecoyFile.java b/src/com/android/providers/media/DecoyFile.java
 new file mode 100644
-index 0000000..1beb4bb
+index 0000000000000000000000000000000000000000..1beb4bb94c7897d1e3a531c6253addca7b9caa55
 --- /dev/null
 +++ b/src/com/android/providers/media/DecoyFile.java
 @@ -0,0 +1,115 @@
@@ -141,6 +142,3 @@ index 0000000..1beb4bb
 +        }
 +    }
 +}
--- 
-2.47.3
-

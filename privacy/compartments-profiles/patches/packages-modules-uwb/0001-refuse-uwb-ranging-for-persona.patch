@@ -1,21 +1,21 @@
-From 67f07b9de1c44437a97179850121ee0a6c17eef4 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Mon, 30 Nov 2026 18:00:19 +0100
 Subject: [PATCH] uwb: refuse ranging for persona apps (H9)
 
 Refuses UwbServiceImpl.openRanging for callers with a Compartments persona
 using PersonaReader/PersonaFile (audit H9).
+
+Patch-File: privacy/compartments-profiles/0001-refuse-uwb-ranging-for-persona
 ---
  .../com/android/server/uwb/PersonaFile.java   | 167 ++++++++++++++++++
  .../com/android/server/uwb/PersonaReader.java | 120 +++++++++++++
- .../android/server/uwb/UwbServiceImpl.java    |   6 +
- 3 files changed, 293 insertions(+)
- create mode 100644 service/java/com/android/server/uwb/PersonaFile.java
- create mode 100644 service/java/com/android/server/uwb/PersonaReader.java
+ .../android/server/uwb/UwbServiceImpl.java    |  16 ++
+ 3 files changed, 303 insertions(+)
 
 diff --git a/service/java/com/android/server/uwb/PersonaFile.java b/service/java/com/android/server/uwb/PersonaFile.java
 new file mode 100644
-index 0000000..922c98d
+index 0000000000000000000000000000000000000000..9a7e7fc9680a8fd86c9c130c52a7f326aff77f4a
 --- /dev/null
 +++ b/service/java/com/android/server/uwb/PersonaFile.java
 @@ -0,0 +1,167 @@
@@ -36,7 +36,7 @@ index 0000000..922c98d
 + * telephony, Wi-Fi, Bluetooth and connectivity code read it, each with its own copy of this class, because they are other class
 + * loaders or processes (a check of the package keeps the copies equal). Pure Java, no import beyond {@code java.util}.
 + *
-+ * <p>Format: {@code s} and the 16 lower-case hex digits of the salt, then one line {@code p UID PLACE} for each ordinary app
++ * <p>Format: the header line {@code v 1}, never the salt, then one line {@code p UID PLACE} for each ordinary app
 + * uid that has a persona, in uid order, then one line {@code n UID} for each Isolated app uid that has a persona but no place
 + * (no place data, or no country to choose a place in), in uid order, every line ended by a newline, at most 8192 lines. A uid
 + * belongs to an ordinary app of some user ({@code uid % 100000} in 10000..19999) and a place is a positive number of
@@ -188,7 +188,7 @@ index 0000000..922c98d
 +}
 diff --git a/service/java/com/android/server/uwb/PersonaReader.java b/service/java/com/android/server/uwb/PersonaReader.java
 new file mode 100644
-index 0000000..15a55d7
+index 0000000000000000000000000000000000000000..15a55d7cd622f4fb8ed68365d5ff7958e4f913c4
 --- /dev/null
 +++ b/service/java/com/android/server/uwb/PersonaReader.java
 @@ -0,0 +1,120 @@
@@ -313,29 +313,36 @@ index 0000000..15a55d7
 +    }
 +}
 diff --git a/service/java/com/android/server/uwb/UwbServiceImpl.java b/service/java/com/android/server/uwb/UwbServiceImpl.java
-index 75cc9af..58a172e 100644
+index 1e81fdee5b1fed9133ec30cbd56b85f0a19e3c87..5491cb60f741b5c7ee7b562a8c6764374bb97031 100644
 --- a/service/java/com/android/server/uwb/UwbServiceImpl.java
 +++ b/service/java/com/android/server/uwb/UwbServiceImpl.java
-@@ -336,6 +336,8 @@ public class UwbServiceImpl extends IUwbAdapter.Stub {
+@@ -363,6 +363,18 @@ public class UwbServiceImpl extends IUwbAdapter.Stub {
          return mUwbServiceCore.queryUwbsTimestampMicros();
      }
  
 +    private final PersonaReader mPersona = new PersonaReader();
 +
++    /** ObliviOS (ADR-208): whether the caller, or an app that it acts for, has a persona: a proxy does not range for one. */
++    private boolean chainHasPersona(AttributionSource source) {
++        for (AttributionSource s = source; s != null; s = s.getNext()) {
++            if (mPersona.hasPersona(s.getUid())) {
++                return true;
++            }
++        }
++        return false;
++    }
++
      @Override
      public void openRanging(AttributionSource attributionSource,
              SessionHandle sessionHandle,
-@@ -343,6 +345,10 @@ public class UwbServiceImpl extends IUwbAdapter.Stub {
+@@ -370,6 +382,10 @@ public class UwbServiceImpl extends IUwbAdapter.Stub {
              PersistableBundle parameters,
              String chipId) throws RemoteException {
          enforceUwbPrivilegedPermission();
 +        // Audit H9: refuse UWB ranging sessions for apps with a Compartments persona.
-+        if (attributionSource != null && mPersona.hasPersona(attributionSource.getUid())) {
++        if (chainHasPersona(attributionSource)) {
 +            throw new SecurityException("UWB ranging permission denied");
 +        }
          chipId = validateChipId(chipId);
          mUwbInjector.enforceUwbRangingPermissionForPreflight(attributionSource);
          mUwbServiceCore.openRanging(attributionSource,
--- 
-2.47.3
-

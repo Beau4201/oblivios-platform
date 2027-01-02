@@ -1,4 +1,4 @@
-From 98b50041e9a0c2a594419735323744652df12547 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Tue, 22 Dec 2026 17:49:34 +0100
 Subject: [PATCH] oblivios: setAppFunctionEnabled refuses a null callback on
@@ -8,13 +8,15 @@ AFN-01. Any app could end system_server: the method dispatched to an executor wi
 
 Consumers: setAppFunctionEnabled, a binder method; its callers pass a callback, the shell command included, so only a null caller sees a change.
 Same pattern: the other callback methods of the class already require it. reportException has no other caller than setAppFunctionEnabled. Other services were not swept with a null callback.
+
+Patch-File: privacy/private-space/0060-refuse-a-null-app-function-callback
 ---
  .../AppFunctionManagerServiceImpl.java           |  3 +++
  .../AppFunctionManagerServiceImplTest.kt         | 16 ++++++++++++++++
  2 files changed, 19 insertions(+)
 
 diff --git a/services/appfunctions/java/com/android/server/appfunctions/AppFunctionManagerServiceImpl.java b/services/appfunctions/java/com/android/server/appfunctions/AppFunctionManagerServiceImpl.java
-index 8a10604d5..2024ee664 100644
+index 8a10604d5bfae5b4d6f94c8cbfcf6d6d045b83b8..2024ee66465c016ea0251806ad1fcbc6c2ebe9b3 100644
 --- a/services/appfunctions/java/com/android/server/appfunctions/AppFunctionManagerServiceImpl.java
 +++ b/services/appfunctions/java/com/android/server/appfunctions/AppFunctionManagerServiceImpl.java
 @@ -1142,6 +1142,9 @@ public class AppFunctionManagerServiceImpl extends IAppFunctionManager.Stub {
@@ -28,7 +30,7 @@ index 8a10604d5..2024ee664 100644
          final int callingPid = Binder.getCallingPid();
          try {
 diff --git a/services/tests/appfunctions/src/com/android/server/appfunctions/AppFunctionManagerServiceImplTest.kt b/services/tests/appfunctions/src/com/android/server/appfunctions/AppFunctionManagerServiceImplTest.kt
-index 88b011c82..2007c3b40 100644
+index 88b011c82ec3d23fda7c0077121ddfd269b3c313..2007c3b4099895579ea0dcac46d7c3199d190311 100644
 --- a/services/tests/appfunctions/src/com/android/server/appfunctions/AppFunctionManagerServiceImplTest.kt
 +++ b/services/tests/appfunctions/src/com/android/server/appfunctions/AppFunctionManagerServiceImplTest.kt
 @@ -21,6 +21,7 @@ import android.app.IUriGrantsManager
@@ -61,6 +63,3 @@ index 88b011c82..2007c3b40 100644
      @Test
      fun testGetLockForPackage_samePackage() {
          val packageName = "com.example.app"
--- 
-2.47.3
-

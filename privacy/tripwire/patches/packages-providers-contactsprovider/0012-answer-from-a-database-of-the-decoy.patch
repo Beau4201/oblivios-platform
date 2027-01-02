@@ -1,4 +1,4 @@
-From 754975f958610919c18f053c5d41f11c1d94958c Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 19:33:16 +0100
 Subject: [PATCH] tripwire: answer a served app from a contacts database of its
@@ -54,19 +54,20 @@ back to the real database, and no real row is told. A query that would use the
 transaction or the photos of its mode fails on null.
 Tests: decoy-provider/test/PeopleTwinTest in the package, on the real provider:
 22 tests, 2776 questions without a difference.
+
+Patch-File: privacy/tripwire/0012-answer-from-a-database-of-the-decoy
 ---
  .../contacts/ContactDirectoryManager.java     |   6 +
  .../providers/contacts/ContactsProvider2.java | 128 ++++++++-----
  .../contacts/SearchIndexManager.java          |   7 +-
  .../providers/contacts/TripwirePeople.java    | 174 ++++++++++++++++++
  4 files changed, 270 insertions(+), 45 deletions(-)
- create mode 100644 src/com/android/providers/contacts/TripwirePeople.java
 
 diff --git a/src/com/android/providers/contacts/ContactDirectoryManager.java b/src/com/android/providers/contacts/ContactDirectoryManager.java
-index 5dcf788..7609475 100644
+index a8fbf3af42033887b1b80ef40e80efb6c2ff9402..41379d3d6cfae14f3f9ce1528df5003af1173172 100644
 --- a/src/com/android/providers/contacts/ContactDirectoryManager.java
 +++ b/src/com/android/providers/contacts/ContactDirectoryManager.java
-@@ -364,6 +364,12 @@ public class ContactDirectoryManager {
+@@ -365,6 +365,12 @@ public class ContactDirectoryManager {
          return count;
      }
  
@@ -80,10 +81,10 @@ index 5dcf788..7609475 100644
          ContentValues values = new ContentValues();
          values.put(Directory._ID, Directory.DEFAULT);
 diff --git a/src/com/android/providers/contacts/ContactsProvider2.java b/src/com/android/providers/contacts/ContactsProvider2.java
-index a572d53..9e8b189 100644
+index c4d5aec3f472e7a5c38eb3f239d0d8adfc35c228..d3b48e637c329d7d6926bb8689bcfed89dd3f8a1 100644
 --- a/src/com/android/providers/contacts/ContactsProvider2.java
 +++ b/src/com/android/providers/contacts/ContactsProvider2.java
-@@ -247,8 +247,6 @@ import java.util.Set;
+@@ -249,8 +249,6 @@ import java.util.Set;
  import java.util.concurrent.CountDownLatch;
  import java.util.concurrent.atomic.AtomicLong;
  import java.util.function.Supplier;
@@ -92,7 +93,7 @@ index a572d53..9e8b189 100644
  import org.oblivios.tripwire.decoy.TripwireDecoy;
  
  /**
-@@ -1516,6 +1514,9 @@ public class ContactsProvider2 extends AbstractContactsProvider
+@@ -1566,6 +1564,9 @@ public class ContactsProvider2 extends AbstractContactsProvider
      // This variable keeps track of whether the current operation is intended for the profile DB.
      private final ThreadLocal<Boolean> mInProfileMode = new ThreadLocal<Boolean>();
  
@@ -102,7 +103,7 @@ index a572d53..9e8b189 100644
      // Depending on whether the action being performed is for the profile, we will use one of two
      // database helper instances.
      private final ThreadLocal<ContactsDatabaseHelper> mDbHelper =
-@@ -2492,6 +2493,11 @@ public class ContactsProvider2 extends AbstractContactsProvider
+@@ -2709,6 +2710,11 @@ public class ContactsProvider2 extends AbstractContactsProvider
          if (ENABLE_TRANSACTION_LOG) {
              Log.i(TAG, "switchToProfileMode", new RuntimeException("switchToProfileMode"));
          }
@@ -114,7 +115,7 @@ index a572d53..9e8b189 100644
          mDbHelper.set(mProfileHelper);
          mTransactionContext.set(mProfileTransactionContext);
          mAggregator.set(mProfileAggregator);
-@@ -2499,6 +2505,18 @@ public class ContactsProvider2 extends AbstractContactsProvider
+@@ -2716,6 +2722,18 @@ public class ContactsProvider2 extends AbstractContactsProvider
          mInProfileMode.set(true);
      }
  
@@ -133,7 +134,7 @@ index a572d53..9e8b189 100644
      /**
       * Switches the provider's thread-local context variables to prepare for performing
       * a contacts operation.
-@@ -2507,6 +2525,11 @@ public class ContactsProvider2 extends AbstractContactsProvider
+@@ -2724,6 +2742,11 @@ public class ContactsProvider2 extends AbstractContactsProvider
          if (ENABLE_TRANSACTION_LOG) {
              Log.i(TAG, "switchToContactMode", new RuntimeException("switchToContactMode"));
          }
@@ -145,7 +146,7 @@ index a572d53..9e8b189 100644
          mDbHelper.set(mContactsHelper);
          mTransactionContext.set(mContactTransactionContext);
          mAggregator.set(mContactAggregator);
-@@ -6303,10 +6326,10 @@ public class ContactsProvider2 extends AbstractContactsProvider
+@@ -6660,10 +6683,10 @@ public class ContactsProvider2 extends AbstractContactsProvider
  
          Cursor cursor = null;
          try {
@@ -159,7 +160,7 @@ index a572d53..9e8b189 100644
                      : queryInternal(uri, projection, selection, selectionArgs, sortOrder,
                              cancellationSignal);
              if (cursor != null) {
-@@ -6325,24 +6348,22 @@ public class ContactsProvider2 extends AbstractContactsProvider
+@@ -6686,24 +6709,22 @@ public class ContactsProvider2 extends AbstractContactsProvider
      }
  
      /**
@@ -193,7 +194,7 @@ index a572d53..9e8b189 100644
                  permissions);
          // Contact Scopes of an app wins (ADR-470 point 4). ScopedContactsProvider reads through
          // query() with the uid of the app but with no calling package, which the check above
-@@ -6355,20 +6376,23 @@ public class ContactsProvider2 extends AbstractContactsProvider
+@@ -6716,20 +6737,23 @@ public class ContactsProvider2 extends AbstractContactsProvider
          return decoy;
      }
  
@@ -230,7 +231,7 @@ index a572d53..9e8b189 100644
      }
  
      /** A served app reads no file; what it writes goes nowhere (ADR-474). */
-@@ -6435,7 +6459,9 @@ public class ContactsProvider2 extends AbstractContactsProvider
+@@ -6796,7 +6820,9 @@ public class ContactsProvider2 extends AbstractContactsProvider
       * Check if the query should be redirected to the parent profile's contacts provider.
       */
      private boolean shouldRedirectQueryToParentProvider() {
@@ -241,7 +242,7 @@ index a572d53..9e8b189 100644
                  UserUtils.shouldUseParentsContacts(getContext()) &&
                  isAppAllowedToUseParentUsersContacts(getCallingPackage());
      }
-@@ -6779,7 +6805,7 @@ public class ContactsProvider2 extends AbstractContactsProvider
+@@ -7148,7 +7174,7 @@ public class ContactsProvider2 extends AbstractContactsProvider
      protected Cursor queryCorpContactsProvider(Uri localUri, String[] projection,
              String selection, String[] selectionArgs, String sortOrder,
              CancellationSignal cancellationSignal) {
@@ -250,7 +251,7 @@ index a572d53..9e8b189 100644
          if (corpUserId < 0) {
              return createEmptyCursor(localUri, projection, isDataProjectionRestricted());
          }
-@@ -6915,6 +6941,11 @@ public class ContactsProvider2 extends AbstractContactsProvider
+@@ -7289,6 +7315,11 @@ public class ContactsProvider2 extends AbstractContactsProvider
       * Reads and caches directory information for the database.
       */
      private DirectoryInfo getDirectoryAuthority(String directoryId) {
@@ -262,7 +263,7 @@ index a572d53..9e8b189 100644
          synchronized (mDirectoryCache) {
              if (!mDirectoryCacheValid) {
                  mDirectoryCache.clear();
-@@ -8201,7 +8232,10 @@ public class ContactsProvider2 extends AbstractContactsProvider
+@@ -8575,7 +8606,10 @@ public class ContactsProvider2 extends AbstractContactsProvider
  
              case PROVIDER_STATUS: {
                  final int providerStatus;
@@ -274,7 +275,7 @@ index a572d53..9e8b189 100644
                          || mProviderStatus == STATUS_CHANGING_LOCALE) {
                      providerStatus = ProviderStatus.STATUS_BUSY;
                  } else if (mProviderStatus == STATUS_NORMAL) {
-@@ -8278,7 +8312,8 @@ public class ContactsProvider2 extends AbstractContactsProvider
+@@ -8652,7 +8686,8 @@ public class ContactsProvider2 extends AbstractContactsProvider
              }
  
              default:
@@ -284,7 +285,7 @@ index a572d53..9e8b189 100644
                          uri, projection, selection, selectionArgs, sortOrder, limit);
          }
  
-@@ -8406,7 +8441,7 @@ public class ContactsProvider2 extends AbstractContactsProvider
+@@ -8786,7 +8821,7 @@ public class ContactsProvider2 extends AbstractContactsProvider
          final Cursor primaryCursor = queryLocal(localUri, projection, selection, selectionArgs,
                  sortOrder, Directory.DEFAULT, cancellationSignal);
          try {
@@ -293,7 +294,7 @@ index a572d53..9e8b189 100644
              if (managedUserId < 0) {
                  // No managed profile or policy not allowed
                  return primaryCursor;
-@@ -8449,7 +8484,7 @@ public class ContactsProvider2 extends AbstractContactsProvider
+@@ -8829,7 +8864,7 @@ public class ContactsProvider2 extends AbstractContactsProvider
          final Cursor primaryCursor = queryLocal(localUri, projection, selection, selectionArgs,
                  sortOrder, directoryId, null);
          try {
@@ -302,7 +303,7 @@ index a572d53..9e8b189 100644
              if (corpUserId < 0) {
                  // No Corp user or policy not allowed
                  return primaryCursor;
-@@ -8537,7 +8572,7 @@ public class ContactsProvider2 extends AbstractContactsProvider
+@@ -8917,7 +8952,7 @@ public class ContactsProvider2 extends AbstractContactsProvider
              throw new IllegalArgumentException("Directory id must be a local directory id");
          }
  
@@ -311,7 +312,7 @@ index a572d53..9e8b189 100644
          // Step 1. Look at the database on the current profile.
          if (VERBOSE_LOGGING) {
              Log.v(TAG, "queryCorpLookupIfNecessary: local query URI=" + localUri);
-@@ -8790,6 +8825,16 @@ public class ContactsProvider2 extends AbstractContactsProvider
+@@ -9184,6 +9219,16 @@ public class ContactsProvider2 extends AbstractContactsProvider
              Log.w(TAG, "Unable to bundle extras.  Cursor is not AbstractCursor.");
              return;
          }
@@ -328,7 +329,7 @@ index a572d53..9e8b189 100644
          Bundle b;
          // Note even though FastScrollingIndexCache is thread-safe, we really need to put the
          // put-get pair in a single synchronized block, so that even if multiple-threads request the
-@@ -10558,15 +10603,10 @@ public class ContactsProvider2 extends AbstractContactsProvider
+@@ -10971,15 +11016,10 @@ public class ContactsProvider2 extends AbstractContactsProvider
                  waitForAccess(mReadAccessLatch);
  
                  long id = ContentUris.parseId(uri);
@@ -348,7 +349,7 @@ index a572d53..9e8b189 100644
                  if (ContactsContract.isProfileId(id)) {
                      return mProfileHelper.getDataMimeType(id);
 diff --git a/src/com/android/providers/contacts/SearchIndexManager.java b/src/com/android/providers/contacts/SearchIndexManager.java
-index 4f6a594..c357a2d 100644
+index 4f6a594955b75a2a77945dba1ca2cb3041cbd124..c357a2df4f8f20012d40239ef04a7014f3185877 100644
 --- a/src/com/android/providers/contacts/SearchIndexManager.java
 +++ b/src/com/android/providers/contacts/SearchIndexManager.java
 @@ -252,8 +252,13 @@ public class SearchIndexManager {
@@ -368,7 +369,7 @@ index 4f6a594..c357a2d 100644
      public void updateIndex(boolean force) {
 diff --git a/src/com/android/providers/contacts/TripwirePeople.java b/src/com/android/providers/contacts/TripwirePeople.java
 new file mode 100644
-index 0000000..533406b
+index 0000000000000000000000000000000000000000..533406b865d775c9515760e97f64b6858ba7e3da
 --- /dev/null
 +++ b/src/com/android/providers/contacts/TripwirePeople.java
 @@ -0,0 +1,174 @@
@@ -546,6 +547,3 @@ index 0000000..533406b
 +        }
 +    }
 +}
--- 
-2.47.3
-

@@ -1,4 +1,4 @@
-From bef11b42170717e496f8cae8dcb546ca45f4979d Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: oblivios <dev@oblivios.invalid>
 Date: Mon, 30 Nov 2026 22:03:36 +0100
 Subject: [PATCH] connectivity: include SDK sandbox UIDs in OEM network
@@ -7,15 +7,17 @@ Subject: [PATCH] connectivity: include SDK sandbox UIDs in OEM network
 Mirrors ordinary app OEM network preferences onto the app's SDK sandbox twin
 (Process.toSdkSandboxUid) in OemNetworkRequestFactory so Tor-routed apps'
 sandboxes route onto TorNet instead of stalling on exitd_route's tor_guard (H4).
+
+Patch-File: privacy/compartments-profiles/0006-include-sdk-sandbox-uids
 ---
  .../android/server/ConnectivityService.java   | 29 ++++++++++++++-----
  1 file changed, 21 insertions(+), 8 deletions(-)
 
 diff --git a/service/src/com/android/server/ConnectivityService.java b/service/src/com/android/server/ConnectivityService.java
-index d695f49..953fe6a 100644
+index 94ec5781286f52724d07aa8c8f11ccabaee1f715..61cc58141fef35e0401139e484709988bd04cc03 100644
 --- a/service/src/com/android/server/ConnectivityService.java
 +++ b/service/src/com/android/server/ConnectivityService.java
-@@ -16320,10 +16320,7 @@ public class ConnectivityService extends IConnectivityManager.Stub
+@@ -16667,10 +16667,7 @@ public class ConnectivityService extends IConnectivityManager.Stub
                      final String pkgName = rawKey.substring(slash + 1);
                      try {
                          final int uid = pm.getApplicationInfoAsUser(pkgName, 0, UserHandle.of(targetUserId)).uid;
@@ -27,7 +29,7 @@ index d695f49..953fe6a 100644
                      } catch (PackageManager.NameNotFoundException e) {
                          continue;
                      }
-@@ -16333,10 +16330,7 @@ public class ConnectivityService extends IConnectivityManager.Stub
+@@ -16680,10 +16677,7 @@ public class ConnectivityService extends IConnectivityManager.Stub
                  for (final UserHandle user : users) {
                      try {
                          final int uid = pm.getApplicationInfoAsUser(rawKey, 0, user).uid;
@@ -39,7 +41,7 @@ index d695f49..953fe6a 100644
                      } catch (PackageManager.NameNotFoundException e) {
                          // Although this may seem like an error scenario, it is ok that uninstalled
                          // packages are sent on a network preference as the system will watch for
-@@ -16349,6 +16343,25 @@ public class ConnectivityService extends IConnectivityManager.Stub
+@@ -16696,6 +16690,25 @@ public class ConnectivityService extends IConnectivityManager.Stub
              return prefToUids;
          }
  
@@ -65,5 +67,3 @@ index d695f49..953fe6a 100644
          private NetworkRequestInfo createNriFromOemNetworkPreferences(
                  @OemNetworkPreferences.OemNetworkPreference final int preference,
                  @NonNull final Set<Integer> uids) {
--- 
-2.47.3

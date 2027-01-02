@@ -1,4 +1,4 @@
-From 94cedabd5a73c795c7ac6bd64ca68e1b11135e9c Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 20:25:38 +0100
 Subject: [PATCH] location: log a withheld current-location answer as none
@@ -12,15 +12,17 @@ acceptFix, a refused app-op and an expiry do.
 Consumers: logProviderDeliveredLocations writes the event log only.
 Same pattern: the continuous registration returns before it logs.
 Tests: none, no host test reaches the class.
+
+Patch-File: privacy/compartments-profiles/0065-log-withheld-current-location
 ---
  .../server/location/provider/LocationProviderManager.java      | 3 ++-
  1 file changed, 2 insertions(+), 1 deletion(-)
 
 diff --git a/services/core/java/com/android/server/location/provider/LocationProviderManager.java b/services/core/java/com/android/server/location/provider/LocationProviderManager.java
-index 6852257..921d0ff 100644
+index e2c2ef6143e8637c1ec01f7711fc4beff6cb5bd1..8cebc2d003abebfcc0636b52a7d3f51bc7b00a30 100644
 --- a/services/core/java/com/android/server/location/provider/LocationProviderManager.java
 +++ b/services/core/java/com/android/server/location/provider/LocationProviderManager.java
-@@ -1584,8 +1584,9 @@ public class LocationProviderManager extends
+@@ -1603,8 +1603,9 @@ public class LocationProviderManager extends
  
                      // we currently don't hold a wakelock for getCurrentLocation deliveries
                      listener.deliverOnLocationChanged(deliverLocationResult, null);
@@ -31,6 +33,3 @@ index 6852257..921d0ff 100644
                  }
  
                  @Override
--- 
-2.47.3
-

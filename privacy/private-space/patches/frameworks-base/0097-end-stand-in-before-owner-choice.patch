@@ -1,23 +1,25 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 23 Dec 2026 17:57:39 +0100
-Subject: [PATCH 97/98] security: end a stand-in keyboard before the owner's
- choice is rewritten (PS-REV-99)
+Subject: [PATCH] security: end a stand-in keyboard before the owner's choice
+ is rewritten (PS-REV-99)
 
 Consumers: resetDefaultImeLocked (locale change, user switch) and
 resetSelectedInputMethodAndSubtypeLocked (keyboard removed or disabled) both end the stand-in
 first; setInputMethodLocked drops the mark when another keyboard is bound.
 Same pattern: updateInputMethodsFromSettingsLocked reads the setting, not the bound keyboard.
 States: with no stand-in nothing changes. Not run: needs a module build.
+
+Patch-File: privacy/private-space/0097-end-stand-in-before-owner-choice
 ---
  .../InputMethodManagerService.java            | 34 ++++++++++++++-----
  1 file changed, 25 insertions(+), 9 deletions(-)
 
 diff --git a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
-index 1f83025..d27d837 100644
+index efde3677afeb8433b72a4525b59c19ab99d9aa05..f8a52a819d77cce73d063963a3fb4f69fec089b3 100644
 --- a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
 +++ b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
-@@ -1525,6 +1525,7 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+@@ -1376,6 +1376,7 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
      private void resetDefaultImeLocked(Context context, @UserIdInt int userId) {
          final var bindingController = getInputMethodBindingController(userId);
          // Do not reset the default (current) IME when it is a 3rd-party IME
@@ -25,7 +27,7 @@ index 1f83025..d27d837 100644
          final String selectedImeId = bindingController.getSelectedImeId();
          final InputMethodSettings settings = InputMethodSettingsRepository.get(userId);
          final InputMethodInfo selectedImi = settings.getMethodMap().get(selectedImeId);
-@@ -2270,14 +2271,8 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+@@ -2180,14 +2181,8 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
                  visibilityStateComputer.computeImeDisplayId(cs.mSelfReportedDisplayId);
          bindingController.setSelectedDisplayId(imeDisplayId);
  
@@ -42,7 +44,7 @@ index 1f83025..d27d837 100644
  
          // Potentially override the selected input method if the new display belongs to a virtual
          // device with a custom IME.
-@@ -2804,6 +2799,23 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+@@ -2722,6 +2717,23 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
          return !allowed;
      }
  
@@ -66,7 +68,7 @@ index 1f83025..d27d837 100644
      /**
       * ObliviOS (ADR-500): the keyboard to bind for {@code cs}, or {@code null} for none. A closed
       * Private Space is served by system keyboards only (PS-REV-92). Only the bound keyboard differs:
-@@ -3438,6 +3450,8 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+@@ -3377,6 +3389,8 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
              // setSelectedInputMethodAndSubtypeLocked saves the selectedImeId in the history, so it
              // must be updated after the call.
              bindingController.setSelectedImeId(id);
@@ -75,7 +77,7 @@ index 1f83025..d27d837 100644
  
              if (mActivityManagerInternal.isSystemReady()) {
                  Intent intent = new Intent(Intent.ACTION_INPUT_METHOD_CHANGED);
-@@ -6015,7 +6029,8 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+@@ -6003,7 +6017,8 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
          // Space is not the owner's setting; another keyboard chosen there is (PS-REV-80)
          final boolean standIn = mKeyboardReplacedForPrivateSpace.get(userId) && imi != null
                  && imi.getId().equals(bindingController.getSelectedImeId());
@@ -85,7 +87,7 @@ index 1f83025..d27d837 100644
              settings.saveCurrentInputMethodAndSubtypeToHistory(
                      bindingController.getSelectedImeId(), bindingController.getCurrentSubtype());
          }
-@@ -6065,6 +6080,7 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+@@ -6073,6 +6088,7 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
      @GuardedBy("ImfLock.class")
      void resetSelectedInputMethodAndSubtypeLocked(String newDefaultIme,
              @UserIdInt int userId) {

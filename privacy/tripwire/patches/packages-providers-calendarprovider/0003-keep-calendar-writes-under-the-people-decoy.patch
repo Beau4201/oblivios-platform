@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 16:02:18 +0100
-Subject: [PATCH 1/2] fix: keep calendar writes working under the People decoy
+Subject: [PATCH] fix: keep calendar writes working under the People decoy
  (TW2-REV-07)
 
 The provider queries itself under a cleared Binder identity while an app
@@ -12,12 +12,14 @@ delete ask TripwireCalendar.served. A call from another uid gets the same answer
 as before; a call under the provider's own identity now reads the real tables.
 Same pattern: the call log, contacts and messages wrappers, each committed in
 its provider.
+
+Patch-File: privacy/tripwire/0003-keep-calendar-writes-under-the-people-decoy
 ---
  src/com/android/providers/calendar/TripwireCalendar.java | 5 +++--
  1 file changed, 3 insertions(+), 2 deletions(-)
 
 diff --git a/src/com/android/providers/calendar/TripwireCalendar.java b/src/com/android/providers/calendar/TripwireCalendar.java
-index 99310ac..c778c6d 100644
+index 99310ac0f415ab09e3319df63b35ab3516f1f5d3..c778c6de55e5f67e891e52b884e3734892608227 100644
 --- a/src/com/android/providers/calendar/TripwireCalendar.java
 +++ b/src/com/android/providers/calendar/TripwireCalendar.java
 @@ -32,10 +32,11 @@ final class TripwireCalendar {

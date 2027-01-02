@@ -1,26 +1,26 @@
-From a4de93c28100af0d555fdc74c5f436b5a7c33395 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Mon, 30 Nov 2026 02:24:21 +0100
 Subject: [PATCH] airpods: harden route, duck, watch and lock discipline
 
 Release AirPodsIdentityTracker.mLock before ActiveDeviceManager, AudioManager IPC, and volume fade loops; track ducked volume step-by-step in AirPodsDuckTracker so clamped or mid-fade changes restore accurately and A2DP disconnect restores saved AVRCP volume when untouched by the owner; guard forgetAirPodsRoute under ActiveDeviceManager.mLock; replace AdapterService watch map with AirPodsDeathWatch (entry-identity guard on token replacement and death, unwatch on failed/cleared holds, profile disconnect, resetState, BOND_NONE, unregister and cleanup); preserve surviving profile tracking on partial A2DP/HFP disconnect; check connected devices, mPendingActiveDevice and return values in routeAirPodsAway/routeAirPodsBack.
+
+Patch-File: airpods/0006-harden-route-duck-watch-lock
 ---
- .../btservice/ActiveDeviceManager.java        | 201 ++++++++++++++----
- .../bluetooth/btservice/AdapterService.java   | 183 +++++++++-------
- .../btservice/AirPodsDeathWatch.java          | 134 ++++++++++++
- .../btservice/AirPodsDuckTracker.java         | 108 +++++++++-
+ .../btservice/ActiveDeviceManager.java        | 205 +++++++++++++----
+ .../bluetooth/btservice/AdapterService.java   | 210 +++++++++++-------
+ .../btservice/AirPodsDeathWatch.java          | 134 +++++++++++
+ .../btservice/AirPodsDuckTracker.java         | 108 ++++++++-
  .../btservice/AirPodsIdentityTracker.java     |  11 +
  .../btservice/AirPodsRouteTracker.java        |  45 ++++
  .../btservice/AirPodsDeathWatchTest.java      | 138 ++++++++++++
  .../btservice/AirPodsDuckTrackerTest.java     |  62 ++++++
- .../btservice/AirPodsIdentityTrackerTest.java |  37 ++++
+ .../btservice/AirPodsIdentityTrackerTest.java |  37 +++
  .../btservice/AirPodsRouteTrackerTest.java    |  41 ++++
- 10 files changed, 831 insertions(+), 129 deletions(-)
- create mode 100644 android/app/src/com/android/bluetooth/btservice/AirPodsDeathWatch.java
- create mode 100644 android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsDeathWatchTest.java
+ 10 files changed, 862 insertions(+), 129 deletions(-)
 
 diff --git a/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java b/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
-index 412889f..ee0e843 100644
+index 412889f101e9af710f5d34e422a2fc6004e4bb19..e68533940f75195c43711154fd958e75a03c3f93 100644
 --- a/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
 +++ b/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
 @@ -697,6 +697,9 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
@@ -82,7 +82,7 @@ index 412889f..ee0e843 100644
      }
  
      private void handleHearingAidDisconnected(BluetoothDevice device) {
-@@ -1834,64 +1851,109 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -1834,64 +1851,113 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
              mLeAudioConnectedDevices.clear();
              mLeAudioActiveDevice = null;
          }
@@ -215,6 +215,10 @@ index 412889f..ee0e843 100644
 +        }
 +    }
 +
++    boolean isAirPodsManuallySelected(String address) {
++        return mAirPodsRoute.isManualOverride(address);
++    }
++
 +    boolean isAirPodsDucked(String address) {
 +        return mAirPodsDuck.isDucked(address);
 +    }
@@ -222,7 +226,7 @@ index 412889f..ee0e843 100644
      private boolean isAirPodsA2dpActive(BluetoothDevice device) {
          synchronized (mLock) {
              return Objects.equals(mA2dpActiveDevice, device);
-@@ -1911,12 +1973,18 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -1911,12 +1977,18 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
              if (!AirPodsDuckTracker.isValidPercent(percent) || !isAirPodsA2dpActive(device)) {
                  return false;
              }
@@ -235,16 +239,16 @@ index 412889f..ee0e843 100644
 +            int target = mAirPodsDuck.planDuck(address, current, min, percent);
 +            if (target == AirPodsDuckTracker.NONE) {
 +                return true;
-+            }
+             }
 +            long token = mAirPodsDuck.startFade(address, current);
 +            if (token == AirPodsDuckTracker.NO_TOKEN) {
 +                return true;
-             }
++            }
 +            fadeDownAirPodsMusic(device, address, token, current, target);
              return true;
          }
      }
-@@ -1936,23 +2004,70 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -1936,23 +2008,70 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
              int current = mAudioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
              int original = mAirPodsDuck.restore(device.getAddress(), current);
              if (original != AirPodsDuckTracker.NONE) {
@@ -265,14 +269,13 @@ index 412889f..ee0e843 100644
 +     */
 +    private void fadeDownAirPodsMusic(
 +            BluetoothDevice device, String address, long token, int from, int to) {
-         int expected = from;
--        while (expected != to) {
++        int expected = from;
 +        while (expected > to) {
 +            if (!isAirPodsA2dpActive(device)) {
 +                mAirPodsDuck.abortFade(address, token);
 +                return;
 +            }
-             if (mAudioManager.getStreamVolume(AudioManager.STREAM_MUSIC) != expected) {
++            if (mAudioManager.getStreamVolume(AudioManager.STREAM_MUSIC) != expected) {
 +                mAirPodsDuck.abortFade(address, token);
 +                return;
 +            }
@@ -289,9 +292,8 @@ index 412889f..ee0e843 100644
 +            }
 +            if (actual != next) {
 +                mAirPodsDuck.abortFade(address, token);
-                 return;
-             }
--            expected += step;
++                return;
++            }
 +            if (!mAirPodsDuck.noteStep(address, token, next)) {
 +                return;
 +            }
@@ -305,14 +307,16 @@ index 412889f..ee0e843 100644
 +
 +    /** One index at a time upward; stops if the owner changed the volume or A2DP is no longer active. */
 +    private void fadeUpAirPodsMusic(BluetoothDevice device, int from, int to) {
-+        int expected = from;
+         int expected = from;
+-        while (expected != to) {
 +        while (expected < to) {
 +            if (!isAirPodsA2dpActive(device)) {
 +                return;
 +            }
-+            if (mAudioManager.getStreamVolume(AudioManager.STREAM_MUSIC) != expected) {
-+                return;
-+            }
+             if (mAudioManager.getStreamVolume(AudioManager.STREAM_MUSIC) != expected) {
+                 return;
+             }
+-            expected += step;
 +            expected++;
              mAudioManager.setStreamVolume(AudioManager.STREAM_MUSIC, expected, 0);
 -            SystemClock.sleep(AIRPODS_FADE_STEP_MS);
@@ -323,7 +327,7 @@ index 412889f..ee0e843 100644
      }
  
 diff --git a/android/app/src/com/android/bluetooth/btservice/AdapterService.java b/android/app/src/com/android/bluetooth/btservice/AdapterService.java
-index ef090b4..e28e8c1 100644
+index eba8c9868ffdf7adab83725533e9f82e5c6aac16..4ce99bed25721bb62aa343aab9e43abb5e8d2cf4 100644
 --- a/android/app/src/com/android/bluetooth/btservice/AdapterService.java
 +++ b/android/app/src/com/android/bluetooth/btservice/AdapterService.java
 @@ -298,21 +298,26 @@ public class AdapterService extends Service {
@@ -391,7 +395,7 @@ index ef090b4..e28e8c1 100644
          if (!accepted) {
              Log.w(TAG, "setAirPodsIdentity: refused or failed, recognized=" + recognized);
          }
-@@ -2133,22 +2147,37 @@ public class AdapterService extends Service {
+@@ -2133,22 +2147,60 @@ public class AdapterService extends Service {
       */
      public boolean setAirPodsAudioRoute(BluetoothDevice device, boolean away, IBinder token) {
          final String address = device.getAddress();
@@ -413,10 +417,16 @@ index ef090b4..e28e8c1 100644
 -                });
 +        // Release AirPodsIdentityTracker.mLock before ActiveDeviceManager, AudioManager IPC, or
 +        // fade sleeps so unbond and metadata calls are never blocked.
-+        if (!mAirPodsIdentity.isRegistered(address, () -> getBondState(device) == BOND_BONDED)) {
++        if (mActiveDeviceManager == null
++                || !mAirPodsIdentity.isRegistered(
++                        address, () -> getBondState(device) == BOND_BONDED)) {
 +            return false;
 +        }
 +        if (away) {
++            // A selection of the owner refuses the route-away, so the duck stays as it is.
++            if (mActiveDeviceManager.isAirPodsManuallySelected(address)) {
++                return false;
++            }
 +            // A lowered music volume is given back while the AirPods are still active.
 +            unwatchAirPodsDuck(address);
 +            mActiveDeviceManager.restoreAirPodsMusic(device);
@@ -435,17 +445,34 @@ index ef090b4..e28e8c1 100644
 +            } else {
 +                unwatchAirPodsRoute(address);
 +            }
-+            return ok;
++            return keepAirPodsHold(device) && ok;
 +        }
 +        boolean ok = mActiveDeviceManager.routeAirPodsBack(device);
 +        if (!mActiveDeviceManager.isAirPodsRouted(address)) {
 +            unwatchAirPodsRoute(address);
 +        }
-+        return ok;
++        return keepAirPodsHold(device) && ok;
++    }
++
++    /**
++     * ObliviOS (ADR-117): the route and duck calls run without the identity lock, so an unbond or
++     * an unregister can pass while they do. Each of those drops the registration first and the
++     * watches and records after, so this check after our last write either sees it, and takes
++     * back what we left, or comes before it, and they take it.
++     */
++    private boolean keepAirPodsHold(BluetoothDevice device) {
++        final String address = device.getAddress();
++        if (mAirPodsIdentity.isRegistered(address, () -> getBondState(device) == BOND_BONDED)) {
++            return true;
++        }
++        unwatchAirPodsAll(address);
++        mActiveDeviceManager.restoreAirPodsMusic(device);
++        mActiveDeviceManager.forgetAirPodsRoute(address);
++        return false;
      }
  
      /**
-@@ -2163,58 +2192,49 @@ public class AdapterService extends Service {
+@@ -2163,58 +2215,51 @@ public class AdapterService extends Service {
      public boolean setAirPodsMusicDuck(
              BluetoothDevice device, boolean duck, int percent, IBinder token) {
          final String address = device.getAddress();
@@ -483,7 +510,9 @@ index ef090b4..e28e8c1 100644
 -                token.linkToDeath(recipient, 0);
 -            } catch (RemoteException e) {
 -                Log.w(TAG, "AirPods: caller already dead, nothing is changed");
-+        if (!mAirPodsIdentity.isRegistered(address, () -> getBondState(device) == BOND_BONDED)) {
++        if (mActiveDeviceManager == null
++                || !mAirPodsIdentity.isRegistered(
++                        address, () -> getBondState(device) == BOND_BONDED)) {
 +            return false;
 +        }
 +        if (duck) {
@@ -518,7 +547,7 @@ index ef090b4..e28e8c1 100644
 +            } else {
 +                unwatchAirPodsDuck(address);
              }
-+            return ok;
++            return keepAirPodsHold(device) && ok;
          }
 +        unwatchAirPodsDuck(address);
 +        return mActiveDeviceManager.restoreAirPodsMusic(device);
@@ -542,7 +571,7 @@ index ef090b4..e28e8c1 100644
      }
  
      /**
-@@ -4339,10 +4359,11 @@ public class AdapterService extends Service {
+@@ -4345,10 +4390,13 @@ public class AdapterService extends Service {
          // ObliviOS ADR-115: an AirPods identity registration never outlives the bond.
          // ADR-117: the Java record is cleared under the same lock the metadata write takes.
          if (toState == BluetoothDevice.BOND_NONE) {
@@ -553,13 +582,15 @@ index ef090b4..e28e8c1 100644
 -            mActiveDeviceManager.forgetAirPodsRoute(device.getAddress());
 +                    address, () -> mNativeInterface.setAirPodsIdentity(address, false));
 +            unwatchAirPodsAll(address);
-+            mActiveDeviceManager.forgetAirPodsRoute(address);
++            if (mActiveDeviceManager != null) {
++                mActiveDeviceManager.forgetAirPodsRoute(address);
++            }
          }
  
          // Remove the bond caller info when bonding is concluded
 diff --git a/android/app/src/com/android/bluetooth/btservice/AirPodsDeathWatch.java b/android/app/src/com/android/bluetooth/btservice/AirPodsDeathWatch.java
 new file mode 100644
-index 0000000..2b323a8
+index 0000000000000000000000000000000000000000..2b323a8f66d5128d1671f283fbde91a27fdd5ec4
 --- /dev/null
 +++ b/android/app/src/com/android/bluetooth/btservice/AirPodsDeathWatch.java
 @@ -0,0 +1,134 @@
@@ -698,7 +729,7 @@ index 0000000..2b323a8
 +    }
 +}
 diff --git a/android/app/src/com/android/bluetooth/btservice/AirPodsDuckTracker.java b/android/app/src/com/android/bluetooth/btservice/AirPodsDuckTracker.java
-index 65d6bf2..a4e1d09 100644
+index 65d6bf2e8694b24408ce4acac6fe9a3122dbedc1..a4e1d09e651831adc5efd8492a4cab73780f089e 100644
 --- a/android/app/src/com/android/bluetooth/btservice/AirPodsDuckTracker.java
 +++ b/android/app/src/com/android/bluetooth/btservice/AirPodsDuckTracker.java
 @@ -40,13 +40,18 @@ final class AirPodsDuckTracker {
@@ -850,7 +881,7 @@ index 65d6bf2..a4e1d09 100644
      }
  
 diff --git a/android/app/src/com/android/bluetooth/btservice/AirPodsIdentityTracker.java b/android/app/src/com/android/bluetooth/btservice/AirPodsIdentityTracker.java
-index 90e8a45..75bbcd3 100644
+index 90e8a4561d09f8488061f5392ece2251c1921c8e..75bbcd355cd066e6ef4fb8ae2874987d46278c42 100644
 --- a/android/app/src/com/android/bluetooth/btservice/AirPodsIdentityTracker.java
 +++ b/android/app/src/com/android/bluetooth/btservice/AirPodsIdentityTracker.java
 @@ -76,6 +76,17 @@ final class AirPodsIdentityTracker {
@@ -872,7 +903,7 @@ index 90e8a45..75bbcd3 100644
       * Runs {@code action} only while the address is registered and bonded, holding the lock for
       * the whole action so an unbond cannot slip in between the check and the write.
 diff --git a/android/app/src/com/android/bluetooth/btservice/AirPodsRouteTracker.java b/android/app/src/com/android/bluetooth/btservice/AirPodsRouteTracker.java
-index d9114fe..e1aa4c8 100644
+index d9114fecbbb8caad689d7c26b070989b95ff6759..e1aa4c8da28eff7e83a57e04098de85d2a96092e 100644
 --- a/android/app/src/com/android/bluetooth/btservice/AirPodsRouteTracker.java
 +++ b/android/app/src/com/android/bluetooth/btservice/AirPodsRouteTracker.java
 @@ -62,6 +62,41 @@ final class AirPodsRouteTracker {
@@ -936,7 +967,7 @@ index d9114fe..e1aa4c8 100644
              mRemoved.remove(address);
 diff --git a/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsDeathWatchTest.java b/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsDeathWatchTest.java
 new file mode 100644
-index 0000000..fad311e
+index 0000000000000000000000000000000000000000..fad311e0cd09a318ea427e64507ba334f90aa67f
 --- /dev/null
 +++ b/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsDeathWatchTest.java
 @@ -0,0 +1,138 @@
@@ -1079,7 +1110,7 @@ index 0000000..fad311e
 +    }
 +}
 diff --git a/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsDuckTrackerTest.java b/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsDuckTrackerTest.java
-index 9a6edd1..4f575ff 100644
+index 9a6edd1fb3562cb95aa2410b6a9c3b7c97d8d7d0..4f575ffc82247d6fa6805c859af33a2f2dbd1f23 100644
 --- a/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsDuckTrackerTest.java
 +++ b/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsDuckTrackerTest.java
 @@ -141,4 +141,66 @@ public class AirPodsDuckTrackerTest {
@@ -1150,7 +1181,7 @@ index 9a6edd1..4f575ff 100644
 +    }
  }
 diff --git a/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsIdentityTrackerTest.java b/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsIdentityTrackerTest.java
-index fa56f08..62a016e 100644
+index fa56f08ae52ba3c7312712dea4c84f0f571ad879..62a016ea47538f7561d2b5f3f7809208fe226b3c 100644
 --- a/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsIdentityTrackerTest.java
 +++ b/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsIdentityTrackerTest.java
 @@ -232,4 +232,41 @@ public class AirPodsIdentityTrackerTest {
@@ -1196,7 +1227,7 @@ index fa56f08..62a016e 100644
 +    }
  }
 diff --git a/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsRouteTrackerTest.java b/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsRouteTrackerTest.java
-index 257db73..abccb98 100644
+index 257db7386d6a3d4e15912d9f61d60e4e25d692f9..abccb98af14bc46148677ac7a4f30223fa785c92 100644
 --- a/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsRouteTrackerTest.java
 +++ b/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsRouteTrackerTest.java
 @@ -121,4 +121,45 @@ public class AirPodsRouteTrackerTest {
@@ -1245,6 +1276,3 @@ index 257db73..abccb98 100644
 +        assertThat(mTracker.isRouted(A)).isFalse();
 +    }
  }
--- 
-2.47.3
-

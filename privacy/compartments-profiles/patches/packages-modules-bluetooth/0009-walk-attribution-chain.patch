@@ -1,50 +1,73 @@
-From 10afdd166a99b05412232db57e6a376a33b567af Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 05:29:27 +0100
 Subject: [PATCH] persona: refuse a caller that acts for an app with a persona
  (CMP-AUD-06)
 
+Patch-File: privacy/compartments-profiles/0009-walk-attribution-chain
 ---
- .../bluetooth/btservice/AdapterService.java       |  6 ++++++
- .../com/android/bluetooth/le_scan/ScanBinder.kt   |  7 ++++++-
- .../android/bluetooth/le_scan/ScanController.kt   | 15 +++++++++++++--
- .../com/android/bluetooth/le_scan/ScannerApp.kt   |  6 +++++-
- 4 files changed, 30 insertions(+), 4 deletions(-)
+ .../bluetooth/btservice/AdapterService.java   | 10 ++++++++
+ .../android/bluetooth/le_scan/ScanBinder.kt   | 11 ++++++++-
+ .../bluetooth/le_scan/ScanController.kt       | 24 +++++++++++++++++--
+ .../android/bluetooth/le_scan/ScannerApp.kt   |  6 ++++-
+ 4 files changed, 47 insertions(+), 4 deletions(-)
 
 diff --git a/android/app/src/com/android/bluetooth/btservice/AdapterService.java b/android/app/src/com/android/bluetooth/btservice/AdapterService.java
-index 08f04bf..e7eab28 100644
+index 63977a7ec806b4f1553a02d1d7c67c0420a37ff0..117b3078db2f2cec2480edf69a073597bfbc2a60 100644
 --- a/android/app/src/com/android/bluetooth/btservice/AdapterService.java
 +++ b/android/app/src/com/android/bluetooth/btservice/AdapterService.java
-@@ -2833,6 +2833,12 @@ public class AdapterService extends Service {
+@@ -2839,6 +2839,16 @@ public class AdapterService extends Service {
          if (mPersona.hasPersona(Binder.getCallingUid())) {
              return false;
          }
 +        // ObliviOS (ADR-208): a proxy does not start a discovery for an app with a persona either.
-+        for (AttributionSource s = source; s != null; s = s.getNext()) {
-+            if (mPersona.hasPersona(s.getUid())) {
-+                return false;
++        // The chain is believed only from a caller that may blame other apps, so no app can ask about any uid.
++        if (checkCallingPermission(android.Manifest.permission.UPDATE_APP_OPS_STATS)
++                == PackageManager.PERMISSION_GRANTED) {
++            for (AttributionSource s = source; s != null; s = s.getNext()) {
++                if (mPersona.hasPersona(s.getUid())) {
++                    return false;
++                }
 +            }
 +        }
          boolean isQApp = PermissionUtil.callerTargetSdk(this, source, Build.VERSION_CODES.Q);
          boolean hasDisavowedLocation =
                  PermissionUtil.hasDisavowedLocationForScan(this, source, mTestModeEnabled);
 diff --git a/android/app/src/com/android/bluetooth/le_scan/ScanBinder.kt b/android/app/src/com/android/bluetooth/le_scan/ScanBinder.kt
-index e769165..4a10597 100644
+index e769165184eae18cf6e036f637a84c6be08fba79..32ae600f3c0da0c14b05a390243003e3c4e030df 100644
 --- a/android/app/src/com/android/bluetooth/le_scan/ScanBinder.kt
 +++ b/android/app/src/com/android/bluetooth/le_scan/ScanBinder.kt
-@@ -207,6 +207,11 @@ class ScanBinder(
+@@ -18,6 +18,7 @@ package com.android.bluetooth.le_scan
+ 
+ import android.Manifest.permission.BLUETOOTH_PRIVILEGED
+ import android.Manifest.permission.BLUETOOTH_SCAN
++import android.Manifest.permission.UPDATE_APP_OPS_STATS
+ import android.Manifest.permission.UPDATE_DEVICE_STATS
+ import android.annotation.RequiresPermission
+ import android.app.PendingIntent
+@@ -37,6 +38,7 @@ import android.bluetooth.le.ScanFilter
+ import android.bluetooth.le.ScanResult
+ import android.bluetooth.le.ScanSettings
+ import android.content.AttributionSource
++import android.content.pm.PackageManager
+ import android.os.Binder
+ import android.os.Build
+ import android.os.WorkSource
+@@ -207,6 +209,13 @@ class ScanBinder(
          }
      }
  
 +    // ObliviOS (ADR-208): the caller, or an app that it acts for, has a persona: a proxy does not sync for one.
++    // The chain is believed only from a caller that may blame other apps, so no app can ask about any uid.
 +    private fun isPersonaCaller(source: AttributionSource) =
 +        persona.hasPersona(Binder.getCallingUid()) ||
-+            generateSequence(source) { it.next }.any { persona.hasPersona(it.uid) }
++            (adapterService.checkCallingPermission(UPDATE_APP_OPS_STATS) == PackageManager.PERMISSION_GRANTED &&
++                generateSequence(source) { it.next }.any { persona.hasPersona(it.uid) })
 +
      override fun registerSync(
          scanResult: ScanResult,
          skip: Int,
-@@ -214,7 +219,7 @@ class ScanBinder(
+@@ -214,7 +223,7 @@ class ScanBinder(
          callback: IPeriodicAdvertisingCallback,
          source: AttributionSource,
      ) {
@@ -54,10 +77,10 @@ index e769165..4a10597 100644
              runCatching {
                  callback.onSyncEstablished(0, scanResult.device, scanResult.advertisingSid, skip, timeout, SYNC_NO_RESOURCES)
 diff --git a/android/app/src/com/android/bluetooth/le_scan/ScanController.kt b/android/app/src/com/android/bluetooth/le_scan/ScanController.kt
-index 320945e..3e6423d 100644
+index 320945e306c8b27b0effa593635e19175159f3cb..eab8f31e6652835a3662f5ad9b3e0db36c052d19 100644
 --- a/android/app/src/com/android/bluetooth/le_scan/ScanController.kt
 +++ b/android/app/src/com/android/bluetooth/le_scan/ScanController.kt
-@@ -114,7 +114,18 @@ constructor(
+@@ -114,7 +114,27 @@ constructor(
       */
      private val persona = PersonaReader()
  
@@ -65,19 +88,28 @@ index 320945e..3e6423d 100644
 +    private fun hasPersona(app: ScannerApp): Boolean {
 +        // ObliviOS (ADR-208): also an app that this scanner acts for, so that a proxy does not fetch
 +        // results for one.
++        // The chain is believed only from a scanner that may blame other apps, so no app can ask
++        // about any uid.
 +        val source =
 +            when (val type = app.type) {
 +                is ScannerApp.Type.Callback.External -> type.source
 +                is ScannerApp.Type.PendingIntent -> type.source
 +                else -> null
 +            }
++        val believed =
++            adapterService.checkPermission(
++                android.Manifest.permission.UPDATE_APP_OPS_STATS,
++                -1,
++                app.uid,
++            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
 +        return persona.hasPersona(app.uid) ||
-+            generateSequence(source) { it.next }.any { persona.hasPersona(it.uid) }
++            (believed &&
++                generateSequence(source) { it.next }.any { persona.hasPersona(it.uid) })
 +    }
  
      private val testModeLock = Any()
  
-@@ -1077,7 +1088,7 @@ constructor(
+@@ -1077,7 +1097,7 @@ constructor(
  
          val app =
              scannerMap.add(
@@ -87,7 +119,7 @@ index 320945e..3e6423d 100644
                  source.pid,
                  source.getLastAttributionTag(),
 diff --git a/android/app/src/com/android/bluetooth/le_scan/ScannerApp.kt b/android/app/src/com/android/bluetooth/le_scan/ScannerApp.kt
-index 3937252..16d6039 100644
+index 393725219822a4164e92f4f46d62a40fff284142..16d6039019ebd73b3f7e74c592290b8e5ccda7d7 100644
 --- a/android/app/src/com/android/bluetooth/le_scan/ScannerApp.kt
 +++ b/android/app/src/com/android/bluetooth/le_scan/ScannerApp.kt
 @@ -89,7 +89,11 @@ sealed class ScannerApp(
@@ -103,6 +135,3 @@ index 3937252..16d6039 100644
      }
  
      fun cleanup() {
--- 
-2.47.3
-

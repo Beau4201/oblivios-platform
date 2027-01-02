@@ -1,4 +1,4 @@
-From 93191c174bab791ca820d15fee59001e6335d6df Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 20 Nov 2026 02:14:25 +0100
 Subject: [PATCH] wm: tell no app that the screen is being recorded
@@ -7,12 +7,14 @@ Upstream registers the callback of WindowManager.addScreenRecordingCallback and
 calls it whenever one of the app's visible activities enters or leaves a screen
 recording. Nothing is registered now and the app is told it is not recorded, so
 no app can learn that the user records the screen. FLAG_SECURE is unaffected.
+
+Patch-File: privacy/screenshot-detection/0002-no-recording-notice-to-apps
 ---
  .../server/wm/ScreenRecordingCallbackController.java  | 11 +++++++++++
  1 file changed, 11 insertions(+)
 
 diff --git a/services/core/java/com/android/server/wm/ScreenRecordingCallbackController.java b/services/core/java/com/android/server/wm/ScreenRecordingCallbackController.java
-index 00e1c01..c32f874 100644
+index 00e1c01bbadb130fd1ee5954c20be0f83c3c581f..c32f874662d22af44a9e1ab58c8cf3d8630d37e5 100644
 --- a/services/core/java/com/android/server/wm/ScreenRecordingCallbackController.java
 +++ b/services/core/java/com/android/server/wm/ScreenRecordingCallbackController.java
 @@ -135,7 +135,18 @@ public class ScreenRecordingCallbackController {
@@ -34,6 +36,3 @@ index 00e1c01..c32f874 100644
          synchronized (mWms.mGlobalLock) {
              ensureMediaProjectionWatcherCallbackRegistered();
  
--- 
-2.47.3
-

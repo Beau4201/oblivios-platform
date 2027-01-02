@@ -1,18 +1,19 @@
-From 6aa3854c653616c259ab0a834d50d1c22aa19d2b Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 05:29:45 +0100
 Subject: [PATCH] persona: hand on no periodic sync for an app with a persona
  (CMP-AUD-07)
 
+Patch-File: privacy/compartments-profiles/0010-no-sync-transfer-for-persona
 ---
  .../app/src/com/android/bluetooth/le_scan/ScanBinder.kt   | 8 ++++++++
  1 file changed, 8 insertions(+)
 
 diff --git a/android/app/src/com/android/bluetooth/le_scan/ScanBinder.kt b/android/app/src/com/android/bluetooth/le_scan/ScanBinder.kt
-index 4a10597..e6a629a 100644
+index 32ae600f3c0da0c14b05a390243003e3c4e030df..5bb8fe10512a508fe01411dcf17fe128c51941bd 100644
 --- a/android/app/src/com/android/bluetooth/le_scan/ScanBinder.kt
 +++ b/android/app/src/com/android/bluetooth/le_scan/ScanBinder.kt
-@@ -241,6 +241,10 @@ class ScanBinder(
+@@ -245,6 +245,10 @@ class ScanBinder(
          syncHandle: Int,
          source: AttributionSource,
      ) {
@@ -23,7 +24,7 @@ index 4a10597..e6a629a 100644
          getController(source, "transferSync")?.post {
              transferSync(device, serviceData, syncHandle)
          }
-@@ -253,6 +257,10 @@ class ScanBinder(
+@@ -257,6 +261,10 @@ class ScanBinder(
          callback: IPeriodicAdvertisingCallback,
          source: AttributionSource,
      ) {
@@ -34,6 +35,3 @@ index 4a10597..e6a629a 100644
          getController(source, "transferSetInfo")?.post {
              transferSetInfo(device, serviceData, advHandle, callback)
          }
--- 
-2.47.3
-

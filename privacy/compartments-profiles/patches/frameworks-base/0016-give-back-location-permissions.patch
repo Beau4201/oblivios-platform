@@ -1,8 +1,8 @@
-From 9e74ba40324471582108e4b842731acf4c5c1f44 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Sun, 1 Nov 2026 20:48:35 +0100
-Subject: [PATCH 16/16] compartments: give back the location permissions that
- the service took
+Subject: [PATCH] compartments: give back the location permissions that the
+ service took
 
 revokeLocation took the location permissions of an app whose location is Blocked or whose
 persona cannot be made, and nothing gave them back: an app set from Blocked to Real data stayed
@@ -11,14 +11,15 @@ without the permission that the user had granted (CMP-015, lynx 2026103101). A l
 held when it was taken, and restoreLocation grants it again once the package is no longer denied.
 Only a granted permission is noted, so nothing is granted that the user did not hold; the file can
 name only the four location permissions; a missing or damaged file leaves the permissions revoked.
+
+Patch-File: privacy/compartments-profiles/0016-give-back-location-permissions
 ---
  .../CompartmentsPolicyService.java            |  78 +++++++++-
  .../server/compartments/RevokedLedger.java    | 137 ++++++++++++++++++
  2 files changed, 209 insertions(+), 6 deletions(-)
- create mode 100644 services/core/java/com/android/server/compartments/RevokedLedger.java
 
 diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
-index b6c9c05..5861c2b 100644
+index c5459cd6c58af60bc1a311cb293eb8342ecf9c29..7aeb81a79dfba55f9ed9f3e3313ec25e23347b8c 100644
 --- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 +++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 @@ -79,12 +79,7 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
@@ -159,7 +160,7 @@ index b6c9c05..5861c2b 100644
          try {
 diff --git a/services/core/java/com/android/server/compartments/RevokedLedger.java b/services/core/java/com/android/server/compartments/RevokedLedger.java
 new file mode 100644
-index 0000000..faafaa9
+index 0000000000000000000000000000000000000000..faafaa947036fd65de209629be396777674b657e
 --- /dev/null
 +++ b/services/core/java/com/android/server/compartments/RevokedLedger.java
 @@ -0,0 +1,137 @@
@@ -300,6 +301,3 @@ index 0000000..faafaa9
 +        return out;
 +    }
 +}
--- 
-2.56.0
-

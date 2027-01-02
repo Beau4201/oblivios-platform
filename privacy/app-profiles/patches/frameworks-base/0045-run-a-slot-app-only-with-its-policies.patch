@@ -1,4 +1,4 @@
-From 5e674360d237696c4034d4e7f42b2ca28abf071e Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 06:26:15 +0100
 Subject: [PATCH] app-profiles: run a slot app only with its policies
@@ -35,15 +35,17 @@ before the write loses it with the scopes; the app is then closed again and
 its level is the default.
 Failures: a step that fails, or a mark that cannot be read, switches the app
 off and changes no policy; the next boot tries again.
+
+Patch-File: privacy/app-profiles/0045-run-a-slot-app-only-with-its-policies
 ---
  .../content/pm/GosPackageStateFlag.java       |   4 +
- .../appprofiles/AppProfilesController.java    |  98 +++-----
+ .../appprofiles/AppProfilesController.java    | 101 ++++----
  .../appprofiles/AppProfilesService.java       |  31 ++-
  .../AppProfilesControllerTest.java            | 224 +++++++++++-------
- 4 files changed, 207 insertions(+), 150 deletions(-)
+ 4 files changed, 210 insertions(+), 150 deletions(-)
 
 diff --git a/core/java/android/content/pm/GosPackageStateFlag.java b/core/java/android/content/pm/GosPackageStateFlag.java
-index bb950ba5b..3496b6113 100644
+index bb950ba5b1bacb1db963fbdb3e375205c0a8c530..3496b611399497f4fc36bac53e00a7d7c281280c 100644
 --- a/core/java/android/content/pm/GosPackageStateFlag.java
 +++ b/core/java/android/content/pm/GosPackageStateFlag.java
 @@ -41,6 +41,9 @@ public interface GosPackageStateFlag {
@@ -65,7 +67,7 @@ index bb950ba5b..3496b6113 100644
      @Retention(RetentionPolicy.SOURCE)
      @interface Enum {}
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
-index 392552f9e..a6ec4c79c 100644
+index 392552f9e849341776f8cc49c9b14192f6b151d7..cb3ebc546e56c4818a73d1c11f3ed32783c34a89 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
 @@ -6,7 +6,6 @@ import com.android.server.appprofiles.AppProfilesStore.SlotRecord;
@@ -140,16 +142,19 @@ index 392552f9e..a6ec4c79c 100644
          }
  
          follow(reconciled);
-@@ -135,22 +125,27 @@ public final class AppProfilesController {
+@@ -135,22 +125,30 @@ public final class AppProfilesController {
          }
      }
  
 -    /** ObliviOS (ADR-371): gives a package of a slot the closed defaults and enables it. False leaves it disabled. */
 -    private boolean closeInSlot(AppProfileRecord rec, boolean wasRemoved) {
 +    /**
-+     * ObliviOS (ADR-371): an app of a slot runs only with its initial policies. One without the mark gets the closed defaults
-+     * first: a creation that was cut off, an install inside the slot, or scopes that a crash lost. When a step fails, or the
-+     * mark cannot be read, the app is switched off and keeps its profile, data and scopes; the next boot tries again.
++     * ObliviOS (ADR-371): an app of a slot without the mark gets the closed defaults before it is started: a creation that was
++     * cut off, an install inside the slot, or scopes that a crash lost. When a step fails, or the mark cannot be read, the app
++     * is switched off and keeps its profile, data and scopes; the next boot tries again.
++     *
++     * AP-AUD-40: this runs at a boot, and for a removal that is handled after the app is back. An app that is installed inside
++     * the slot runs without the closed defaults until one of them, or until createProfile makes a profile of it (AP-AUD-45).
 +     */
 +    private void startWithPolicies(String packageName, int slotUserId) {
          try {
@@ -181,7 +186,7 @@ index 392552f9e..a6ec4c79c 100644
          }
      }
  
-@@ -272,6 +267,7 @@ public final class AppProfilesController {
+@@ -272,6 +270,7 @@ public final class AppProfilesController {
              mPorts.applyInitialCompartmentsPolicy(packageName, slotUserId, compartmentsProfile);
              // AP-AUD-17: an earlier creation that failed can have switched it off, and an install does not switch it on.
              mPorts.setPackageEnabledInSlot(packageName, slotUserId, true);
@@ -189,7 +194,7 @@ index 392552f9e..a6ec4c79c 100644
  
              long profileId = nextUniqueId();
              record = new AppProfileRecord(
-@@ -299,7 +295,7 @@ public final class AppProfilesController {
+@@ -299,7 +298,7 @@ public final class AppProfilesController {
          }
          boolean gone = false;
          try {
@@ -198,7 +203,7 @@ index 392552f9e..a6ec4c79c 100644
          } catch (RuntimeException ignored) {
          }
          if (!gone) {
-@@ -330,7 +326,7 @@ public final class AppProfilesController {
+@@ -330,7 +329,7 @@ public final class AppProfilesController {
          if (rec == null) {
              throw new ServiceException(ERROR_NOT_FOUND, "Unknown profileId: " + profileId);
          }
@@ -207,7 +212,7 @@ index 392552f9e..a6ec4c79c 100644
              throw new ServiceException(ERROR_UNINSTALL_FAILED,
                      "Failed to uninstall " + rec.packageName + " from slot " + rec.slotUserId);
          }
-@@ -371,43 +367,25 @@ public final class AppProfilesController {
+@@ -371,43 +370,25 @@ public final class AppProfilesController {
          return apps != null && apps.isEmpty();
      }
  
@@ -258,7 +263,7 @@ index 392552f9e..a6ec4c79c 100644
          mPorts.removeCompartmentsPolicy(rec.packageName, rec.slotUserId);
          forget(rec);
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
-index 26cd157a8..89d6a3fca 100644
+index 26cd157a84929d7f5ae225bdfafeef7d96634668..89d6a3fca22bf3eef6eb385709cad1f87f2473d4 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 @@ -22,6 +22,7 @@ import android.content.pm.IPackageDeleteObserver;
@@ -315,7 +320,7 @@ index 26cd157a8..89d6a3fca 100644
          public boolean uninstallPackageFromSlot(String packageName, int slotUserId) {
              final IPackageManager ipm = AppGlobals.getPackageManager();
 diff --git a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
-index daa0a9c54..51e4be05a 100644
+index daa0a9c5435184caab187f91ad8110c3cbd1a046..51e4be05ad7db7964a699350267b552fc3451124 100644
 --- a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
 +++ b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
 @@ -54,6 +54,8 @@ public final class AppProfilesControllerTest {
@@ -655,6 +660,3 @@ index daa0a9c54..51e4be05a 100644
          removalHandledAfterReinstall();
          bootKeepsASlotThatCouldNotBeListed();
          readsDoNotWaitForAWrite();
--- 
-2.47.3
-

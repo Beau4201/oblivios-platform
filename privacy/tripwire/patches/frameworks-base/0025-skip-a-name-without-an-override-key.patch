@@ -1,4 +1,4 @@
-From 826151929cd4bc8090b5dc4fec62f5e734f60fa2 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 05:02:06 +0100
 Subject: [PATCH] tripwire: keep an unusual package name from ending the
@@ -12,12 +12,14 @@ Consumers: modeForUid is called by resolveDecoyMode only.
 Same pattern: resolvePackage and verifyPackageForUid already filter the names
 with validPackage; getAppDetail requires a valid name of its caller.
 Tests: the core test case failed with an IllegalArgumentException first.
+
+Patch-File: privacy/tripwire/0025-skip-a-name-without-an-override-key
 ---
  .../core/java/com/android/server/tripwire/DecoyPolicy.java   | 5 ++++-
  1 file changed, 4 insertions(+), 1 deletion(-)
 
 diff --git a/services/core/java/com/android/server/tripwire/DecoyPolicy.java b/services/core/java/com/android/server/tripwire/DecoyPolicy.java
-index 2ed0648..b5e27a6 100644
+index 2ed06488c6e3c0842d11663dda4b8f407c217ea0..b5e27a6b15927091e3220e0aceea8d975a759915 100644
 --- a/services/core/java/com/android/server/tripwire/DecoyPolicy.java
 +++ b/services/core/java/com/android/server/tripwire/DecoyPolicy.java
 @@ -174,7 +174,10 @@ public final class DecoyPolicy {
@@ -32,6 +34,3 @@ index 2ed0648..b5e27a6 100644
          }
          return mode;
      }
--- 
-2.47.3
-

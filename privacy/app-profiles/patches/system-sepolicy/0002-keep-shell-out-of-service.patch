@@ -1,20 +1,22 @@
-From 9be5b20d15659d1a9b99402d6b0710f236a98e6b Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 10 Dec 2026 06:31:40 +0100
 Subject: [PATCH] app-profiles: keep shell out of the service the policy
  forbids to apps
 
 shell is an app domain and its broad service_manager rule broke the neverallow. The service also needs a fuzzer exception entry.
+
+Patch-File: privacy/app-profiles/0002-keep-shell-out-of-service
 ---
  build/soong/service_fuzzer_bindings.go | 1 +
  private/shell.te                       | 2 ++
  2 files changed, 3 insertions(+)
 
 diff --git a/build/soong/service_fuzzer_bindings.go b/build/soong/service_fuzzer_bindings.go
-index 274983a..aad98f6 100644
+index 5fbd5c934dfbc16474e4467b08ab21fec6029d48..9d40359e5b06637ad5f06a08fdbcc40db57ffe33 100644
 --- a/build/soong/service_fuzzer_bindings.go
 +++ b/build/soong/service_fuzzer_bindings.go
-@@ -276,6 +276,7 @@ var (
+@@ -282,6 +282,7 @@ var (
  		"companiondevice":                                                      EXCEPTION_NO_FUZZER,
  		"communal":                                                             EXCEPTION_NO_FUZZER,
  		"compartments":                                                         EXCEPTION_NO_FUZZER,
@@ -23,10 +25,10 @@ index 274983a..aad98f6 100644
  		"platform_compat_native":                                               EXCEPTION_NO_FUZZER,
  		"connectivity":                                                         EXCEPTION_NO_FUZZER,
 diff --git a/private/shell.te b/private/shell.te
-index 94beba2..7aead48 100644
+index 9899e6e3bf0a76bf7cb489fc5eaabfbff63946e0..2ee2a8ff8ebbe0bcddbea93a012d25b9d4003c30 100644
 --- a/private/shell.te
 +++ b/private/shell.te
-@@ -383,6 +383,8 @@ allow shell {
+@@ -394,6 +394,8 @@ allow shell {
    service_manager_type
    -apex_service
    -compartments_service
@@ -35,6 +37,3 @@ index 94beba2..7aead48 100644
    -datamap_service
    -dnsresolver_service
    -gatekeeper_service
--- 
-2.47.3
-

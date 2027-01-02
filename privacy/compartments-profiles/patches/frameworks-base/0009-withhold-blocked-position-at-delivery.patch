@@ -1,4 +1,4 @@
-From 9ed59f888d2693ae6646cf72426a0d650ce382a7 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Sat, 31 Oct 2026 00:42:45 +0100
 Subject: [PATCH] compartments: withhold the position of a blocked app at
@@ -14,6 +14,8 @@ out. A stale gap resets the activity estimator. The passive fix listener is
 registered again after a failure. The place and cell data are read on the handler
 thread. The store limit is the size of the largest legal store. A new method
 getPersonaPlaceId returns the place a persona has now.
+
+Patch-File: privacy/compartments-profiles/0009-withhold-blocked-position-at-delivery
 ---
  core/java/android/os/SystemProperties.java    |  7 ++++
  .../compartments/ICompartmentsPolicy.aidl     |  6 +++
@@ -29,10 +31,10 @@ getPersonaPlaceId returns the place a persona has now.
  11 files changed, 164 insertions(+), 16 deletions(-)
 
 diff --git a/core/java/android/os/SystemProperties.java b/core/java/android/os/SystemProperties.java
-index 18b207a..3127968 100644
+index ec82390e42546d818a1cc853198d46af91929bcf..f5f94f485791ee3e425231bdce40a777c81a8489 100644
 --- a/core/java/android/os/SystemProperties.java
 +++ b/core/java/android/os/SystemProperties.java
-@@ -25,6 +25,7 @@ import android.util.Log;
+@@ -26,6 +26,7 @@ import android.util.Log;
  import android.util.MutableInt;
  
  import com.android.internal.annotations.GuardedBy;
@@ -40,7 +42,7 @@ index 18b207a..3127968 100644
  
  import dalvik.annotation.optimization.CriticalNative;
  import dalvik.annotation.optimization.FastNative;
-@@ -148,6 +149,9 @@ public class SystemProperties {
+@@ -146,6 +147,9 @@ public class SystemProperties {
      @SystemApi
      public static String get(@NonNull String key) {
          if (TRACK_KEY_ACCESS) onKeyAccess(key);
@@ -50,7 +52,7 @@ index 18b207a..3127968 100644
          return native_get(key);
      }
  
-@@ -164,6 +168,9 @@ public class SystemProperties {
+@@ -161,6 +165,9 @@ public class SystemProperties {
      @SystemApi
      public static String get(@NonNull String key, @Nullable String def) {
          if (TRACK_KEY_ACCESS) onKeyAccess(key);
@@ -61,7 +63,7 @@ index 18b207a..3127968 100644
      }
  
 diff --git a/core/java/com/android/internal/compartments/ICompartmentsPolicy.aidl b/core/java/com/android/internal/compartments/ICompartmentsPolicy.aidl
-index 8d10f2f..48da73b 100644
+index b9e1f8d564def788355f2dd01d31471cb74c5257..4007a07af1f5c2841ac88a4e02d040b83f3d66cb 100644
 --- a/core/java/com/android/internal/compartments/ICompartmentsPolicy.aidl
 +++ b/core/java/com/android/internal/compartments/ICompartmentsPolicy.aidl
 @@ -75,4 +75,10 @@ interface ICompartmentsPolicy {
@@ -76,7 +78,7 @@ index 8d10f2f..48da73b 100644
 +    int getPersonaPlaceId(String packageName);
  }
 diff --git a/core/java/com/android/internal/compartments/PersonaProcess.java b/core/java/com/android/internal/compartments/PersonaProcess.java
-index 0d474a4..54fb165 100644
+index fc66dbc2202842b2ec5f66719b64f3069a85e131..ccac957118d64b349c877aa85dce5ac9dfbc75a3 100644
 --- a/core/java/com/android/internal/compartments/PersonaProcess.java
 +++ b/core/java/com/android/internal/compartments/PersonaProcess.java
 @@ -82,6 +82,33 @@ public final class PersonaProcess {
@@ -114,7 +116,7 @@ index 0d474a4..54fb165 100644
       * Makes the default time zone of the process the one of the persona, when there is one and it is a time zone that this
       * system knows; otherwise the default is left as it is.
 diff --git a/services/core/java/com/android/server/compartments/ActivityEstimator.java b/services/core/java/com/android/server/compartments/ActivityEstimator.java
-index f527753..0b50120 100644
+index f5277537ba9ce2b11d14843e37b3144a175f5a1c..0b501206f6b30b656e5fcca547d2139500ede944 100644
 --- a/services/core/java/com/android/server/compartments/ActivityEstimator.java
 +++ b/services/core/java/com/android/server/compartments/ActivityEstimator.java
 @@ -3,8 +3,9 @@ package com.android.server.compartments;
@@ -142,7 +144,7 @@ index f527753..0b50120 100644
          Activity next = classify(speedMps, current);
          if (next == current) {
 diff --git a/services/core/java/com/android/server/compartments/CompartmentsInternal.java b/services/core/java/com/android/server/compartments/CompartmentsInternal.java
-index ed9aff3..3236f7c 100644
+index ed9aff312c5e4af4f4325c556bdbf7b8eec4d894..3236f7c936dd61ac6d253b9945ac0533ddf7c0c8 100644
 --- a/services/core/java/com/android/server/compartments/CompartmentsInternal.java
 +++ b/services/core/java/com/android/server/compartments/CompartmentsInternal.java
 @@ -12,6 +12,13 @@ public interface CompartmentsInternal {
@@ -160,7 +162,7 @@ index ed9aff3..3236f7c 100644
      final class PersonaView {
          public final int placeId;
 diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
-index 41e3c7d..9f86687 100644
+index 1b0d792c92d3923794cfad08655e969e60810944..701523c5ab4a4220faa768bfaf04273b3e357409 100644
 --- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 +++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 @@ -17,6 +17,7 @@ import android.os.Environment;
@@ -242,7 +244,7 @@ index 41e3c7d..9f86687 100644
          }
      }
  
-@@ -739,7 +761,9 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+@@ -767,7 +789,9 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
              if (!f.isFile() || f.length() > MAX_PLACES_BYTES) {
                  return null;
              }
@@ -253,7 +255,7 @@ index 41e3c7d..9f86687 100644
          } catch (IOException | RuntimeException e) {
              Slog.w(TAG, "no place data: " + e.getClass().getSimpleName());
              return null;
-@@ -785,6 +809,7 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+@@ -813,6 +837,7 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
          @Override
          public PersonaView personaFor(int uid) {
              PersonaFile table = mPersona;
@@ -261,7 +263,7 @@ index 41e3c7d..9f86687 100644
              if (table == null || !UserHandle.isApp(uid)) {
                  return null;
              }
-@@ -799,6 +824,17 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+@@ -827,6 +852,17 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
                              : new Track(placeId, new PersonaTrack(place.lat, place.lon), operatorOf(placeId)));
              return new PersonaView(placeId, place.lat, place.lon, place.timeZone, place.country, place.mcc, t.operator, t.track);
          }
@@ -279,7 +281,7 @@ index 41e3c7d..9f86687 100644
      }
  
      // ---------------------------------------------------------------- files
-@@ -809,7 +845,7 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+@@ -837,7 +873,7 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
                  return PolicyStore.EMPTY;
              }
              byte[] data = mPolicyFile.readFully();
@@ -289,7 +291,7 @@ index 41e3c7d..9f86687 100644
              Slog.w(TAG, "policy store unreadable, every app is Protected: " + e.getClass().getSimpleName());
              return PolicyStore.EMPTY;
 diff --git a/services/core/java/com/android/server/compartments/MirrorPlan.java b/services/core/java/com/android/server/compartments/MirrorPlan.java
-index e03d36a..8fe0481 100644
+index e03d36ac56c6ce2cf989147a267b34ae3f64c20e..8fe048121e7b1f977ebaec4ac71d038ab8f5cfdb 100644
 --- a/services/core/java/com/android/server/compartments/MirrorPlan.java
 +++ b/services/core/java/com/android/server/compartments/MirrorPlan.java
 @@ -231,6 +231,26 @@ final class MirrorPlan {
@@ -320,7 +322,7 @@ index e03d36a..8fe0481 100644
          return Profiles.sensorMode(p, v);
      }
 diff --git a/services/core/java/com/android/server/compartments/Places.java b/services/core/java/com/android/server/compartments/Places.java
-index 3743802..2034efd 100644
+index 37438028873b767c22e0a4233caa9c1c2d79ae89..2034efdf64ab5195abefccb74aeb4610042db4f1 100644
 --- a/services/core/java/com/android/server/compartments/Places.java
 +++ b/services/core/java/com/android/server/compartments/Places.java
 @@ -13,7 +13,7 @@ import java.util.regex.Pattern;
@@ -359,7 +361,7 @@ index 3743802..2034efd 100644
          return new Places(out);
      }
 diff --git a/services/core/java/com/android/server/compartments/PolicyStore.java b/services/core/java/com/android/server/compartments/PolicyStore.java
-index 87991ae..fce0ece 100644
+index 87991ae65e94ea0487bfd6e32f113259d3f8d41a..fce0eceb0261095c4ed4c335d15e41b016cfde59 100644
 --- a/services/core/java/com/android/server/compartments/PolicyStore.java
 +++ b/services/core/java/com/android/server/compartments/PolicyStore.java
 @@ -22,6 +22,12 @@ import java.util.regex.Pattern;
@@ -376,7 +378,7 @@ index 87991ae..fce0ece 100644
      /** Version 2 added the location class and the place of an app; a version 1 file reads with the new parts at their defaults. */
      private static final int VERSION = 2;
 diff --git a/services/core/java/com/android/server/location/gnss/GnssManagerService.java b/services/core/java/com/android/server/location/gnss/GnssManagerService.java
-index cd05565..9ccc221 100644
+index 02d5d3c197335d810d6470f41c2d1e4857359ce7..90780feb770e888c9d216cf2cc7c3e873f1cfa25 100644
 --- a/services/core/java/com/android/server/location/gnss/GnssManagerService.java
 +++ b/services/core/java/com/android/server/location/gnss/GnssManagerService.java
 @@ -284,10 +284,14 @@ public class GnssManagerService implements GnssNative.GnssAssistanceCallbacks {
@@ -397,10 +399,10 @@ index cd05565..9ccc221 100644
  
      /**
 diff --git a/services/core/java/com/android/server/location/provider/LocationProviderManager.java b/services/core/java/com/android/server/location/provider/LocationProviderManager.java
-index 439d7d4..7b51f52 100644
+index 313b07758f99b734a5f995bb85b3deb54f8b75a4..6f839e52edf5dff7e3ba7e88e258fac1d2149bb8 100644
 --- a/services/core/java/com/android/server/location/provider/LocationProviderManager.java
 +++ b/services/core/java/com/android/server/location/provider/LocationProviderManager.java
-@@ -1007,6 +1007,12 @@ public class LocationProviderManager extends
+@@ -1026,6 +1026,12 @@ public class LocationProviderManager extends
                  return null;
              }
  
@@ -413,7 +415,7 @@ index 439d7d4..7b51f52 100644
              // note app ops
              int op =
                      isOnlyBypassPermitted()
-@@ -1375,6 +1381,10 @@ public class LocationProviderManager extends
+@@ -1394,6 +1400,10 @@ public class LocationProviderManager extends
                      }
                      fineLocationResult = null;
                  }
@@ -424,7 +426,7 @@ index 439d7d4..7b51f52 100644
              }
  
              if (fineLocationResult != null) {
-@@ -1799,6 +1809,12 @@ public class LocationProviderManager extends
+@@ -1818,6 +1828,12 @@ public class LocationProviderManager extends
          }
      }
  
@@ -437,7 +439,7 @@ index 439d7d4..7b51f52 100644
      /**
       * ObliviOS (ADR-208): the persona of the caller, or null when it has none or the phone is in an emergency, when the real
       * position is what the user needs the app to have. The Compartments service decides who has a persona.
-@@ -1825,17 +1841,16 @@ public class LocationProviderManager extends
+@@ -1844,17 +1860,16 @@ public class LocationProviderManager extends
  
      /**
       * A copy of the fix at the place of the persona: the real displacement is kept, so speed, stops and bearing stay the real ones.
@@ -461,7 +463,7 @@ index 439d7d4..7b51f52 100644
          out.removeAltitude();
          out.removeVerticalAccuracy();
          out.removeMslAltitude();
-@@ -1891,7 +1906,11 @@ public class LocationProviderManager extends
+@@ -1908,7 +1923,11 @@ public class LocationProviderManager extends
                  return null;
              }
  
@@ -474,6 +476,3 @@ index 439d7d4..7b51f52 100644
              location = personaLocation(location, identity);
  
              // if delivering to the same process, make a copy of the location first (since
--- 
-2.56.0
-

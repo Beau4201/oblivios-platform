@@ -1,4 +1,4 @@
-From ca1e161e7132d12a8a63b14518bdbc74bb4ba5f4 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 18 Oct 2026 04:18:02 +0200
 Subject: [PATCH] sepolicy: hide the device colour and the country of origin
@@ -8,6 +8,8 @@ ro.boot.hardware.color and ro.boot.hardware.coo get their own type. Every
 domain except the apps and the app zygotes reads it, and so do the three
 platform app domains that use the values: SystemUI (platform_app), the
 launcher (priv_app) and Settings (system_app).
+
+Patch-File: privacy/linkability/0001-hide-device-colour-and-origin-country
 ---
  private/domain.te         | 5 +++++
  private/property.te       | 3 +++
@@ -15,7 +17,7 @@ launcher (priv_app) and Settings (system_app).
  3 files changed, 10 insertions(+), 1 deletion(-)
 
 diff --git a/private/domain.te b/private/domain.te
-index 94adb59..ab47a0a 100644
+index 94adb59470aa4dd828377f75748fad812b38a61b..ab47a0ac7f3c6001c516085530d9416cc8b210c6 100644
 --- a/private/domain.te
 +++ b/private/domain.te
 @@ -527,6 +527,11 @@ get_prop(domain, bootloader_prop)
@@ -31,7 +33,7 @@ index 94adb59..ab47a0a 100644
  get_prop(domain, build_prop)
  get_prop(domain, build_vendor_prop)
 diff --git a/private/property.te b/private/property.te
-index 9c270d1..b54251c 100644
+index 9c270d125356a4d5756ce9093d002e78930c0681..b54251ca7921c9096ad359f396e73262d6a40291 100644
 --- a/private/property.te
 +++ b/private/property.te
 @@ -120,6 +120,9 @@ system_restricted_prop(statsd_atoms_list_version_prop)
@@ -45,7 +47,7 @@ index 9c270d1..b54251c 100644
  system_restricted_prop(dumpstate_last_id_prop)
  system_restricted_prop(binary_transparency_prop)
 diff --git a/private/property_contexts b/private/property_contexts
-index 511e2ec..f67781a 100644
+index 511e2ece4c2318811cd2a564b26fcff8cb2f4860..f67781ad0dc3120c0eb976d6b2aa01c01bc55923 100644
 --- a/private/property_contexts
 +++ b/private/property_contexts
 @@ -1124,7 +1124,8 @@ ro.boot.boottime           u:object_r:bootloader_prop:s0 exact string
@@ -58,6 +60,3 @@ index 511e2ec..f67781a 100644
  ro.boot.hardware.sku       u:object_r:bootloader_prop:s0 exact string
  ro.boot.keymaster          u:object_r:bootloader_prop:s0 exact string
  ro.boot.mode               u:object_r:bootloader_prop:s0 exact string
--- 
-2.47.3
-

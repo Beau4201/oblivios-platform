@@ -1,4 +1,4 @@
-From 5d672c50ed992b7e5a10457d8bec82ba0cddb5c8 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 27 Dec 2026 14:22:09 +0100
 Subject: [PATCH] security: leave a locked Private Space out of the unused apps
@@ -30,6 +30,8 @@ is paused stays listed, as before.
 Tests: NamesOfTheLockedSpaceTest, in the package of the patch: the page,
 the number on the permission page and the source. No run reaches
 onCountUnusedApps, the device state service or the data sharing readers.
+
+Patch-File: privacy/private-space/0001-keep-locked-space-out-of-unused-apps
 ---
  .../permission/data/UnusedPackagesLiveData.kt | 31 +++++++++++++++++--
  .../service/DeviceStateAppFunctionService.kt  |  4 ++-
@@ -41,7 +43,7 @@ onCountUnusedApps, the device state service or the data sharing readers.
  7 files changed, 43 insertions(+), 6 deletions(-)
 
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/data/UnusedPackagesLiveData.kt b/PermissionController/src/com/android/permissioncontroller/permission/data/UnusedPackagesLiveData.kt
-index c6f7883..075922f 100644
+index c6f788364e735e225e883461015d8d6554e060a5..075922fbe618cd3fbcf9e60f8ef050432de1af1f 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/data/UnusedPackagesLiveData.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/data/UnusedPackagesLiveData.kt
 @@ -17,6 +17,7 @@
@@ -95,7 +97,7 @@ index c6f7883..075922f 100644
 +        }
 +}
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/service/DeviceStateAppFunctionService.kt b/PermissionController/src/com/android/permissioncontroller/permission/service/DeviceStateAppFunctionService.kt
-index b2c0ba9..c4c6f37 100644
+index b2c0ba99a73a2e1d110fa95aedb163314043a93a..c4c6f3795ee0c327d6ca104b69cbae1d4c927a57 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/service/DeviceStateAppFunctionService.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/service/DeviceStateAppFunctionService.kt
 @@ -57,6 +57,7 @@ import com.android.permissioncontroller.permission.data.AllPackageInfosLiveData
@@ -124,7 +126,7 @@ index b2c0ba9..c4c6f37 100644
                      UsageStatsLiveData[MAX_UNUSED_PERIOD_MILLIS].getInitializedValue() ?: emptyMap()
                  val allPackageInfos = AllPackageInfosLiveData.getInitializedValue()!!
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/service/PermissionControllerServiceModel.kt b/PermissionController/src/com/android/permissioncontroller/permission/service/PermissionControllerServiceModel.kt
-index 4de597a..68e5ac1 100644
+index 4de597a5566b951cadc7fa0754045bcf607f4120..68e5ac1392706c3c68d23b871ca346254234fcb0 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/service/PermissionControllerServiceModel.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/service/PermissionControllerServiceModel.kt
 @@ -38,6 +38,7 @@ import com.android.permissioncontroller.permission.data.SmartUpdateMediatorLiveD
@@ -145,7 +147,7 @@ index 4de597a..68e5ac1 100644
                  callback.accept(count ?: 0)
              }
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/service/v34/SafetyLabelChangesJobService.kt b/PermissionController/src/com/android/permissioncontroller/permission/service/v34/SafetyLabelChangesJobService.kt
-index 6266d11..5a6042c 100644
+index 6266d1154f47214b2dd45e8456702bf0bd47e2e3..5a6042c247cea3780a6fca755d7f32ce79fa4017 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/service/v34/SafetyLabelChangesJobService.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/service/v34/SafetyLabelChangesJobService.kt
 @@ -59,6 +59,7 @@ import com.android.permissioncontroller.R
@@ -165,7 +167,7 @@ index 6266d11..5a6042c 100644
                  packageToPermInfoEntry: Map.Entry<Pair<String, UserHandle>, AppPermGroupUiInfo> ->
                  val appPermGroupUiInfo = packageToPermInfoEntry.value
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/ui/model/ManageStandardPermissionsViewModel.kt b/PermissionController/src/com/android/permissioncontroller/permission/ui/model/ManageStandardPermissionsViewModel.kt
-index ee075de..9e91acd 100644
+index ee075de68abb6e41952aae20b81433c107888a5d..9e91acd2ffa038f353e84ea1e0af8faf2fbe5cae 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/ui/model/ManageStandardPermissionsViewModel.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/ui/model/ManageStandardPermissionsViewModel.kt
 @@ -37,6 +37,7 @@ import com.android.permissioncontroller.permission.data.PermGroupsPackagesLiveDa
@@ -187,7 +189,7 @@ index ee075de..9e91acd 100644
      @SuppressLint("NewApi")
      val allowedInteractorsCountLiveData =
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/ui/model/UnusedAppsViewModel.kt b/PermissionController/src/com/android/permissioncontroller/permission/ui/model/UnusedAppsViewModel.kt
-index 35b7412..54e8852 100644
+index 35b74128ca9262d964cc4c2c94e2ae370bb3d9cc..54e88522f37351a4a0656bea4df25d877d69a6e4 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/ui/model/UnusedAppsViewModel.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/ui/model/UnusedAppsViewModel.kt
 @@ -40,6 +40,7 @@ import com.android.permissioncontroller.permission.data.AllPackageInfosLiveData
@@ -208,7 +210,7 @@ index 35b7412..54e8852 100644
                  val categorizedApps = mutableMapOf<UnusedPeriod, MutableList<UnusedPackageInfo>>()
                  for (period in UnusedPeriod.allPeriods) {
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/ui/model/v34/AppDataSharingUpdatesViewModel.kt b/PermissionController/src/com/android/permissioncontroller/permission/ui/model/v34/AppDataSharingUpdatesViewModel.kt
-index e82c87c..d605b63 100644
+index e82c87c115a399dbdbe9f2c367b24bf5933a851c..d605b63119d4e5b8c5428ec118bb4149d477f7a4 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/ui/model/v34/AppDataSharingUpdatesViewModel.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/ui/model/v34/AppDataSharingUpdatesViewModel.kt
 @@ -36,6 +36,7 @@ import com.android.permissioncontroller.Constants.EXTRA_SESSION_ID
@@ -227,6 +229,3 @@ index e82c87c..d605b63 100644
              ?.filter {
                  packageToPermInfoEntry: Map.Entry<Pair<String, UserHandle>, AppPermGroupUiInfo> ->
                  val appPermGroupUiInfo = packageToPermInfoEntry.value
--- 
-2.47.3
-

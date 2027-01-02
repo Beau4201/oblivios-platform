@@ -1,4 +1,4 @@
-From 6f16c6b46cc931d50f9118eee2279c1c72a80773 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 02:51:23 +0100
 Subject: [PATCH] tripwire: leave the decoy out of the trash views of Files
@@ -15,15 +15,17 @@ Same pattern: the other listings already ask it; a by-id read goes through
 buildFile, which asks too.
 No run: no host harness for the provider; type-checked, with a planted
 error as the control.
+
+Patch-File: privacy/tripwire/0053-leave-the-decoy-out-of-the-trash-views
 ---
  .../internal/content/storage/FileSystemProvider.java      | 8 ++++++--
  1 file changed, 6 insertions(+), 2 deletions(-)
 
 diff --git a/core/java/com/android/internal/content/storage/FileSystemProvider.java b/core/java/com/android/internal/content/storage/FileSystemProvider.java
-index c93525e..70373ba 100644
+index 4baf89d77b239db244a801f0cdc242968d487953..dbae72cfe2dbdbdbb1bcca168756d9fb3fa15942 100644
 --- a/core/java/com/android/internal/content/storage/FileSystemProvider.java
 +++ b/core/java/com/android/internal/content/storage/FileSystemProvider.java
-@@ -736,7 +736,9 @@ public abstract class FileSystemProvider extends DocumentsProvider {
+@@ -1181,7 +1181,9 @@ public abstract class FileSystemProvider extends DocumentsProvider {
      private void includeTrashFiles(MatrixCursor result, File parent) throws FileNotFoundException  {
          for (File file : parent.listFiles()) {
              if (isTrashFile(file)) {
@@ -34,7 +36,7 @@ index c93525e..70373ba 100644
                  continue;
              }
              if (file.isDirectory()) {
-@@ -770,7 +772,9 @@ public abstract class FileSystemProvider extends DocumentsProvider {
+@@ -1215,7 +1217,9 @@ public abstract class FileSystemProvider extends DocumentsProvider {
                      final String data = cursor.getString(
                              cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DATA));
                      File file = new File(data);
@@ -45,6 +47,3 @@ index c93525e..70373ba 100644
                  }
              }
          }
--- 
-2.47.3
-

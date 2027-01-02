@@ -1,18 +1,19 @@
-From 017699ca0f2e6f31983babd2ecd750c6326490d9 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: oblivios <dev@invalid>
 Date: Thu, 17 Dec 2026 15:41:37 +0100
-Subject: [PATCH 30/32] gate notification channel callbacks on target user for
+Subject: [PATCH] gate notification channel callbacks on target user for
  private space
 
+Patch-File: privacy/private-space/0030-gate-notification-channel-callbacks-by-target-user
 ---
  .../notification/NotificationManagerService.java   | 14 ++++++++++----
  1 file changed, 10 insertions(+), 4 deletions(-)
 
 diff --git a/services/core/java/com/android/server/notification/NotificationManagerService.java b/services/core/java/com/android/server/notification/NotificationManagerService.java
-index dd1a47c..fe35150 100644
+index 60389cfa2eb8dc88eb84938edb103c3d0ba24a54..1764f9fca8ed1f849919ab819aa7ee71fa122128 100644
 --- a/services/core/java/com/android/server/notification/NotificationManagerService.java
 +++ b/services/core/java/com/android/server/notification/NotificationManagerService.java
-@@ -16195,9 +16195,12 @@ public class NotificationManagerService extends SystemService {
+@@ -16904,9 +16904,12 @@ public class NotificationManagerService extends SystemService {
              if (channel == null) {
                  return;
              }
@@ -27,7 +28,7 @@ index dd1a47c..fe35150 100644
                      continue;
                  }
  
-@@ -16218,9 +16221,12 @@ public class NotificationManagerService extends SystemService {
+@@ -16927,9 +16930,12 @@ public class NotificationManagerService extends SystemService {
              if (group == null) {
                  return;
              }
@@ -42,5 +43,3 @@ index dd1a47c..fe35150 100644
                      continue;
                  }
  
--- 
-2.47.3

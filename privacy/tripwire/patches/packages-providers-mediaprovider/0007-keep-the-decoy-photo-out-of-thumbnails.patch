@@ -1,4 +1,4 @@
-From 6f9448da6278ad45e3c12b1fe392b75f405f4cd7 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 05:26:18 +0100
 Subject: [PATCH] tripwire: keep the decoy photo out of document thumbnails
@@ -14,15 +14,17 @@ helpers run on the same thread.
 Same pattern: the query calls for documents, children, recents and search
 already open the platform view. No test reaches it: it needs a running
 MediaProvider.
+
+Patch-File: privacy/tripwire/0007-keep-the-decoy-photo-out-of-thumbnails
 ---
  src/com/android/providers/media/MediaDocumentsProvider.java | 3 ++-
  1 file changed, 2 insertions(+), 1 deletion(-)
 
 diff --git a/src/com/android/providers/media/MediaDocumentsProvider.java b/src/com/android/providers/media/MediaDocumentsProvider.java
-index 5d3e6b3..48398a1 100644
+index 7817ad297c3177a1b77ffa4bb8f5fa4de9c7d1ad..01f3b483c81ddf8adb5b71e89473b1dab617aadb 100644
 --- a/src/com/android/providers/media/MediaDocumentsProvider.java
 +++ b/src/com/android/providers/media/MediaDocumentsProvider.java
-@@ -1243,7 +1243,8 @@ public class MediaDocumentsProvider extends DocumentsProvider {
+@@ -1246,7 +1246,8 @@ public class MediaDocumentsProvider extends DocumentsProvider {
          final Ident ident = getIdentForDocId(docId);
  
          final long token = Binder.clearCallingIdentity();
@@ -32,6 +34,3 @@ index 5d3e6b3..48398a1 100644
              if (TYPE_IMAGES_BUCKET.equals(ident.type)) {
                  final long id = getImageForBucketCleared(ident.id);
                  return openOrCreateImageThumbnailCleared(id, sizeHint, signal);
--- 
-2.47.3
-

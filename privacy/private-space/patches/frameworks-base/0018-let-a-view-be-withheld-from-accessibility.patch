@@ -1,8 +1,9 @@
-From 6fac6ef50da1d5887409ade095bcf5365b1156a9 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: oblivios <dev@invalid>
 Date: Thu, 17 Dec 2026 05:16:28 +0100
-Subject: [PATCH 18/19] let a view be withheld from accessibility
+Subject: [PATCH] let a view be withheld from accessibility
 
+Patch-File: privacy/private-space/0018-let-a-view-be-withheld-from-accessibility
 ---
  .../AccessibilityInteractionController.java   |   5 +-
  core/java/android/view/View.java              |  57 ++++++-
@@ -10,10 +11,9 @@ Subject: [PATCH 18/19] let a view be withheld from accessibility
  core/java/android/widget/ToastPresenter.java  |   5 +
  .../view/accessibility/WithheldViewTest.java  | 161 ++++++++++++++++++
  5 files changed, 236 insertions(+), 2 deletions(-)
- create mode 100644 core/tests/coretests/src/android/view/accessibility/WithheldViewTest.java
 
 diff --git a/core/java/android/view/AccessibilityInteractionController.java b/core/java/android/view/AccessibilityInteractionController.java
-index 5261e8305..f13ca845e 100644
+index 5261e830549984c679caedea24ed356162339378..f13ca845ed2585c3e49b8ed6cbbec258461e71bd 100644
 --- a/core/java/android/view/AccessibilityInteractionController.java
 +++ b/core/java/android/view/AccessibilityInteractionController.java
 @@ -173,7 +173,10 @@ public final class AccessibilityInteractionController {
@@ -29,7 +29,7 @@ index 5261e8305..f13ca845e 100644
  
      private boolean isVisibleToAccessibilityService(View view) {
 diff --git a/core/java/android/view/View.java b/core/java/android/view/View.java
-index 4e910b69d..d68c647f4 100644
+index 4e910b69d1be763d9a990a62428a9b868d748860..d68c647f4715b1c38ad3faaf2d9f71cee10aacde 100644
 --- a/core/java/android/view/View.java
 +++ b/core/java/android/view/View.java
 @@ -9389,6 +9389,11 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
@@ -125,7 +125,7 @@ index 4e910b69d..d68c647f4 100644
          // marks them as significant parts of the UI. A visible view with a nulled title may send
          // a disappeared event.
 diff --git a/core/java/android/view/ViewGroup.java b/core/java/android/view/ViewGroup.java
-index 727e0763e..5122f4734 100644
+index 727e0763ef09d05c9dadec820cdf3d985d387be5..5122f473428a58cf3395b83b8b8774093318a70c 100644
 --- a/core/java/android/view/ViewGroup.java
 +++ b/core/java/android/view/ViewGroup.java
 @@ -2654,6 +2654,11 @@ public abstract class ViewGroup extends View implements ViewParent, ViewManager
@@ -153,7 +153,7 @@ index 727e0763e..5122f4734 100644
                          // Further restrict population of events to children based on accessibility
                          // importance and data sensitivity.  We intentionally consider the
 diff --git a/core/java/android/widget/ToastPresenter.java b/core/java/android/widget/ToastPresenter.java
-index efbf21da7..57cc0cffc 100644
+index efbf21da77da7896bcacd60b7f755ff6e1656c9d..57cc0cffc03078f50b70f0c09b12a2c5385752fc 100644
 --- a/core/java/android/widget/ToastPresenter.java
 +++ b/core/java/android/widget/ToastPresenter.java
 @@ -310,6 +310,11 @@ public class ToastPresenter {
@@ -170,7 +170,7 @@ index efbf21da7..57cc0cffc 100644
              return;
 diff --git a/core/tests/coretests/src/android/view/accessibility/WithheldViewTest.java b/core/tests/coretests/src/android/view/accessibility/WithheldViewTest.java
 new file mode 100644
-index 000000000..fffc0a573
+index 0000000000000000000000000000000000000000..fffc0a573a4ee76c5d3af2a4b4a6d6257af493bb
 --- /dev/null
 +++ b/core/tests/coretests/src/android/view/accessibility/WithheldViewTest.java
 @@ -0,0 +1,161 @@
@@ -335,6 +335,3 @@ index 000000000..fffc0a573
 +        });
 +    }
 +}
--- 
-2.47.3
-

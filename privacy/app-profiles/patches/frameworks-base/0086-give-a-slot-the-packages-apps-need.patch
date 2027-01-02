@@ -1,4 +1,4 @@
-From a1c41eba1e41e1aec30082a5e454f154186dc4da Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 27 Dec 2026 21:15:24 +0100
 Subject: [PATCH] fix: give a slot the system packages an app needs (PRF-033,
@@ -14,15 +14,20 @@ Doors: the four message providers, the stored-message calls of MmsServiceBroker,
 Kept: the restriction and the slot's setting oblivios_slot_sms_default_set, both kept by the system over a restart and gone with the user.
 Failures: a component that stays enabled stops the slot from starting, and removes a slot that is being made.
 States: new slot, existing slot after an update, running, removed.
+
+Patch-File: privacy/app-profiles/0086-give-a-slot-the-packages-apps-need
 ---
- .../com/android/server/MmsServiceBroker.java  | 28 +++---
- .../com/android/server/am/ProviderMap.java    |  8 +-
- .../appprofiles/AppProfilesService.java       | 99 +++++++++++++++----
- .../server/pm/UserSystemPackageInstaller.java | 18 +++-
- 4 files changed, 118 insertions(+), 35 deletions(-)
+ .../com/android/server/MmsServiceBroker.java  |  28 ++---
+ .../com/android/server/am/ProviderMap.java    |   8 +-
+ .../com/android/server/am/UserController.java |  12 +++
+ .../appprofiles/AppProfilesInternal.java      |   3 +
+ .../appprofiles/AppProfilesService.java       | 100 ++++++++++++++----
+ .../server/pm/UserSystemPackageInstaller.java |  18 +++-
+ .../android/server/am/UserControllerTest.java |  23 ++++
+ 7 files changed, 157 insertions(+), 35 deletions(-)
 
 diff --git a/services/core/java/com/android/server/MmsServiceBroker.java b/services/core/java/com/android/server/MmsServiceBroker.java
-index ea3f7e7..db6a477 100644
+index ea3f7e70279c455289a803e9098d31862b1fc3db..db6a477fef63d2a3b0e50c6f76db02016bcca3ac 100644
 --- a/services/core/java/com/android/server/MmsServiceBroker.java
 +++ b/services/core/java/com/android/server/MmsServiceBroker.java
 @@ -305,13 +305,15 @@ public class MmsServiceBroker extends SystemService {
@@ -135,7 +140,7 @@ index ea3f7e7..db6a477 100644
              }
              getServiceGuarded().setAutoPersisting(callingPkg, enabled);
 diff --git a/services/core/java/com/android/server/am/ProviderMap.java b/services/core/java/com/android/server/am/ProviderMap.java
-index 5e581b3..b85c43a 100644
+index 5e581b3e5cdc1726eee6f760254ff948715c4362..b85c43ad81cfe087a74ad824174d1bf7bc61a5bc 100644
 --- a/services/core/java/com/android/server/am/ProviderMap.java
 +++ b/services/core/java/com/android/server/am/ProviderMap.java
 @@ -91,7 +91,10 @@ public final class ProviderMap {
@@ -160,8 +165,52 @@ index 5e581b3..b85c43a 100644
      }
  
      ContentProviderRecord getProviderByClass(ComponentName name) {
+diff --git a/services/core/java/com/android/server/am/UserController.java b/services/core/java/com/android/server/am/UserController.java
+index 05250d21eca3c2291717a0315b2d6dbbcbd6e930..ee07614e69c9a49480018ee61ef4d7a531198929 100644
+--- a/services/core/java/com/android/server/am/UserController.java
++++ b/services/core/java/com/android/server/am/UserController.java
+@@ -149,6 +149,7 @@ import com.android.server.SystemService.UserCompletedEventType;
+ import com.android.server.SystemServiceManager;
+ import com.android.server.am.UserState.KeyEvictedCallback;
+ import com.android.server.am.psc.OomAdjuster;
++import com.android.server.appprofiles.AppProfilesInternal;
+ import com.android.server.locksettings.LockSettingsInternal;
+ import com.android.server.pm.UserJourneyLogger;
+ import com.android.server.pm.UserJourneyLogger.UserJourneySession;
+@@ -2388,6 +2389,17 @@ class UserController implements Handler.Callback {
+                 return false;
+             }
+ 
++            // ObliviOS (ADR-545): every start of a slot goes through here, the one with its parent
++            // too. A slot in which a component could not be disabled is not started, nor is any slot
++            // without the service that knows.
++            if (userInfo.isAppSlotProfile()) {
++                final AppProfilesInternal slots =
++                        LocalServices.getService(AppProfilesInternal.class);
++                if (slots == null || !slots.mayStartSlot(userId)) {
++                    Slogf.w(TAG, "Cannot start User #" + userId + ": its components are not restricted");
++                    return false;
++                }
++            }
+             // ObliviOS (DUR-105): the battery history takes no event of a decoy-type user's uids,
+             // whose timing would show the sessions of the decoy. Set before the user's processes
+             // start; it also lifts the mark from a user that reuses a removed decoy's id.
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesInternal.java b/services/core/java/com/android/server/appprofiles/AppProfilesInternal.java
+index 02fef2ecd5afa89bec5257e428c209629c8395c5..4abdcc206a8b7fdde19c90cb83ae927a1ccee83d 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesInternal.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesInternal.java
+@@ -15,6 +15,9 @@ public interface AppProfilesInternal {
+     /** Returns true iff {@code userId} is a registered APP_SLOT profile user. */
+     boolean isAppSlotUser(int userId);
+ 
++    /** ADR-545: false for a slot in which a component that a slot must not have may be enabled. */
++    boolean mayStartSlot(int userId);
++
+     /** Returns profile metadata for {@code (packageName, slotUserId)}, or null if absent. */
+     @Nullable
+     AppProfileInfo getProfile(String packageName, int slotUserId);
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
-index adca35b..c1ab19b 100644
+index adca35b1c07279f065bc7c8b55e2707ab7dd9d20..aa4033ee970ff6e563afd21b1326f62f926ef28d 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 @@ -11,6 +11,7 @@ import android.app.appprofiles.IAppProfilesService;
@@ -193,7 +242,7 @@ index adca35b..c1ab19b 100644
      private static final long PACKAGE_DELETE_TIMEOUT_MS = 15_000L;
  
 +    /**
-+     * ObliviOS (AP-REV-15, ADR-545): packages that a slot has for a part of what they are. Every component
++     * ObliviOS (ADR-545, AP-REV-15): packages that a slot has for a part of what they are. Every component
 +     * of them that is not named here is disabled in the slot. Settings is only the target of the owner's
 +     * {@code createContextAsUser} (AP-03). The contacts package gives a slot a call log of its own and no
 +     * contacts store, the owner's contacts are read instead. The telephony package gives it a message
@@ -325,7 +374,19 @@ index adca35b..c1ab19b 100644
      private void registerSlotPackageRemovalReceiver() {
          final IntentFilter filter = new IntentFilter(Intent.ACTION_PACKAGE_REMOVED);
          filter.addDataScheme("package");
-@@ -626,11 +682,12 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+@@ -551,6 +607,11 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+             return mController.isAppSlotUser(userId);
+         }
+ 
++        @Override
++        public boolean mayStartSlot(int userId) {
++            return !mUnrestrictedSlots.contains(userId);
++        }
++
+         @Override
+         public @Nullable AppProfileInfo getProfile(String packageName, int slotUserId) {
+             return toInfo(mController.getProfileInternal(packageName, slotUserId));
+@@ -626,11 +687,12 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
                  if (info == null) {
                      return -1;
                  }
@@ -339,19 +400,8 @@ index adca35b..c1ab19b 100644
                  return info.id;
              } catch (UserManager.CheckedUserOperationException e) {
                  Slog.w(TAG, "createAppSlotUser failed", e);
-@@ -640,6 +697,10 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
- 
-         @Override
-         public boolean startAndUnlockSlotUser(int slotUserId) {
-+            if (mUnrestrictedSlots.contains(slotUserId)) {
-+                Slog.e(TAG, "not starting slot " + slotUserId + ": its components are not restricted");
-+                return false;
-+            }
-             try {
-                 // Visible with its parent (PRF-022): a profile started in the background is not
-                 // visible, and the activity starter refuses to resume an activity of a user that
 diff --git a/services/core/java/com/android/server/pm/UserSystemPackageInstaller.java b/services/core/java/com/android/server/pm/UserSystemPackageInstaller.java
-index 561310a..eef39ab 100644
+index 561310a8dc79d24456a06a1abc4626ada06efded..eef39abed9b80fdbb83626cfd1eeeca60e48e557 100644
 --- a/services/core/java/com/android/server/pm/UserSystemPackageInstaller.java
 +++ b/services/core/java/com/android/server/pm/UserSystemPackageInstaller.java
 @@ -524,6 +524,11 @@ class UserSystemPackageInstaller {
@@ -386,6 +436,44 @@ index 561310a..eef39ab 100644
  
      @VisibleForTesting
      static @NonNull Set<String> resolveAppSlotAllowlist() {
--- 
-2.47.3
-
+diff --git a/services/tests/servicestests/src/com/android/server/am/UserControllerTest.java b/services/tests/servicestests/src/com/android/server/am/UserControllerTest.java
+index 464dec74a39427dcb8eb508ee8bd5c5991a8885b..014a029606a6356d740b271c9c67c7db064b1783 100644
+--- a/services/tests/servicestests/src/com/android/server/am/UserControllerTest.java
++++ b/services/tests/servicestests/src/com/android/server/am/UserControllerTest.java
+@@ -125,6 +125,7 @@ import com.android.internal.widget.LockPatternUtils;
+ import com.android.server.AlarmManagerInternal;
+ import com.android.server.FgThread;
+ import com.android.server.LocalServices;
++import com.android.server.appprofiles.AppProfilesInternal;
+ import com.android.server.SystemService;
+ import com.android.server.SystemServiceManager;
+ import com.android.server.am.UserController.UserAndLmkThreshold;
+@@ -290,6 +291,28 @@ public class UserControllerTest {
+         validateMockitoUsage();
+     }
+ 
++    /** ObliviOS (ADR-545): an app slot starts only when the service that closes slots allows it. */
++    @Test
++    public void testStartProfile_appSlot_onlyWhenItsServiceAllowsIt() {
++        setUpUser(TEST_USER_ID1, UserInfo.FLAG_PROFILE, /* preCreated= */ false,
++                UserManager.USER_TYPE_PROFILE_APP_SLOT);
++        LocalServices.removeServiceForTest(AppProfilesInternal.class);
++        assertWithMessage("a slot without the service")
++                .that(mUserController.startProfile(TEST_USER_ID1, true, null)).isFalse();
++
++        final AppProfilesInternal slots = mock(AppProfilesInternal.class);
++        LocalServices.addService(AppProfilesInternal.class, slots);
++        try {
++            assertWithMessage("a slot that is not closed")
++                    .that(mUserController.startProfile(TEST_USER_ID1, true, null)).isFalse();
++            when(slots.mayStartSlot(TEST_USER_ID1)).thenReturn(true);
++            assertWithMessage("a closed slot")
++                    .that(mUserController.startProfile(TEST_USER_ID1, true, null)).isTrue();
++        } finally {
++            LocalServices.removeServiceForTest(AppProfilesInternal.class);
++        }
++    }
++
+     @Test
+     public void testStartUser_foreground_notReady() {
+         var e = assertThrows(IllegalStateException.class,

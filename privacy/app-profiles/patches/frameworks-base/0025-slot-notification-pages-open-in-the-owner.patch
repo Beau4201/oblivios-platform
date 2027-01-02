@@ -1,4 +1,4 @@
-From 50c0dc9f6bb86e1470ef402f13247ddf49bdcba7 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 17 Dec 2026 19:31:56 +0100
 Subject: [PATCH] app-profiles: open the Settings pages of a slot app's
@@ -11,15 +11,16 @@ nothing catches. The notification, conversation and bundle pages take the
 app's uid from an extra and now open in the owner's Settings; app info and
 the overlay page would show the owner's copy and start nothing. Other
 intents keep the notification's user.
+
+Patch-File: privacy/app-profiles/0025-slot-notification-pages-open-in-the-owner
 ---
  .../statusbar/phone/AppSlotGutsRouting.java   | 31 +++++++++++++++++++
  .../StatusBarNotificationActivityStarter.java | 22 +++++++++++--
  2 files changed, 51 insertions(+), 2 deletions(-)
- create mode 100644 packages/SystemUI/src/com/android/systemui/statusbar/phone/AppSlotGutsRouting.java
 
 diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/phone/AppSlotGutsRouting.java b/packages/SystemUI/src/com/android/systemui/statusbar/phone/AppSlotGutsRouting.java
 new file mode 100644
-index 000000000..788d639bd
+index 0000000000000000000000000000000000000000..788d639bd6f6821496ce7e2a0c2c117cba118ba4
 --- /dev/null
 +++ b/packages/SystemUI/src/com/android/systemui/statusbar/phone/AppSlotGutsRouting.java
 @@ -0,0 +1,31 @@
@@ -55,7 +56,7 @@ index 000000000..788d639bd
 +    }
 +}
 diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusBarNotificationActivityStarter.java b/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusBarNotificationActivityStarter.java
-index 8e7021173..903ee3df4 100644
+index 8e70211730bf8083057c842ac7df27e390d3fc15..903ee3df42238cb8cd7e4bf91fe336198e718136 100644
 --- a/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusBarNotificationActivityStarter.java
 +++ b/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusBarNotificationActivityStarter.java
 @@ -32,12 +32,14 @@ import android.app.TaskStackBuilder;
@@ -121,6 +122,3 @@ index 8e7021173..903ee3df4 100644
      @Override
      public void startSettingsIntent(@NonNull View view, @NonNull SettingsIntent intentInfo) {
          startSettingsIntent(Expandable.fromView(view), intentInfo);
--- 
-2.47.3
-

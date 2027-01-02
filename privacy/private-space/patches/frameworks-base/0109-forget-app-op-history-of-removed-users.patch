@@ -11,6 +11,8 @@ Doors: the short and the long database, their caches and appops_accesses.xml. cl
 Kept: no new field. A removal that is cut off, a failed delete and a log that a reader keeps busy are done again at the next boot.
 Failures: an exception is logged and the next boot repeats the sweep. Open: an event that a reader or the write handler took out of the cache before the sweep and writes after it stays until the next boot.
 States: the id is still listed while the user is removed, so it is taken out by hand; an id that is in use again at the sweep loses its first events, never keeps old ones.
+
+Patch-File: privacy/private-space/0109-forget-app-op-history-of-removed-users
 ---
  .../server/appop/AppOpHistoryDbHelper.java    | 16 +++++++++
  .../server/appop/AppOpHistoryHelper.java      | 10 ++++++
@@ -22,7 +24,7 @@ States: the id is still listed while the user is removed, so it is taken out by 
  7 files changed, 114 insertions(+), 1 deletion(-)
 
 diff --git a/services/core/java/com/android/server/appop/AppOpHistoryDbHelper.java b/services/core/java/com/android/server/appop/AppOpHistoryDbHelper.java
-index f49b961..fb55480 100644
+index f49b9611955342a1a4cd32d8f429c0f9ebbab8a0..fb5548050cbc727b5446e7afef102109f9abd7e5 100644
 --- a/services/core/java/com/android/server/appop/AppOpHistoryDbHelper.java
 +++ b/services/core/java/com/android/server/appop/AppOpHistoryDbHelper.java
 @@ -24,6 +24,7 @@ import android.app.AppOpsManager;
@@ -63,7 +65,7 @@ index f49b961..fb55480 100644
          execSQL(sql, null);
      }
 diff --git a/services/core/java/com/android/server/appop/AppOpHistoryHelper.java b/services/core/java/com/android/server/appop/AppOpHistoryHelper.java
-index bd8d0c9..a4ac2ad 100644
+index bd8d0c9832c5ebf2fa835b2e19649c727debf29a..a4ac2ad440e136b738975bd649cf8152db3f7468 100644
 --- a/services/core/java/com/android/server/appop/AppOpHistoryHelper.java
 +++ b/services/core/java/com/android/server/appop/AppOpHistoryHelper.java
 @@ -45,6 +45,7 @@ import android.os.Handler;
@@ -98,7 +100,7 @@ index bd8d0c9..a4ac2ad 100644
          return timestamp / mQuantizationMillis * mQuantizationMillis;
      }
 diff --git a/services/core/java/com/android/server/appop/AppOpHistoryTable.java b/services/core/java/com/android/server/appop/AppOpHistoryTable.java
-index 8194ad9..8d2be8e 100644
+index 8194ad901a0a7ac26109fee15ca01e8c792ba45f..8d2be8ee9b12ef6b146502bb9126653d0830109d 100644
 --- a/services/core/java/com/android/server/appop/AppOpHistoryTable.java
 +++ b/services/core/java/com/android/server/appop/AppOpHistoryTable.java
 @@ -16,6 +16,8 @@
@@ -122,10 +124,10 @@ index 8194ad9..8d2be8e 100644
              + " FROM " + TABLE_NAME;
  
 diff --git a/services/core/java/com/android/server/appop/AppOpsService.java b/services/core/java/com/android/server/appop/AppOpsService.java
-index 55d1077..f17f6ba 100644
+index 94c661bd3e008d56d1fb026ff72c0a6097e12be7..60d49e26a18877113912585a192a0fc077b9b970 100644
 --- a/services/core/java/com/android/server/appop/AppOpsService.java
 +++ b/services/core/java/com/android/server/appop/AppOpsService.java
-@@ -1179,6 +1179,7 @@ public class AppOpsService extends IAppOpsService.Stub {
+@@ -1177,6 +1177,7 @@ public class AppOpsService extends IAppOpsService.Stub {
  
          mConstants.startMonitoring(mContext.getContentResolver());
          mHistoricalRegistry.systemReady(mContext.getContentResolver());
@@ -133,7 +135,7 @@ index 55d1077..f17f6ba 100644
  
          IntentFilter packageUpdateFilter = new IntentFilter();
          packageUpdateFilter.addAction(Intent.ACTION_PACKAGE_REPLACED);
-@@ -1269,10 +1270,32 @@ public class AppOpsService extends IAppOpsService.Stub {
+@@ -1267,10 +1268,32 @@ public class AppOpsService extends IAppOpsService.Stub {
                          initializeUserUidStates(user.id);
                      }
  
@@ -167,7 +169,7 @@ index 55d1077..f17f6ba 100644
      /**
       * Initialize uid state objects for state contained in the checking service.
       */
-@@ -7722,13 +7745,20 @@ public class AppOpsService extends IAppOpsService.Stub {
+@@ -7644,13 +7667,20 @@ public class AppOpsService extends IAppOpsService.Stub {
  
      @GuardedBy("this")
      private void removeUidsForUserLocked(int userHandle) {
@@ -189,7 +191,7 @@ index 55d1077..f17f6ba 100644
  
      private void checkSystemUid(String function) {
 diff --git a/services/core/java/com/android/server/appop/HistoricalRegistry.java b/services/core/java/com/android/server/appop/HistoricalRegistry.java
-index 9ee9fc0..9bd07af 100644
+index 9ee9fc0413e6ef51c7792cab1aceff3770c0fd8d..9bd07af648048ab233cf4b0038d47e65420c1cae 100644
 --- a/services/core/java/com/android/server/appop/HistoricalRegistry.java
 +++ b/services/core/java/com/android/server/appop/HistoricalRegistry.java
 @@ -700,6 +700,15 @@ public class HistoricalRegistry implements HistoricalRegistryInterface {
@@ -209,7 +211,7 @@ index 9ee9fc0..9bd07af 100644
      public void clearAllHistory() {
          if (isNotReadyOrDisabled()) {
 diff --git a/services/core/java/com/android/server/appop/HistoricalRegistryInterface.java b/services/core/java/com/android/server/appop/HistoricalRegistryInterface.java
-index 5e4fdb5..b527ba8 100644
+index 5e4fdb5679ca69ee000f0c4e4a868c748d068bd1..b527ba805404f78c01c91828b958fb1b747aca0d 100644
 --- a/services/core/java/com/android/server/appop/HistoricalRegistryInterface.java
 +++ b/services/core/java/com/android/server/appop/HistoricalRegistryInterface.java
 @@ -124,6 +124,14 @@ public interface HistoricalRegistryInterface {
@@ -228,7 +230,7 @@ index 5e4fdb5..b527ba8 100644
       * A periodic callback from {@link AppOpsService} to flush the in memory discrete
       * app op events to disk/database.
 diff --git a/services/tests/servicestests/src/com/android/server/appop/AppOpHistoryHelperTest.java b/services/tests/servicestests/src/com/android/server/appop/AppOpHistoryHelperTest.java
-index 667884d..e03deb4 100644
+index 667884df2e8b3759bda3807cfd2ebc7c7fcbc0fe..e03deb4c46baa95bbe24ab3929efd13f9ed2d61a 100644
 --- a/services/tests/servicestests/src/com/android/server/appop/AppOpHistoryHelperTest.java
 +++ b/services/tests/servicestests/src/com/android/server/appop/AppOpHistoryHelperTest.java
 @@ -23,6 +23,7 @@ import android.app.AppOpsManager;
@@ -286,6 +288,3 @@ index 667884d..e03deb4 100644
      private long getAccessTimeMillis(int hours, int minutes, int seconds) {
          Calendar calendar = Calendar.getInstance();
          calendar.set(Calendar.HOUR_OF_DAY, hours);
--- 
-2.47.3
-

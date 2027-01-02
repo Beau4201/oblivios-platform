@@ -1,10 +1,12 @@
-From a5d493391918eca05dda704a1ce176570d9b85fa Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 20 Dec 2026 20:27:36 +0100
 Subject: [PATCH] Evict delayed-locked Private Space CE key on Duress Unlock
  (PS-REV-51)
 
 In UserManagerService.LocalService.lockPrivateSpaceOnDuressAsync, also invoke setQuietModeEnabledAsync(..., alwaysLockImmediately=true) when quiet mode is already enabled if StorageManager.isCeStorageUnlocked(privateProfileUserId) is true (or fails to read). Also record UserState.forceLockOnStop in UserController.stopSingleUserLU when allowDelayedLocking is false so an immediate lock arriving during an in-flight delayed stop (STATE_STOPPING/STATE_SHUTDOWN) still evicts the CE key in finishUserStopped.
+
+Patch-File: privacy/private-space/0048-evict-delayed-locked-private-space-on-duress
 ---
  .../com/android/server/am/UserController.java | 17 ++++++++---
  .../java/com/android/server/am/UserState.java | 10 +++++++
@@ -12,10 +14,10 @@ In UserManagerService.LocalService.lockPrivateSpaceOnDuressAsync, also invoke se
  3 files changed, 48 insertions(+), 7 deletions(-)
 
 diff --git a/services/core/java/com/android/server/am/UserController.java b/services/core/java/com/android/server/am/UserController.java
-index 07473dcce..b6e00a4b1 100644
+index bd91982d8c1bfe486c4cecbe05c4e60b91108e73..c9dc0058ff20d4d2b6b8dd4bd3a98751b8b94f25 100644
 --- a/services/core/java/com/android/server/am/UserController.java
 +++ b/services/core/java/com/android/server/am/UserController.java
-@@ -1621,6 +1621,11 @@ class UserController implements Handler.Callback {
+@@ -1622,6 +1622,11 @@ class UserController implements Handler.Callback {
          if (keyEvictedCallback != null) {
              uss.mKeyEvictedCallbacks.add(keyEvictedCallback);
          }
@@ -27,7 +29,7 @@ index 07473dcce..b6e00a4b1 100644
  
          if (uss.state != UserState.STATE_STOPPING
                  && uss.state != UserState.STATE_SHUTDOWN) {
-@@ -1780,10 +1785,14 @@ class UserController implements Handler.Callback {
+@@ -1781,10 +1786,14 @@ class UserController implements Handler.Callback {
                  mUserLru.remove(Integer.valueOf(userId));
                  updateStartedUserArrayLU();
  
@@ -47,7 +49,7 @@ index 07473dcce..b6e00a4b1 100644
                  }
                  userIdToLock = updateUserToLockLU(userInfo, allowDelayedLocking);
 diff --git a/services/core/java/com/android/server/am/UserState.java b/services/core/java/com/android/server/am/UserState.java
-index 06687092c..b62943a13 100644
+index 06687092caea13bbaec9f22cc73027e9d06f8097..b62943a134a5530068bc448787e13a6d9162b0de 100644
 --- a/services/core/java/com/android/server/am/UserState.java
 +++ b/services/core/java/com/android/server/am/UserState.java
 @@ -63,6 +63,13 @@ public final class UserState {
@@ -75,10 +77,10 @@ index 06687092c..b62943a13 100644
  
      public static String stateToString(int state) {
 diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
-index 44c3a094a..6cdaeb123 100644
+index e55e3d0f1ec94e52e473d598dbf166b8042bc152..b2c59eff8529412cf3586e7c16b3592aa206a6e4 100644
 --- a/services/core/java/com/android/server/pm/UserManagerService.java
 +++ b/services/core/java/com/android/server/pm/UserManagerService.java
-@@ -10260,9 +10260,31 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -10264,9 +10264,31 @@ public class UserManagerService extends IUserManager.Stub {
  
          @Override
          public void lockPrivateSpaceOnDuressAsync(@UserIdInt int parentUserId) {
@@ -113,6 +115,3 @@ index 44c3a094a..6cdaeb123 100644
                  setQuietModeEnabledAsync(privateProfileUserId,
                          /* enableQuietMode */ true, /* target */ null,
                          mContext.getPackageName(),
--- 
-2.47.3
-

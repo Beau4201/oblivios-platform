@@ -1,20 +1,20 @@
-From a89b07cef1795b8764c56706eafb1c0a6e6b3cf2 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: oblivios <dev@invalid>
 Date: Wed, 16 Dec 2026 20:02:58 +0100
 Subject: [PATCH] skip private space in statsd user atoms
 
+Patch-File: privacy/private-space/0012-skip-private-space-in-statsd-user-atoms
 ---
  .../android/server/am/BroadcastQueueImpl.java |  4 +++
  .../android/server/pm/PrivateSpaceStats.java  | 34 +++++++++++++++++++
  .../android/server/pm/UserManagerService.java |  2 ++
  3 files changed, 40 insertions(+)
- create mode 100644 services/core/java/com/android/server/pm/PrivateSpaceStats.java
 
 diff --git a/services/core/java/com/android/server/am/BroadcastQueueImpl.java b/services/core/java/com/android/server/am/BroadcastQueueImpl.java
-index 9a270af..0079350 100644
+index 61180289b7c0ddbb088ff28e9cacf06f9717546b..0c9376e980a1d412a486e1328e890c8170dab544 100644
 --- a/services/core/java/com/android/server/am/BroadcastQueueImpl.java
 +++ b/services/core/java/com/android/server/am/BroadcastQueueImpl.java
-@@ -2619,6 +2619,10 @@ class BroadcastQueueImpl extends BroadcastQueue {
+@@ -2681,6 +2681,10 @@ class BroadcastQueueImpl extends BroadcastQueue {
              if (userInfo != null) {
                  userType = UserJourneyLogger.getUserTypeForStatsd(userInfo.userType);
              }
@@ -27,7 +27,7 @@ index 9a270af..0079350 100644
                      + " dispatchLatency:" + dispatchLatency
 diff --git a/services/core/java/com/android/server/pm/PrivateSpaceStats.java b/services/core/java/com/android/server/pm/PrivateSpaceStats.java
 new file mode 100644
-index 0000000..f13b227
+index 0000000000000000000000000000000000000000..f13b2274d8d7fb2b7e976a8a5c09f62809d1a461
 --- /dev/null
 +++ b/services/core/java/com/android/server/pm/PrivateSpaceStats.java
 @@ -0,0 +1,34 @@
@@ -66,10 +66,10 @@ index 0000000..f13b227
 +    }
 +}
 diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
-index 641c63e..100a9ca 100644
+index 204736e4df2b28d7bc3d4e589c3d6a68206998d3..102667ec1e932e1ad9c95584b6e429eccfa53487 100644
 --- a/services/core/java/com/android/server/pm/UserManagerService.java
 +++ b/services/core/java/com/android/server/pm/UserManagerService.java
-@@ -7338,6 +7338,8 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -7686,6 +7686,8 @@ public class UserManagerService extends IUserManager.Stub {
              } else {
                  users = getUsers(USER_FILTER_WITH_ALL_COMPLETE_USERS);
              }
@@ -78,6 +78,3 @@ index 641c63e..100a9ca 100644
  
              final int size = users.size();
              if (size > 1) {
--- 
-2.47.3
-

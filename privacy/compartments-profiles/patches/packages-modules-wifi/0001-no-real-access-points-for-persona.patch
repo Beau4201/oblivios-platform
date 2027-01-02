@@ -1,23 +1,24 @@
-From d70b529f1b0821a644623469426abf03678a6dff Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 30 Oct 2026 18:28:30 +0100
-Subject: [PATCH] wifi: show an app with a persona no access point of the real place
+Subject: [PATCH] wifi: show an app with a persona no access point of the real
+ place
 
 getScanResults and getMatchingScanResults return nothing for an app that has a persona (the persona file of the system server), and getConnectionInfo keeps the fine-location redaction for it. ADR-208.
+
+Patch-File: privacy/compartments-profiles/0001-no-real-access-points-for-persona
 ---
- .../com/android/server/wifi/PersonaFile.java  | 115 ++++++++++++++++++
- .../android/server/wifi/PersonaReader.java    |  87 +++++++++++++
+ .../com/android/server/wifi/PersonaFile.java  | 121 ++++++++++++++++++
+ .../android/server/wifi/PersonaReader.java    |  91 +++++++++++++
  .../android/server/wifi/WifiServiceImpl.java  |  15 ++-
- 3 files changed, 216 insertions(+), 1 deletion(-)
- create mode 100644 service/java/com/android/server/wifi/PersonaFile.java
- create mode 100644 service/java/com/android/server/wifi/PersonaReader.java
+ 3 files changed, 226 insertions(+), 1 deletion(-)
 
 diff --git a/service/java/com/android/server/wifi/PersonaFile.java b/service/java/com/android/server/wifi/PersonaFile.java
 new file mode 100644
-index 0000000..d444e42
+index 0000000000000000000000000000000000000000..5dc191a5deb7e7c47da9348af5761ca64a7dc359
 --- /dev/null
 +++ b/service/java/com/android/server/wifi/PersonaFile.java
-@@ -0,0 +1,115 @@
+@@ -0,0 +1,121 @@
 +// SPDX-License-Identifier: Apache-2.0
 +package com.android.server.wifi;
 +
@@ -67,7 +68,13 @@ index 0000000..d444e42
 +            }
 +            sorted.put(appId, place);
 +        }
-+        StringBuilder b = new StringBuilder(String.format("s %016x\n", salt));
++        // Sixteen hex digits, padded with zeros: String.format is refused by the Bluetooth build (AndroidFrameworkEfficientStrings).
++        String hex = Long.toHexString(salt);
++        StringBuilder b = new StringBuilder("s ");
++        for (int i = hex.length(); i < 16; i++) {
++            b.append('0');
++        }
++        b.append(hex).append('\n');
 +        for (Map.Entry<Integer, Integer> e : sorted.entrySet()) {
 +            b.append("p ").append(e.getKey()).append(' ').append(e.getValue()).append('\n');
 +        }
@@ -135,10 +142,10 @@ index 0000000..d444e42
 +}
 diff --git a/service/java/com/android/server/wifi/PersonaReader.java b/service/java/com/android/server/wifi/PersonaReader.java
 new file mode 100644
-index 0000000..cd677fd
+index 0000000000000000000000000000000000000000..d5dd2438bd77afcd591325ba784ed22ab3bb5a72
 --- /dev/null
 +++ b/service/java/com/android/server/wifi/PersonaReader.java
-@@ -0,0 +1,87 @@
+@@ -0,0 +1,91 @@
 +// SPDX-License-Identifier: Apache-2.0
 +package com.android.server.wifi;
 +
@@ -156,7 +163,8 @@ index 0000000..cd677fd
 + * Bluetooth app each have a copy of this class and of {@link PersonaFile}, and ask which place an app is in. The rules are those
 + * of the sensor service for {@code sensor_modes}: the file is opened without following a link, it must be a regular file owned
 + * by the system user and not writable by group or others, it must not be larger than {@link #MAX_BYTES}, and it is parsed
-+ * strictly. A file that cannot be used means no persona for anyone (the answer is 0, the real data). The file is looked at
++ * strictly. A file that cannot be used keeps the table that was last read (a file that is unreadable for a moment must not
++ * give every Isolated app the real data); before a first table is read the answer is 0, no persona. The file is looked at
 + * again at most once a second, however often the question is asked.
 + */
 +public final class PersonaReader {
@@ -187,7 +195,10 @@ index 0000000..cd677fd
 +
 +    synchronized int placeOf(int uid, long nowMs) {
 +        if (!mLoaded || nowMs - mLoadedAtMs >= INTERVAL_MS) {
-+            mFile = load();
++            PersonaFile fresh = load();
++            if (fresh != null) {
++                mFile = fresh;  // a file that cannot be used now leaves the last table in force: it is never read as "no persona"
++            }
 +            mLoadedAtMs = nowMs;
 +            mLoaded = true;
 +        }
@@ -227,10 +238,10 @@ index 0000000..cd677fd
 +    }
 +}
 diff --git a/service/java/com/android/server/wifi/WifiServiceImpl.java b/service/java/com/android/server/wifi/WifiServiceImpl.java
-index 249c1ce..341d9bd 100644
+index 5e189628164daa7fca507c6eab99edb18d9309a3..b98644d95d0ead229578fa1fdda3f5bd6fc7eb25 100644
 --- a/service/java/com/android/server/wifi/WifiServiceImpl.java
 +++ b/service/java/com/android/server/wifi/WifiServiceImpl.java
-@@ -378,6 +378,8 @@ public class WifiServiceImpl extends IWifiManager.Stub {
+@@ -391,6 +391,8 @@ public class WifiServiceImpl extends IWifiManager.Stub {
      private final FrameworkFacade mFrameworkFacade;
  
      private final WifiPermissionsUtil mWifiPermissionsUtil;
@@ -239,7 +250,7 @@ index 249c1ce..341d9bd 100644
  
      private final TetheredSoftApTracker mTetheredSoftApTracker;
  
-@@ -5422,7 +5424,10 @@ public class WifiServiceImpl extends IWifiManager.Stub {
+@@ -5630,7 +5632,10 @@ public class WifiServiceImpl extends IWifiManager.Stub {
                      Log.v(TAG, "Clearing REDACT_FOR_ACCESS_FINE_LOCATION for " + callingPackage
                              + "(uid=" + uid + ")");
                  }
@@ -251,7 +262,7 @@ index 249c1ce..341d9bd 100644
              } catch (SecurityException ignored) {
                  if (mVerboseLoggingEnabled) {
                      Log.v(TAG, "Keeping REDACT_FOR_ACCESS_FINE_LOCATION:" + ignored);
-@@ -5468,6 +5473,10 @@ public class WifiServiceImpl extends IWifiManager.Stub {
+@@ -5774,6 +5779,10 @@ public class WifiServiceImpl extends IWifiManager.Stub {
          try {
              mWifiPermissionsUtil.enforceCanAccessScanResults(callingPackage, callingFeatureId,
                      uid, null);
@@ -262,7 +273,7 @@ index 249c1ce..341d9bd 100644
              List<ScanResult> scanResults = mWifiThreadRunner.call(
                      mScanRequestProxy::getScanResults, Collections.emptyList(),
                      TAG + "#getScanResults");
-@@ -5552,6 +5561,10 @@ public class WifiServiceImpl extends IWifiManager.Stub {
+@@ -5862,6 +5871,10 @@ public class WifiServiceImpl extends IWifiManager.Stub {
          try {
              mWifiPermissionsUtil.enforceCanAccessScanResults(callingPackage, callingFeatureId,
                      uid, null);
@@ -273,6 +284,3 @@ index 249c1ce..341d9bd 100644
  
              return mWifiThreadRunner.call(
                      () -> {
--- 
-2.56.0
-

@@ -1,4 +1,4 @@
-From 87786382372f95ad8afd6fb89ab52b3cea9baa46 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 22:02:45 +0100
 Subject: [PATCH] compartments: say what the written table holds after a
@@ -8,12 +8,14 @@ Comments only.
 
 Consumers: none, no code line changes.
 Same pattern: the other comments of mWritten and of the holding file were read and hold.
+
+Patch-File: privacy/compartments-profiles/0072-say-what-the-written-table-holds
 ---
  .../server/compartments/CompartmentsPolicyService.java   | 9 +++++----
  1 file changed, 5 insertions(+), 4 deletions(-)
 
 diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
-index 1b32dd3..8d491b1 100644
+index 1b32dd34be26ea1f8808e4e4310b79c47c3ab8e4..8d491b10e30220634965400fdf21948c8528288d 100644
 --- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 +++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 @@ -142,7 +142,8 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
@@ -39,6 +41,3 @@ index 1b32dd3..8d491b1 100644
       */
      private void takeFromUncovered(PolicyStore next) {
          try {
--- 
-2.47.3
-

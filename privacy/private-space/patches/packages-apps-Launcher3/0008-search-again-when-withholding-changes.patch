@@ -1,4 +1,4 @@
-From 882802f335d47fa570da966a4079d9dafa3b5549 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 23 Dec 2026 19:26:36 +0100
 Subject: [PATCH] security: run a shown search again when the withholding
@@ -15,14 +15,16 @@ onAttachedToWindow and onDetachedFromWindow; reapplyProfileViews now also runs
 when the first service starts, which applies the same views again.
 Same pattern: the open task switcher is PS-REV-109; the drawer's counts are
 computed when they are read.
+
+Patch-File: privacy/private-space/0008-search-again-when-withholding-changes
 ---
  .../launcher3/uioverrides/SystemApiWrapper.kt | 23 +++++++++++++++----
- .../search/AppsSearchContainerLayout.java     |  7 ++++++
+ .../search/AppsSearchContainerLayout.java     |  8 +++++++
  .../android/launcher3/util/ApiWrapper.java    | 12 ++++++++++
- 3 files changed, 37 insertions(+), 5 deletions(-)
+ 3 files changed, 38 insertions(+), 5 deletions(-)
 
 diff --git a/quickstep/src/com/android/launcher3/uioverrides/SystemApiWrapper.kt b/quickstep/src/com/android/launcher3/uioverrides/SystemApiWrapper.kt
-index 74be6a2..c662337 100644
+index 74be6a2ff9bfb0f6c6da0548d77d92e24f9263c5..c662337354228f4c0ee0e02777a4b9cbfb59ade2 100644
 --- a/quickstep/src/com/android/launcher3/uioverrides/SystemApiWrapper.kt
 +++ b/quickstep/src/com/android/launcher3/uioverrides/SystemApiWrapper.kt
 @@ -57,6 +57,7 @@ import com.android.launcher3.util.StartActivityParams
@@ -77,7 +79,7 @@ index 74be6a2..c662337 100644
  
      override fun getPersons(si: ShortcutInfo) = si.persons ?: Utilities.EMPTY_PERSON_ARRAY
 diff --git a/src/com/android/launcher3/allapps/search/AppsSearchContainerLayout.java b/src/com/android/launcher3/allapps/search/AppsSearchContainerLayout.java
-index 47d3f82..3603e8b 100644
+index 47d3f82d94a1c8d422703c2669f8750fbfe09c4a..b1c413baa5cf8d099bfb4de8c2bdb2afbe23f9e4 100644
 --- a/src/com/android/launcher3/allapps/search/AppsSearchContainerLayout.java
 +++ b/src/com/android/launcher3/allapps/search/AppsSearchContainerLayout.java
 @@ -45,6 +45,7 @@ import com.android.launcher3.allapps.AllAppsStore;
@@ -88,18 +90,19 @@ index 47d3f82..3603e8b 100644
  import com.android.launcher3.views.ActivityContext;
  
  import java.util.ArrayList;
-@@ -59,6 +60,10 @@ public class AppsSearchContainerLayout extends ExtendedEditText
+@@ -59,6 +60,11 @@ public class AppsSearchContainerLayout extends ExtendedEditText
  
      private boolean mIsSearchSessionActive = false;
  
 +    // ObliviOS (ADR-502): a shown search is run again when the services or a space's switch
 +    // changed, so that it holds what a new search would (PS-REV-108).
-+    private final Runnable mOnWithheldChange = this::onAppsUpdated;
++    // Told on the main thread; posted, because the window of a taskbar may have a thread of its own.
++    private final Runnable mOnWithheldChange = () -> post(this::onAppsUpdated);
 +
      private final ActivityContext mLauncher;
      private final AllAppsSearchBarController mSearchBarController;
      private final SpannableStringBuilder mSearchQueryBuilder;
-@@ -121,12 +126,14 @@ public class AppsSearchContainerLayout extends ExtendedEditText
+@@ -121,12 +127,14 @@ public class AppsSearchContainerLayout extends ExtendedEditText
      protected void onAttachedToWindow() {
          super.onAttachedToWindow();
          mAppsView.getAppsStore().addUpdateListener(this);
@@ -115,7 +118,7 @@ index 47d3f82..3603e8b 100644
  
      @Override
 diff --git a/src/com/android/launcher3/util/ApiWrapper.java b/src/com/android/launcher3/util/ApiWrapper.java
-index 052bd6a..101d0f9 100644
+index 052bd6a92fff14537c25a25fc71e4e0e87a13b30..101d0f95e56f89b9a7cf8f2483e01df60a246539 100644
 --- a/src/com/android/launcher3/util/ApiWrapper.java
 +++ b/src/com/android/launcher3/util/ApiWrapper.java
 @@ -132,6 +132,18 @@ public class ApiWrapper {
@@ -137,6 +140,3 @@ index 052bd6a..101d0f9 100644
      private Intent createMarketIntent(String packageName) {
          return new Intent(Intent.ACTION_VIEW)
                  .setData(new Uri.Builder()
--- 
-2.47.3
-

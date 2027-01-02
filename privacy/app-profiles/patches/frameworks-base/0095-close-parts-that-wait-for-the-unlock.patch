@@ -1,4 +1,4 @@
-From ab8d0a6cea06fc4fa3ea0efd2d5e62c787d4fdda Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Mon, 28 Dec 2026 02:44:16 +0100
 Subject: [PATCH] fix: close a slot's parts that run only after the unlock
@@ -18,12 +18,14 @@ Same pattern: the other package queries of the service ask for a package or an
 app and no component, which the flags do not filter.
 Failures: unchanged, a package that cannot be read leaves the slot closed.
 Tests: AppProfilesServiceWalk, kept in the patch package.
+
+Patch-File: privacy/app-profiles/0095-close-parts-that-wait-for-the-unlock
 ---
  .../com/android/server/appprofiles/AppProfilesService.java  | 6 +++++-
  1 file changed, 5 insertions(+), 1 deletion(-)
 
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
-index f9e6aef..67b2158 100644
+index f9e6aef1726c6d15dc482aa9118df39183b6976d..67b215853877e208a8911ef99b655f3eb21cb4a9 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 @@ -252,10 +252,14 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
@@ -42,6 +44,3 @@ index f9e6aef..67b2158 100644
              if (info == null) {
                  Slog.w(TAG, packageName + " is not installed in slot " + slotUserId);
                  return true;
--- 
-2.47.3
-

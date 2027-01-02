@@ -1303,3 +1303,41 @@ package and does not compile against a tree of an older tag; it was not run.
 `art` `0003` hides `USER_REMOVAL_CLEANUP_DELAY_MS` of `DexUseManagerLocal` with `@Hide`, as upstream does for the other
 constants of that file; the API check of ART refused the javadoc tag. Landed as `836195d863`; the `lynx` image
 build `2027010101` of the same day passed with it. Not run on a device.
+
+## Folded patches
+
+Folded by the conversion to git branches on 2026122600 (ADR-575); `-`: a later patch took all of it back, so neither
+is left. A number above that is listed here names a file that is gone; `retired-patches.tsv` holds the whole list.
+
+| Gone | Now in |
+|---|---|
+| `patches/frameworks-base/0034-serve-tripwire-decoys-to-a-private-space.patch` | `patches/frameworks-base/0027-exclude-private-space-from-tripwire.patch` |
+| `patches/frameworks-base/0077-empty-list-for-unrelated-user.patch` | `patches/frameworks-base/0061-launcher-calls-hide-the-profile.patch` |
+| `patches/frameworks-base/0086-borrow-archived-icon-only-in-profile-group.patch` | `patches/frameworks-base/0073-no-archived-icon-of-hidden-profile.patch` |
+| `patches/frameworks-base/0090-tell-only-own-grant-about-hidden-profile.patch` | `patches/frameworks-base/0084-answer-full-uri-check-as-for-unused-id.patch` |
+| `patches/frameworks-base/0093-refuse-service-screenshot-of-open-space.patch` | `patches/frameworks-base/0083-leave-launcher-out-of-service-captures.patch` |
+| `patches/frameworks-base/0098-editor-user-only-from-its-request.patch` | `patches/frameworks-base/0096-reply-to-a-space-is-its-client.patch` |
+| `patches/frameworks-base/0100-drop-lookup-that-did-nothing.patch` | `patches/frameworks-base/0079-close-further-existence-oracles.patch` |
+| `patches/frameworks-base/0101-private-compute-plain-lookup.patch` | `patches/frameworks-base/0079-close-further-existence-oracles.patch` |
+| `patches/frameworks-base/0108-make-visibility-check-private-again.patch` | `patches/frameworks-base/0106-native-package-query-of-hidden-user.patch` |
+| `patches/frameworks-base/0119-clear-log-unnoticed-by-an-app.patch` | `patches/frameworks-base/0116-empty-log-when-a-space-stops.patch` |
+| `patches/frameworks-base/0121-try-a-failed-log-clear-again.patch` | `patches/frameworks-base/0116-empty-log-when-a-space-stops.patch` |
+| `patches/frameworks-base/0123-check-each-part-of-the-log-clear.patch` | `patches/frameworks-base/0116-empty-log-when-a-space-stops.patch` |
+| `patches/frameworks-base/0124-clear-log-after-a-system-crash.patch` | `patches/frameworks-base/0116-empty-log-when-a-space-stops.patch` |
+| `patches/frameworks-base/0125-ask-logd-over-binder.patch` | `patches/frameworks-base/0116-empty-log-when-a-space-stops.patch` |
+| `patches/frameworks-base/0126-close-log-viewer-of-the-first-user.patch` | `patches/frameworks-base/0116-empty-log-when-a-space-stops.patch` |
+| `patches/frameworks-base/0127-keep-lines-of-other-home-apps.patch` | `patches/frameworks-base/0116-empty-log-when-a-space-stops.patch` |
+| `patches/frameworks-base/0129-clear-home-lines-at-each-restart.patch` | `patches/frameworks-base/0116-empty-log-when-a-space-stops.patch` |
+| `patches/frameworks-base/0140-release-the-overlay-holder.patch` | `patches/frameworks-base/0080-attach-window-overlay-through-holder.patch` |
+| `patches/frameworks-base/0149-keep-the-space-answer-after-removal.patch` | `patches/frameworks-base/0145-ask-about-a-space-at-a-package-failure.patch` |
+| `patches/packages-apps-Launcher3/0010-search-again-on-the-views-thread.patch` | `patches/packages-apps-Launcher3/0008-search-again-when-withholding-changes.patch` |
+| `patches/packages-apps-Launcher3/0011-withhold-bottom-view-of-the-space.patch` | `patches/packages-apps-Launcher3/0004-report-as-if-the-space-is-absent.patch` |
+| `patches/packages-apps-Settings/0006-guard-null-private-space-handle-in-ps-bool-pref.patch` | `patches/packages-apps-Settings/0002-add-private-space-calls-and-sms-switch.patch` |
+| `patches/packages-modules-StatsD/0003-keep-no-atom.patch` | `patches/packages-modules-StatsD/0001-hand-out-no-statsd-data-on-user-builds.patch` |
+| `patches/packages-modules-permission/0006-keep-two-more-dialogs-open.patch` | `patches/packages-modules-permission/0004-close-pages-that-showed-the-space.patch` |
+| `patches/packages-modules-permission/0010-count-no-lock-as-an-answer.patch` | `patches/packages-modules-permission/0004-close-pages-that-showed-the-space.patch` |
+| `patches/packages-modules-permission/0014-say-what-a-lock-leaves-open.patch` | `patches/packages-modules-permission/0004-close-pages-that-showed-the-space.patch` |
+| `patches/packages-modules-permission/0018-log-no-app-of-a-removed-user.patch` | `patches/packages-modules-permission/0017-answer-for-a-removed-user.patch` |
+| `patches/packages-modules-permission/0020-no-context-of-a-user-seen-before.patch` | `patches/packages-modules-permission/0017-answer-for-a-removed-user.patch` |
+| `patches/packages-modules-permission/0023-mark-unused-context-of-log.patch` | `patches/packages-modules-permission/0009-store-no-log-lines.patch` |
+| `patches/packages-modules-permission/0024-follow-moved-request-dialog.patch` | `patches/packages-modules-permission/0004-close-pages-that-showed-the-space.patch` |

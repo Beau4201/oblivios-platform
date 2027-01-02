@@ -1,8 +1,8 @@
-From 636b334ccaff815a6b133238c39afa176e582d30 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 05:45:38 +0100
-Subject: [PATCH 7/8] security: a favorite call writes only single items the
- caller may reach (AP-REV-31)
+Subject: [PATCH] security: a favorite call writes only single items the caller
+ may reach (AP-REV-31)
 
 markIsFavorite checked only the collection and then updated every URI as MediaProvider, so it
 wrote the favorite flag on an app profile slot's media from the owner and the reverse. Each URI
@@ -19,15 +19,17 @@ maybeRemoveOwnerPackageForFuseRename, openFileCommon, queryInternal, updateAllow
 updateDatabaseForFuseRename, updateInternal.
 Checked: javac of MediaProvider.java against the emulator module jar, with all patches of this
 set applied. No run of the behavior.
+
+Patch-File: privacy/app-profiles/0007-favorite-single-items
 ---
  .../android/providers/media/MediaProvider.java   | 16 ++++++++++++++++
  1 file changed, 16 insertions(+)
 
 diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
-index 0788dde..1453a74 100644
+index c40cd31ee94dcb904b0ef7aa49260634618c5f5a..df126c74bdff00005c2fd0b18dcd3ee7f0e5562c 100644
 --- a/src/com/android/providers/media/MediaProvider.java
 +++ b/src/com/android/providers/media/MediaProvider.java
-@@ -8844,6 +8844,22 @@ public class MediaProvider extends ContentProvider {
+@@ -9196,6 +9196,22 @@ public class MediaProvider extends ContentProvider {
              }
          }
  
@@ -50,6 +52,3 @@ index 0788dde..1453a74 100644
          final ContentValues values = new ContentValues();
          if (areFavorites) {
              values.put(MediaColumns.IS_FAVORITE, 1);
--- 
-2.47.3
-

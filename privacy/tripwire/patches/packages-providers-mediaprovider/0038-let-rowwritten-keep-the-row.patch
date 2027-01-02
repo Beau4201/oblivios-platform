@@ -1,4 +1,4 @@
-From b700933633304029016c6eda38acd86a44847e98 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 18:12:51 +0100
 Subject: [PATCH] tripwire: let rowWritten alone keep the row of the photo
@@ -34,16 +34,18 @@ Failures: when the row cannot be added, the photo stays without one and is
 left out by its path, as before.
 Tests: media-bait/test/real.py of oblivios-platform, attack:diedBeforeTheRow,
 attack:diedAfterACopy and the walks.
+
+Patch-File: privacy/tripwire/0038-let-rowwritten-keep-the-row
 ---
  .../providers/media/MediaProvider.java        |  9 +++---
  .../android/providers/media/TripwireBait.java | 28 +++----------------
  2 files changed, 9 insertions(+), 28 deletions(-)
 
 diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
-index adcc8dd..9f758bc 100644
+index ccc2f69f49a1157598cbe05b8bbecf01efab381a..b7d901787ff50fbda565e7e3af4e6b113b5506f9 100644
 --- a/src/com/android/providers/media/MediaProvider.java
 +++ b/src/com/android/providers/media/MediaProvider.java
-@@ -2564,10 +2564,11 @@ public class MediaProvider extends ContentProvider {
+@@ -2624,10 +2624,11 @@ public class MediaProvider extends ContentProvider {
      /** ObliviOS (ADR-520): what the decoy photo asks of the media database, as this provider itself. */
      private final class TripwireMedia implements TripwireBait.Media {
          @Override
@@ -60,7 +62,7 @@ index adcc8dd..9f758bc 100644
  
          @Override
 diff --git a/src/com/android/providers/media/TripwireBait.java b/src/com/android/providers/media/TripwireBait.java
-index 8cc4a74..8e1bd07 100644
+index 8cc4a74ac99640c8f3f2e16a5cb27601648f7738..8e1bd0791fcaf522c4de1b72553e7145df9ab829 100644
 --- a/src/com/android/providers/media/TripwireBait.java
 +++ b/src/com/android/providers/media/TripwireBait.java
 @@ -141,9 +141,8 @@ public final class TripwireBait {
@@ -119,6 +121,3 @@ index 8cc4a74..8e1bd07 100644
      /** What the storage provider needs to keep the picture out of Files: its path, and what a rename leaves alone. */
      void describeTo(@NonNull Bundle result) {
          // No lock: a search of the volume holds it for seconds and Files asks while it lists a folder.
--- 
-2.47.3
-

@@ -1,19 +1,50 @@
-From 84948dbcd2b824d677f695a3800785f4a9493b42 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <binglebangle5@proton.me>
 Date: Tue, 15 Dec 2026 03:13:37 +0100
 Subject: [PATCH] app-profiles: head a slot app's notification with its app
  name and profile label
 
 A notification of an App Profiles slot app now carries the app name and the profile label as its header name, set after the permission check for a substitute name so no app can set or strip it (PRF-010).
----
- .../notification/NotificationManagerService.java    | 13 +++++++++++++
- 1 file changed, 13 insertions(+)
 
+Patch-File: privacy/app-profiles/0011-notification-head-with-app-and-profile
+---
+ core/res/res/values/strings.xml                   |  4 ++++
+ core/res/res/values/symbols.xml                   |  1 +
+ .../notification/NotificationManagerService.java  | 15 +++++++++++++++
+ 3 files changed, 20 insertions(+)
+
+diff --git a/core/res/res/values/strings.xml b/core/res/res/values/strings.xml
+index 1855d4ec534ddde1f2740590c649528f7648d02b..7b2c80fd7852ff3c15a58e2f44cb25af287d77ae 100644
+--- a/core/res/res/values/strings.xml
++++ b/core/res/res/values/strings.xml
+@@ -5728,6 +5728,10 @@
+         [CHAR LIMIT=20]
+      -->
+     <string name="managed_profile_label_badge">Work <xliff:g id="label" example="Email">%1$s</xliff:g></string>
++
++    <!-- oblivios (ADR-456): the name of an App Profiles slot app in a notification header and in Settings, profile first as Android
++         names a work app. [CHAR LIMIT=40] -->
++    <string name="app_profile_label_badge"><xliff:g id="profile" example="Work">%2$s</xliff:g> <xliff:g id="label" example="Messenger">%1$s</xliff:g></string>
+     <string name="managed_profile_label_badge_2">2nd Work <xliff:g id="label" example="Email">%1$s</xliff:g></string>
+     <string name="managed_profile_label_badge_3">3rd Work <xliff:g id="label" example="Email">%1$s</xliff:g></string>
+ 
+diff --git a/core/res/res/values/symbols.xml b/core/res/res/values/symbols.xml
+index 6c2605b699ea23ca92e3d960fec3aa30acdee904..0420fc6a83261571b14304f8e3e872520d27f5b6 100644
+--- a/core/res/res/values/symbols.xml
++++ b/core/res/res/values/symbols.xml
+@@ -1228,6 +1228,7 @@
+   <java-symbol type="string" name="managed_profile_label" />
+   <java-symbol type="string" name="managed_profile_app_label" />
+   <java-symbol type="string" name="managed_profile_label_badge" />
++  <java-symbol type="string" name="app_profile_label_badge" />
+   <java-symbol type="string" name="managed_profile_label_badge_2" />
+   <java-symbol type="string" name="managed_profile_label_badge_3" />
+   <java-symbol type="string" name="clone_profile_label_badge" />
 diff --git a/services/core/java/com/android/server/notification/NotificationManagerService.java b/services/core/java/com/android/server/notification/NotificationManagerService.java
-index 6214610..ebc8b36 100644
+index b7706ea73930eda89a8b86076c2c86e413ff0973..60389cfa2eb8dc88eb84938edb103c3d0ba24a54 100644
 --- a/services/core/java/com/android/server/notification/NotificationManagerService.java
 +++ b/services/core/java/com/android/server/notification/NotificationManagerService.java
-@@ -279,6 +279,7 @@ import android.content.ContentResolver;
+@@ -289,6 +289,7 @@ import android.content.ContentResolver;
  import android.content.Context;
  import android.content.Intent;
  import android.content.IntentFilter;
@@ -21,7 +52,7 @@ index 6214610..ebc8b36 100644
  import android.content.pm.ApplicationInfo;
  import android.content.pm.IPackageManager;
  import android.content.pm.LauncherApps;
-@@ -416,6 +417,7 @@ import com.android.server.DeviceIdleInternal;
+@@ -425,6 +426,7 @@ import com.android.server.DeviceIdleInternal;
  import com.android.server.EventLogTags;
  import com.android.server.IoThread;
  import com.android.server.LocalServices;
@@ -29,24 +60,23 @@ index 6214610..ebc8b36 100644
  import com.android.server.SystemService;
  import com.android.server.bitmapoffload.BitmapOffloadContract;
  import com.android.server.bitmapoffload.BitmapOffloadInternal;
-@@ -9846,6 +9848,17 @@ public class NotificationManagerService extends SystemService {
+@@ -10347,6 +10349,19 @@ public class NotificationManagerService extends SystemService {
              }
          }
  
-+        // oblivios: the header of a notification of an App Profiles slot app reads "<app> · <profile>"
-+        // (PRF-010). Set here, after the permission check above, so no app can set or strip it.
++        // oblivios: the header of a notification of an App Profiles slot app names the profile first, "Work Messenger"
++        // (PRF-010, ADR-456), from a string resource, with no separator character in the code. Set here, after the
++        // permission check above, so no app can set or strip it.
 +        final AppProfilesInternal appProfiles = LocalServices.getService(AppProfilesInternal.class);
 +        if (appProfiles != null && appProfiles.isAppSlotUser(userId)) {
 +            final AppProfileInfo profile = appProfiles.getProfile(pkg, userId);
 +            if (profile != null) {
 +                notification.extras.putString(Notification.EXTRA_SUBSTITUTE_APP_NAME,
-+                        ai.loadLabel(mPackageManagerClient) + " · " + profile.label);
++                        getContext().getString(com.android.internal.R.string.app_profile_label_badge,
++                                ai.loadLabel(mPackageManagerClient), profile.label));
 +            }
 +        }
 +
          if (android.app.Flags.nmSummarizationAll()) {
              if (!notification.supportsSummarization()
                  || !mAssistants.isAdjustmentAllowed(userId, KEY_SUMMARIZATION)
--- 
-2.47.3
-

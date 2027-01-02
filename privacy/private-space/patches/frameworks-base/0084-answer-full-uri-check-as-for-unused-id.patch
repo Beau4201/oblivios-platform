@@ -1,4 +1,4 @@
-From 9df7dd6432ec27ed2dc9d3330d7a50935e86b23e Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 23 Dec 2026 04:40:16 +0100
 Subject: [PATCH] security: answer a full URI check on a hidden profile as on
@@ -8,15 +8,17 @@ For a hidden profile the grant-only path was chosen, which refuses nothing that 
 
 Consumers: Context.checkContentUriPermissionFull, the one caller of this binder method.
 Same pattern: checkSlicePermission and checkUriPermission take no full path.
+
+Patch-File: privacy/private-space/0084-answer-full-uri-check-as-for-unused-id
 ---
  .../server/am/ActivityManagerService.java     | 20 ++++++++++++-------
  1 file changed, 13 insertions(+), 7 deletions(-)
 
 diff --git a/services/core/java/com/android/server/am/ActivityManagerService.java b/services/core/java/com/android/server/am/ActivityManagerService.java
-index 05c838f..4902404 100644
+index f4acafb5e1a1b685d3c013788f5e63227fbc696e..1c9c124ffdf2c72168a3e6a95df1dc3ce12f00a5 100644
 --- a/services/core/java/com/android/server/am/ActivityManagerService.java
 +++ b/services/core/java/com/android/server/am/ActivityManagerService.java
-@@ -7597,13 +7597,19 @@ public class ActivityManagerService extends IActivityManager.Stub
+@@ -8027,13 +8027,19 @@ public class ActivityManagerService extends IActivityManager.Stub
      @Override
      public int checkContentUriPermissionFull(Uri uri, int pid, int uid,
              final int modeFlags, int userId) {
@@ -28,11 +30,11 @@ index 05c838f..4902404 100644
 -        return checkUriPermission(uri, pid, uid, modeFlags, userId,
 -                /* isFullAccessForContentUri */ full, "checkContentUriPermissionFull");
 +        // ObliviOS (ADR-462): a caller that may not know a named profile is answered as about an
-+        // unused id, by the same checks in the same order. Only a grant that the uid holds is told
-+        // before that (PS-REV-87).
++        // unused id, by the same checks in the same order. Only a grant that the caller itself
++        // holds is told before that: about another uid, root included, nothing is (PS-REV-87).
 +        final int askedUid = RemoteUidQuery.answerUid(uid);
 +        final int askedUserId = RemoteUidQuery.answerUserId(userId);
-+        if ((askedUid != uid || askedUserId != userId)
++        if (uid == Binder.getCallingUid() && askedUserId != userId
 +                && checkUriPermission(uri, pid, uid, modeFlags, userId,
 +                        /* isFullAccessForContentUri */ false, "checkContentUriPermissionFull")
 +                        == PackageManager.PERMISSION_GRANTED) {
@@ -43,6 +45,3 @@ index 05c838f..4902404 100644
      }
  
      private int checkUriPermission(Uri uri, int pid, int uid,
--- 
-2.47.3
-

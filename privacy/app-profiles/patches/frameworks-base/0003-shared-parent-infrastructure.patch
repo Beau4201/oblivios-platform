@@ -1,9 +1,10 @@
-From ef70518b365ec3fb04ca5a7ad8f6c45205d10f41 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Mon, 30 Nov 2026 03:11:02 +0100
 Subject: [PATCH] app-profiles: wire shared parent infrastructure for APP_SLOT
  profiles
 
+Patch-File: privacy/app-profiles/0003-shared-parent-infrastructure
 ---
  packages/SettingsLib/src/com/android/settingslib/Utils.java | 2 +-
  .../screenshot/data/repository/ProfileTypeRepositoryImpl.kt | 3 ++-
@@ -14,10 +15,10 @@ Subject: [PATCH] app-profiles: wire shared parent infrastructure for APP_SLOT
  6 files changed, 10 insertions(+), 9 deletions(-)
 
 diff --git a/packages/SettingsLib/src/com/android/settingslib/Utils.java b/packages/SettingsLib/src/com/android/settingslib/Utils.java
-index a7cff08..469f238 100644
+index 433324c1f92ad2db683d6ee3dedbd29a92783c02..988720f5bd104b3c31666f0f9e4141272175ef08 100644
 --- a/packages/SettingsLib/src/com/android/settingslib/Utils.java
 +++ b/packages/SettingsLib/src/com/android/settingslib/Utils.java
-@@ -738,7 +738,7 @@ public class Utils {
+@@ -722,7 +722,7 @@ public class Utils {
              UserInfo ui =
                      context.getSystemService(UserManager.class).getUserInfo(user.getIdentifier());
              if (ui != null) {
@@ -27,7 +28,7 @@ index a7cff08..469f238 100644
                  } else if (ui.isManagedProfile()) {
                      userType = UserType.WORK;
 diff --git a/packages/SystemUI/src/com/android/systemui/screenshot/data/repository/ProfileTypeRepositoryImpl.kt b/packages/SystemUI/src/com/android/systemui/screenshot/data/repository/ProfileTypeRepositoryImpl.kt
-index 17ddf80..575c063 100644
+index 17ddf802b1723aea12190789f42d5dd9cd321659..575c06316ab1bccaf38fe599c5be46265cd25541 100644
 --- a/packages/SystemUI/src/com/android/systemui/screenshot/data/repository/ProfileTypeRepositoryImpl.kt
 +++ b/packages/SystemUI/src/com/android/systemui/screenshot/data/repository/ProfileTypeRepositoryImpl.kt
 @@ -46,7 +46,8 @@ constructor(
@@ -41,10 +42,10 @@ index 17ddf80..575c063 100644
                              else -> ProfileType.NONE
                          }
 diff --git a/services/core/java/com/android/server/StorageManagerService.java b/services/core/java/com/android/server/StorageManagerService.java
-index 5b44261..8f6b0c7 100644
+index bc9f7d2a538ed8c83cbab532e4515f3def7b725d..79cabf06ad28c41df4e4e80e776af9c2c9d47005 100644
 --- a/services/core/java/com/android/server/StorageManagerService.java
 +++ b/services/core/java/com/android/server/StorageManagerService.java
-@@ -913,8 +913,8 @@ class StorageManagerService extends IStorageManager.Stub
+@@ -926,8 +926,8 @@ class StorageManagerService extends IStorageManager.Stub
                      final UserManager um = mContext.getSystemService(UserManager.class);
                      final int userSerialNumber = um.getUserSerialNumber(userId);
                      final UserInfo userInfo = um.getUserInfo(userId);
@@ -55,7 +56,7 @@ index 5b44261..8f6b0c7 100644
                          mVold.onUserAdded(userId, userSerialNumber,
                                  userInfo.profileGroupId /* sharesStorageWithUserId */);
                      } else {
-@@ -1191,7 +1191,7 @@ class StorageManagerService extends IStorageManager.Stub
+@@ -1204,7 +1204,7 @@ class StorageManagerService extends IStorageManager.Stub
  
                  // Tell vold about all existing and started users
                  for (UserInfo user : users) {
@@ -65,10 +66,10 @@ index 5b44261..8f6b0c7 100644
                      } else {
                          mVold.onUserAdded(user.id, user.serialNumber, -1);
 diff --git a/services/core/java/com/android/server/am/BroadcastController.java b/services/core/java/com/android/server/am/BroadcastController.java
-index ef95ad5..18c227b 100644
+index 28433d2291c46ed83cbfbbd381da55607cfe17db..171bbec8f5152fa7d75ba590fd9ba11e8016ee9a 100644
 --- a/services/core/java/com/android/server/am/BroadcastController.java
 +++ b/services/core/java/com/android/server/am/BroadcastController.java
-@@ -1203,7 +1203,7 @@ class BroadcastController {
+@@ -1220,7 +1220,7 @@ class BroadcastController {
                      UserManagerInternal umInternal = LocalServices.getService(
                              UserManagerInternal.class);
                      UserInfo userInfo = umInternal.getUserInfo(userId);
@@ -78,10 +79,10 @@ index ef95ad5..18c227b 100644
                      }
                      break;
 diff --git a/services/core/java/com/android/server/am/ContentProviderHelper.java b/services/core/java/com/android/server/am/ContentProviderHelper.java
-index e48a384..ee00c6d 100644
+index 25faeffb9a6d7f98dfdd9a7dbd8567ac59c8f9ac..5288616b21ca5b3a34cce6c73d0f8ec96091a823 100644
 --- a/services/core/java/com/android/server/am/ContentProviderHelper.java
 +++ b/services/core/java/com/android/server/am/ContentProviderHelper.java
-@@ -1145,7 +1145,7 @@ public class ContentProviderHelper {
+@@ -1201,7 +1201,7 @@ public class ContentProviderHelper {
          final UserManagerInternal umInternal = LocalServices.getService(UserManagerInternal.class);
          final UserInfo userInfo = umInternal.getUserInfo(userId);
  
@@ -90,7 +91,7 @@ index e48a384..ee00c6d 100644
              return userId;
          }
  
-@@ -1168,7 +1168,7 @@ public class ContentProviderHelper {
+@@ -1237,7 +1237,7 @@ public class ContentProviderHelper {
              UserManagerInternal umInternal = LocalServices.getService(UserManagerInternal.class);
              UserInfo userInfo = umInternal.getUserInfo(userId);
  
@@ -100,10 +101,10 @@ index e48a384..ee00c6d 100644
                  checkUser = false;
              }
 diff --git a/services/core/java/com/android/server/pm/ComputerEngine.java b/services/core/java/com/android/server/pm/ComputerEngine.java
-index 231e80b..68a6b1f 100644
+index 9e65e9f4aad8eb8972596a373a5bedb06aa35bd8..d8f06d4a396448ac2c935207f3115dde0714fe47 100644
 --- a/services/core/java/com/android/server/pm/ComputerEngine.java
 +++ b/services/core/java/com/android/server/pm/ComputerEngine.java
-@@ -4870,7 +4870,7 @@ public class ComputerEngine implements Computer {
+@@ -5052,7 +5052,7 @@ public class ComputerEngine implements Computer {
                  final UserManagerInternal umInternal = mInjector.getUserManagerInternal();
  
                  UserInfo userInfo = umInternal.getUserInfo(UserHandle.getUserId(callingUid));
@@ -112,6 +113,3 @@ index 231e80b..68a6b1f 100644
                          && userInfo.profileGroupId == userId) {
                      enforceCrossUser = false;
                  }
--- 
-2.47.3
-

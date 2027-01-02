@@ -2,7 +2,7 @@ From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 27 Dec 2026 08:36:05 +0100
 Subject: [PATCH] pm: answer an app about a hidden user as about an unused one,
- native (PS-REV-61)
+ native (PS-REV-61) (0107)
 
 getPackageInfoWithSigningInfoForUid read the packages of any uid without a user check. For an unused user every package counts as installed, for a Private Space only its own, so the two answers differ. checkPermission of the same interface did not get the mark that IPackageManager sets. Both now go through RemoteUidQuery, as the other questions about a named uid do. A system daemon keeps the real answer: keystore picks the key limit of an app by it.
 
@@ -11,12 +11,14 @@ Same pattern: the uses of RemoteUidQuery in PermissionManagerService (checkPermi
 Doors: getPackageUid and getPackageInfoWithSigningInfo ask ComputerEngine, which has the gate (getPackageUid, getPackageInfoInternal); getNamesForUids names by app id and uses no user of the uid; getInstallerForPackage, getVersionCodeForPackage, isPackageDebuggable, isAudioPlaybackCaptureAllowed and getLocationFlags ask about the user of the caller; getTargetSdkVersionForPackage, getModuleMetadataPackageName, hasSha256SigningCertificate, hasSystemFeature, registerStagedApexObserver, unregisterStagedApexObserver and getStagedApexInfos take no user; onDeniedSpecialRuntimePermissionOp is for the system uid only.
 Failures: an unknown user manager answers "may not tell", which is the answer of an unused id.
 Tests: none. The test process is the system uid, which RemoteUidQuery leaves alone; tools/world-probe asks as an app.
+
+Patch-File: privacy/private-space/0107-native-package-query-by-remote-uid
 ---
  .../android/server/pm/PackageManagerNative.java   | 15 +++++----------
  1 file changed, 5 insertions(+), 10 deletions(-)
 
 diff --git a/services/core/java/com/android/server/pm/PackageManagerNative.java b/services/core/java/com/android/server/pm/PackageManagerNative.java
-index 7fbc1e7..1d6701d 100644
+index 7fbc1e74498ff9fbd7fcc0044a3c190e958b3076..1d6701da2477888295e8ae7b936e22aaed3c40bf 100644
 --- a/services/core/java/com/android/server/pm/PackageManagerNative.java
 +++ b/services/core/java/com/android/server/pm/PackageManagerNative.java
 @@ -31,7 +31,6 @@ import android.content.pm.SignatureNative;
@@ -55,6 +57,3 @@ index 7fbc1e7..1d6701d 100644
      }
  
      // NB: this differentiates between preloads and sideloads
--- 
-2.47.3
-

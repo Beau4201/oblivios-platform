@@ -4,12 +4,13 @@ Date: Thu, 17 Dec 2026 13:53:30 +0100
 Subject: [PATCH] tripwire: request the decoy config and report permissions
  (ADR-470)
 
+Patch-File: privacy/tripwire/0001-request-tripwire-permissions
 ---
  AndroidManifest.xml | 3 +++
  1 file changed, 3 insertions(+)
 
 diff --git a/AndroidManifest.xml b/AndroidManifest.xml
-index 298cea0..412e0e9 100644
+index 50a9c25134241cf38ae8a6721a04561094731619..5211aa529782b007a4b138516cde1c64a0fba0ae 100644
 --- a/AndroidManifest.xml
 +++ b/AndroidManifest.xml
 @@ -53,6 +53,9 @@

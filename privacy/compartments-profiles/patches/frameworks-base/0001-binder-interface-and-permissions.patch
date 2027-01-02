@@ -1,21 +1,20 @@
-From 52d5109cbb099bfa734c96e1cbd00c373dae281a Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Fri, 30 Oct 2026 14:38:56 +0100
 Subject: [PATCH] compartments: add the Binder interface and the two
  permissions
 
+Patch-File: privacy/compartments-profiles/0001-binder-interface-and-permissions
 ---
  .../compartments/CompartmentsAppPolicy.aidl   | 17 ++++++
  .../compartments/ICompartmentsPolicy.aidl     | 58 +++++++++++++++++++
  core/res/AndroidManifest.xml                  | 16 +++++
  core/res/res/values/strings.xml               | 12 ++++
  4 files changed, 103 insertions(+)
- create mode 100644 core/java/com/android/internal/compartments/CompartmentsAppPolicy.aidl
- create mode 100644 core/java/com/android/internal/compartments/ICompartmentsPolicy.aidl
 
 diff --git a/core/java/com/android/internal/compartments/CompartmentsAppPolicy.aidl b/core/java/com/android/internal/compartments/CompartmentsAppPolicy.aidl
 new file mode 100644
-index 0000000..f3d5b1e
+index 0000000000000000000000000000000000000000..f3d5b1ef1e202b13360e5708938a9d3c1a32b8cc
 --- /dev/null
 +++ b/core/java/com/android/internal/compartments/CompartmentsAppPolicy.aidl
 @@ -0,0 +1,17 @@
@@ -38,7 +37,7 @@ index 0000000..f3d5b1e
 +}
 diff --git a/core/java/com/android/internal/compartments/ICompartmentsPolicy.aidl b/core/java/com/android/internal/compartments/ICompartmentsPolicy.aidl
 new file mode 100644
-index 0000000..10a97ef
+index 0000000000000000000000000000000000000000..a82d548951939040e85abc751684bb470edb1ed4
 --- /dev/null
 +++ b/core/java/com/android/internal/compartments/ICompartmentsPolicy.aidl
 @@ -0,0 +1,58 @@
@@ -101,10 +100,10 @@ index 0000000..10a97ef
 +    int getProfile(String packageName);
 +}
 diff --git a/core/res/AndroidManifest.xml b/core/res/AndroidManifest.xml
-index 5a88775..5b1f468 100644
+index d46e0e453667b2c7942ddff5205d12766df81f04..b7defd35bc2e1f59c050af9473e0b6dd958256ed 100644
 --- a/core/res/AndroidManifest.xml
 +++ b/core/res/AndroidManifest.xml
-@@ -957,6 +957,22 @@
+@@ -979,6 +979,22 @@
          android:description="@string/permdesc_obliviosReadDataMap"
          android:protectionLevel="signature|privileged" />
  
@@ -128,10 +127,10 @@ index 5a88775..5b1f468 100644
          <p>This permission is only granted to system apps.
          <p>Protection level: signature|privileged
 diff --git a/core/res/res/values/strings.xml b/core/res/res/values/strings.xml
-index 2016c64..730d9c0 100644
+index ce1d20dd514a3864a0fdf56cb9d8435bcd2e2d91..a2f8d9361ab5108614efb724d726168dbd671924 100644
 --- a/core/res/res/values/strings.xml
 +++ b/core/res/res/values/strings.xml
-@@ -1316,6 +1316,18 @@
+@@ -1358,6 +1358,18 @@
       [CHAR LIMIT=NONE] -->
      <string name="permdesc_obliviosReadDataMap">Allows the Data Map app to read the names and counts of the services that apps of the same user contact.</string>
  
@@ -150,6 +149,3 @@ index 2016c64..730d9c0 100644
      <!-- Title of an application permission, listed so the user can choose whether they want to allow the application to do this. -->
      <string name="permlab_reorderTasks">reorder running apps</string>
      <!-- Description of an application permission, listed so the user can choose whether they want to allow the application to do this. -->
--- 
-2.56.0
-

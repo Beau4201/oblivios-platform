@@ -1,4 +1,4 @@
-From 18a7fc5a6da6506657c2e4d1c475ace8377b3aae Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Mon, 28 Dec 2026 02:58:44 +0100
 Subject: [PATCH] fix: end no list of the permission app over a removed user
@@ -27,6 +27,8 @@ Failures: the four catches answer as for a missing app and cache nothing.
 Tests: groupOfAUserThatGoesIsNoSpecialOne, storageOfAUserThatGoesIsNotGranted,
 hibernatedAppsOfTheOtherUsersStayWhenOneGoes and useOfTheOtherUsersStaysWhenOneGoes
 of PermissionAppWalkTest, kept in the patch package.
+
+Patch-File: privacy/private-space/0016-end-no-list-over-a-removed-user
 ---
  .../permission/data/AppPermGroupUiInfoLiveData.kt     | 11 ++++++++---
  .../permission/data/HibernatedPackagesLiveData.kt     |  8 +++++++-
@@ -35,7 +37,7 @@ of PermissionAppWalkTest, kept in the patch package.
  4 files changed, 30 insertions(+), 7 deletions(-)
 
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/data/AppPermGroupUiInfoLiveData.kt b/PermissionController/src/com/android/permissioncontroller/permission/data/AppPermGroupUiInfoLiveData.kt
-index 635cc50..583524a 100644
+index 635cc50e6d97100e21dcd2da206bf23ced801f75..583524ad6054bb599586aa625efbf3776975c7f3 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/data/AppPermGroupUiInfoLiveData.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/data/AppPermGroupUiInfoLiveData.kt
 @@ -395,9 +395,14 @@ private constructor(
@@ -57,7 +59,7 @@ index 635cc50..583524a 100644
                      ?: return false
              }
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/data/HibernatedPackagesLiveData.kt b/PermissionController/src/com/android/permissioncontroller/permission/data/HibernatedPackagesLiveData.kt
-index f5a164c..02b9f3e 100644
+index f5a164c1ebc71ab54ea740a529569d77435e0e2b..02b9f3ec9a4f46108e32815a5c7b862bb3c7e4b9 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/data/HibernatedPackagesLiveData.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/data/HibernatedPackagesLiveData.kt
 @@ -43,7 +43,13 @@ object HibernatedPackagesLiveData : SmartAsyncMediatorLiveData<Set<Pair<String,
@@ -76,7 +78,7 @@ index f5a164c..02b9f3e 100644
                  userContext.getSystemService(APP_HIBERNATION_SERVICE) as AppHibernationManager
              for (pkg in pkgs) {
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/data/UsageStatsLiveData.kt b/PermissionController/src/com/android/permissioncontroller/permission/data/UsageStatsLiveData.kt
-index 6dc490e..627ee21 100644
+index 6dc490e511494070e8cc9e4e3775457ac1eda4f3..627ee21aada1f975a6001271fa8cb9471e66a876 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/data/UsageStatsLiveData.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/data/UsageStatsLiveData.kt
 @@ -61,8 +61,14 @@ private constructor(
@@ -97,7 +99,7 @@ index 6dc490e..627ee21 100644
                  userMap[user] = stats
              }
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/utils/LightAppPermGroupUtils.kt b/PermissionController/src/com/android/permissioncontroller/permission/utils/LightAppPermGroupUtils.kt
-index 9e47bc1..1102ab1 100644
+index 9e47bc16831dd42dc9b5c5902e063ec9e320065d..1102ab1b1c69ece698710e8c749e9d18f7267022 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/utils/LightAppPermGroupUtils.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/utils/LightAppPermGroupUtils.kt
 @@ -260,7 +260,13 @@ object LightAppPermGroupUtils {
@@ -115,6 +117,3 @@ index 9e47bc1..1102ab1 100644
          return if (
              LocationUtils.isLocationGroupAndProvider(userContext, permGroupName, packageName)
          ) {
--- 
-2.47.3
-

@@ -1,4 +1,4 @@
-From 564a6a6bec80dc66c04a9282015d49f2fb2ea559 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Tue, 22 Dec 2026 15:02:15 +0100
 Subject: [PATCH] test: know the Private Space gates
@@ -9,6 +9,8 @@ of the input filter lacked the motion gate.
 
 Consumers: none; test code only.
 Same pattern: every red accessibility class of the run of 2026-12-22.
+
+Patch-File: privacy/private-space/0057-test-know-the-Private-Space-gates
 ---
  .../AbstractAccessibilityServiceConnectionTest.java          | 5 +++++
  .../server/accessibility/AccessibilityInputFilterTest.java   | 2 +-
@@ -16,7 +18,7 @@ Same pattern: every red accessibility class of the run of 2026-12-22.
  3 files changed, 11 insertions(+), 1 deletion(-)
 
 diff --git a/services/tests/servicestests/src/com/android/server/accessibility/AbstractAccessibilityServiceConnectionTest.java b/services/tests/servicestests/src/com/android/server/accessibility/AbstractAccessibilityServiceConnectionTest.java
-index e2a49c276..256c3c17b 100644
+index e2a49c2765bcbefd361492ed433c279b200a4a7b..256c3c17b241d36a65e55fab828cb3bd0014effe 100644
 --- a/services/tests/servicestests/src/com/android/server/accessibility/AbstractAccessibilityServiceConnectionTest.java
 +++ b/services/tests/servicestests/src/com/android/server/accessibility/AbstractAccessibilityServiceConnectionTest.java
 @@ -203,7 +203,12 @@ public class AbstractAccessibilityServiceConnectionTest {
@@ -33,7 +35,7 @@ index e2a49c276..256c3c17b 100644
          when(mMockSystemSupport.getCurrentUserIdLocked()).thenReturn(USER_ID);
          when(mMockSystemSupport.getKeyEventDispatcher()).thenReturn(mMockKeyEventDispatcher);
 diff --git a/services/tests/servicestests/src/com/android/server/accessibility/AccessibilityInputFilterTest.java b/services/tests/servicestests/src/com/android/server/accessibility/AccessibilityInputFilterTest.java
-index 5cab9b848..1a84de5c4 100644
+index 5cab9b84829c41daa3f898315d6c3bbc94d10740..1a84de5c438e44d2de217ca4733eff57cb4b83a4 100644
 --- a/services/tests/servicestests/src/com/android/server/accessibility/AccessibilityInputFilterTest.java
 +++ b/services/tests/servicestests/src/com/android/server/accessibility/AccessibilityInputFilterTest.java
 @@ -135,7 +135,7 @@ public class AccessibilityInputFilterTest {
@@ -46,7 +48,7 @@ index 5cab9b848..1a84de5c4 100644
  
      @Mock private WindowManagerInternal.AccessibilityControllerInternal mMockA11yController;
 diff --git a/services/tests/servicestests/src/com/android/server/accessibility/AccessibilityWindowManagerTest.java b/services/tests/servicestests/src/com/android/server/accessibility/AccessibilityWindowManagerTest.java
-index 8e042de36..0de3e72bf 100644
+index 8e042de36fdd5bd464ea3d1771d394ab48ed13a0..0de3e72bf5f37e7d0372d02887ae533a44986965 100644
 --- a/services/tests/servicestests/src/com/android/server/accessibility/AccessibilityWindowManagerTest.java
 +++ b/services/tests/servicestests/src/com/android/server/accessibility/AccessibilityWindowManagerTest.java
 @@ -160,7 +160,12 @@ public class AccessibilityWindowManagerTest {
@@ -62,6 +64,3 @@ index 8e042de36..0de3e72bf 100644
          when(mMockA11yUserManager.getCurrentUserIdLocked()).thenReturn(USER_SYSTEM_ID);
          when(mMockA11yUserManager.getUserAssignedToDisplayLocked(anyInt()))
                  .thenReturn(USER_SYSTEM_ID);
--- 
-2.47.3
-

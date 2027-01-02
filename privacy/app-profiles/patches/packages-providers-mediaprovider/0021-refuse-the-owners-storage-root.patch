@@ -1,4 +1,4 @@
-From a56d9a963168b3a02678570aaf2a26fd462e4eef Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 06:40:20 +0100
 Subject: [PATCH] app-profiles: refuse a slot app the owner's storage root
@@ -30,16 +30,18 @@ Without FUSE BPF the roots carry bind mounts of vold and a refused
 revalidation detaches them, so there the lookup answers as before: open.
 Syntax-checked with the module's own clang command and a planted error. Not
 run after the change: that needs a module build.
+
+Patch-File: privacy/app-profiles/0021-refuse-the-owners-storage-root
 ---
  jni/FuseDaemon.cpp                                 | 8 +++++++-
  src/com/android/providers/media/MediaProvider.java | 4 ++--
  2 files changed, 9 insertions(+), 3 deletions(-)
 
 diff --git a/jni/FuseDaemon.cpp b/jni/FuseDaemon.cpp
-index 767e14b..bb10e1e 100644
+index d56668e255797a7e0535c710507827cb8486d28b..cce18fa30f38a0e2d605335c1d3d20524e1b30f8 100644
 --- a/jni/FuseDaemon.cpp
 +++ b/jni/FuseDaemon.cpp
-@@ -989,7 +989,13 @@ static node* do_lookup(fuse_req_t req, fuse_ino_t parent, const char* name,
+@@ -1002,7 +1002,13 @@ static node* do_lookup(fuse_req_t req, fuse_ino_t parent, const char* name,
      logger.setVolumeFromPath(child_path);
      logger.setCallingPackageUid(req->ctx.uid);
  
@@ -55,10 +57,10 @@ index 767e14b..bb10e1e 100644
          logger.setLogMetric(false);
          return nullptr;
 diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
-index 06e9bd2..5d8385e 100644
+index 875d44961e9c5ee2707d5877761f7898a15a5264..d0591f3217e980a45d041fc834ed1390d65a6007 100644
 --- a/src/com/android/providers/media/MediaProvider.java
 +++ b/src/com/android/providers/media/MediaProvider.java
-@@ -2648,8 +2648,8 @@ public class MediaProvider extends ContentProvider {
+@@ -2707,8 +2707,8 @@ public class MediaProvider extends ContentProvider {
          }
  
          // ObliviOS (ADR-442, AP-AUD-03): a slot shares media with its parent for the provider's sake only; an app looks up
@@ -69,6 +71,3 @@ index 06e9bd2..5d8385e 100644
          if (UserHandle.getAppId(uid) >= Process.FIRST_APPLICATION_UID && UserSeparation.isSeparated(
                  callingUserId, pathUserId, mUserCache::isSeparatedUser)) {
              return false;
--- 
-2.47.3
-

@@ -1,9 +1,11 @@
-From 9b098a405addeb006904be45cdfaa733f80cb55f Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Fri, 30 Oct 2026 17:38:03 +0100
 Subject: [PATCH] compartments: add location, the place of an app, the persona
 
 The policy store is version 2: a location class (real, substituted or blocked) and, for an Isolated app, the place of its persona. The service reads the place data of the image once, writes the persona file next to the sensor file, takes the location permissions of an app whose location is blocked or whose persona cannot be made, offers the persona to the other services of this process (CompartmentsInternal), and tells the sensor service what the phone is doing from the speed of the real fixes that pass the passive provider (ADR-208).
+
+Patch-File: privacy/compartments-profiles/0004-persona-location
 ---
  .../compartments/CompartmentsAppPolicy.aidl   |   2 +
  .../compartments/CompartmentsPlace.aidl       |  17 +
@@ -13,22 +15,15 @@ The policy store is version 2: a location class (real, substituted or blocked) a
  .../CompartmentsPolicyService.java            | 344 +++++++++++++++++-
  .../com/android/server/compartments/Geo.java  |  31 ++
  .../server/compartments/MirrorPlan.java       |  89 ++++-
- .../server/compartments/PersonaFile.java      | 115 ++++++
+ .../server/compartments/PersonaFile.java      | 121 ++++++
  .../server/compartments/PersonaTrack.java     |  56 +++
  .../android/server/compartments/Places.java   | 210 +++++++++++
  .../server/compartments/PolicyStore.java      |  71 +++-
  .../android/server/compartments/Profiles.java |  10 +-
- 13 files changed, 1024 insertions(+), 36 deletions(-)
- create mode 100644 core/java/com/android/internal/compartments/CompartmentsPlace.aidl
- create mode 100644 services/core/java/com/android/server/compartments/ActivityEstimator.java
- create mode 100644 services/core/java/com/android/server/compartments/CompartmentsInternal.java
- create mode 100644 services/core/java/com/android/server/compartments/Geo.java
- create mode 100644 services/core/java/com/android/server/compartments/PersonaFile.java
- create mode 100644 services/core/java/com/android/server/compartments/PersonaTrack.java
- create mode 100644 services/core/java/com/android/server/compartments/Places.java
+ 13 files changed, 1030 insertions(+), 36 deletions(-)
 
 diff --git a/core/java/com/android/internal/compartments/CompartmentsAppPolicy.aidl b/core/java/com/android/internal/compartments/CompartmentsAppPolicy.aidl
-index f3d5b1e..a910baf 100644
+index f3d5b1ef1e202b13360e5708938a9d3c1a32b8cc..a910bafcc69724a7b0a11031464fdd54ac0fb6a7 100644
 --- a/core/java/com/android/internal/compartments/CompartmentsAppPolicy.aidl
 +++ b/core/java/com/android/internal/compartments/CompartmentsAppPolicy.aidl
 @@ -14,4 +14,6 @@ parcelable CompartmentsAppPolicy {
@@ -40,7 +35,7 @@ index f3d5b1e..a910baf 100644
  }
 diff --git a/core/java/com/android/internal/compartments/CompartmentsPlace.aidl b/core/java/com/android/internal/compartments/CompartmentsPlace.aidl
 new file mode 100644
-index 0000000..ac2bbee
+index 0000000000000000000000000000000000000000..ac2bbeeabb62241a19899bd40e9045067bf1a772
 --- /dev/null
 +++ b/core/java/com/android/internal/compartments/CompartmentsPlace.aidl
 @@ -0,0 +1,17 @@
@@ -62,7 +57,7 @@ index 0000000..ac2bbee
 +    double longitude;
 +}
 diff --git a/core/java/com/android/internal/compartments/ICompartmentsPolicy.aidl b/core/java/com/android/internal/compartments/ICompartmentsPolicy.aidl
-index 10a97ef..8d10f2f 100644
+index a82d548951939040e85abc751684bb470edb1ed4..b9e1f8d564def788355f2dd01d31471cb74c5257 100644
 --- a/core/java/com/android/internal/compartments/ICompartmentsPolicy.aidl
 +++ b/core/java/com/android/internal/compartments/ICompartmentsPolicy.aidl
 @@ -5,6 +5,7 @@
@@ -106,7 +101,7 @@ index 10a97ef..8d10f2f 100644
  }
 diff --git a/services/core/java/com/android/server/compartments/ActivityEstimator.java b/services/core/java/com/android/server/compartments/ActivityEstimator.java
 new file mode 100644
-index 0000000..f527753
+index 0000000000000000000000000000000000000000..f5277537ba9ce2b11d14843e37b3144a175f5a1c
 --- /dev/null
 +++ b/services/core/java/com/android/server/compartments/ActivityEstimator.java
 @@ -0,0 +1,59 @@
@@ -171,7 +166,7 @@ index 0000000..f527753
 +}
 diff --git a/services/core/java/com/android/server/compartments/CompartmentsInternal.java b/services/core/java/com/android/server/compartments/CompartmentsInternal.java
 new file mode 100644
-index 0000000..85f396b
+index 0000000000000000000000000000000000000000..85f396bf9952424c6b6f57ed5b2ec1b79158c6e8
 --- /dev/null
 +++ b/services/core/java/com/android/server/compartments/CompartmentsInternal.java
 @@ -0,0 +1,36 @@
@@ -212,7 +207,7 @@ index 0000000..85f396b
 +    }
 +}
 diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
-index 44ae98d..cad9af3 100644
+index 1e653f879d85e1c878c409cca99bf6621660a61b..bc089cc1a0be6da842a4621e9f298cd346aed5d5 100644
 --- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 +++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 @@ -7,21 +7,31 @@ import android.content.Intent;
@@ -699,7 +694,7 @@ index 44ae98d..cad9af3 100644
          try {
 diff --git a/services/core/java/com/android/server/compartments/Geo.java b/services/core/java/com/android/server/compartments/Geo.java
 new file mode 100644
-index 0000000..0b785c7
+index 0000000000000000000000000000000000000000..0b785c7c0db14044d8a3f9f1a245d4c8d2094934
 --- /dev/null
 +++ b/services/core/java/com/android/server/compartments/Geo.java
 @@ -0,0 +1,31 @@
@@ -735,7 +730,7 @@ index 0000000..0b785c7
 +    }
 +}
 diff --git a/services/core/java/com/android/server/compartments/MirrorPlan.java b/services/core/java/com/android/server/compartments/MirrorPlan.java
-index df1ba6e..4e88bc2 100644
+index df1ba6e77bbff18d20e22164de1bdfb02931b80b..4e88bc20798bf94ad3cfc25da7b8dcf0c50f9b95 100644
 --- a/services/core/java/com/android/server/compartments/MirrorPlan.java
 +++ b/services/core/java/com/android/server/compartments/MirrorPlan.java
 @@ -71,16 +71,26 @@ final class MirrorPlan {
@@ -850,10 +845,10 @@ index df1ba6e..4e88bc2 100644
      }
 diff --git a/services/core/java/com/android/server/compartments/PersonaFile.java b/services/core/java/com/android/server/compartments/PersonaFile.java
 new file mode 100644
-index 0000000..81c0d9a
+index 0000000000000000000000000000000000000000..5be28470eb292e5fb97747a841f70db4ce00acb4
 --- /dev/null
 +++ b/services/core/java/com/android/server/compartments/PersonaFile.java
-@@ -0,0 +1,115 @@
+@@ -0,0 +1,121 @@
 +// SPDX-License-Identifier: Apache-2.0
 +package com.android.server.compartments;
 +
@@ -903,7 +898,13 @@ index 0000000..81c0d9a
 +            }
 +            sorted.put(appId, place);
 +        }
-+        StringBuilder b = new StringBuilder(String.format("s %016x\n", salt));
++        // Sixteen hex digits, padded with zeros: String.format is refused by the Bluetooth build (AndroidFrameworkEfficientStrings).
++        String hex = Long.toHexString(salt);
++        StringBuilder b = new StringBuilder("s ");
++        for (int i = hex.length(); i < 16; i++) {
++            b.append('0');
++        }
++        b.append(hex).append('\n');
 +        for (Map.Entry<Integer, Integer> e : sorted.entrySet()) {
 +            b.append("p ").append(e.getKey()).append(' ').append(e.getValue()).append('\n');
 +        }
@@ -971,7 +972,7 @@ index 0000000..81c0d9a
 +}
 diff --git a/services/core/java/com/android/server/compartments/PersonaTrack.java b/services/core/java/com/android/server/compartments/PersonaTrack.java
 new file mode 100644
-index 0000000..5a90912
+index 0000000000000000000000000000000000000000..5a9091201f7a7e0c4e7f641fc04a6d6006cc31a6
 --- /dev/null
 +++ b/services/core/java/com/android/server/compartments/PersonaTrack.java
 @@ -0,0 +1,56 @@
@@ -1033,7 +1034,7 @@ index 0000000..5a90912
 +}
 diff --git a/services/core/java/com/android/server/compartments/Places.java b/services/core/java/com/android/server/compartments/Places.java
 new file mode 100644
-index 0000000..3743802
+index 0000000000000000000000000000000000000000..37438028873b767c22e0a4233caa9c1c2d79ae89
 --- /dev/null
 +++ b/services/core/java/com/android/server/compartments/Places.java
 @@ -0,0 +1,210 @@
@@ -1248,7 +1249,7 @@ index 0000000..3743802
 +    }
 +}
 diff --git a/services/core/java/com/android/server/compartments/PolicyStore.java b/services/core/java/com/android/server/compartments/PolicyStore.java
-index 73863cf..87991ae 100644
+index 73863cf41e2e8c3c9a63f807d2d60bc02bf87292..87991ae65e94ea0487bfd6e32f113259d3f8d41a 100644
 --- a/services/core/java/com/android/server/compartments/PolicyStore.java
 +++ b/services/core/java/com/android/server/compartments/PolicyStore.java
 @@ -17,27 +17,35 @@ import java.util.TreeMap;
@@ -1410,7 +1411,7 @@ index 73863cf..87991ae 100644
      }
  }
 diff --git a/services/core/java/com/android/server/compartments/Profiles.java b/services/core/java/com/android/server/compartments/Profiles.java
-index d67c33d..d948859 100644
+index d67c33dbd51221ce3eda17a700c416fd8df8062b..d948859f37832a713ae847b4e0e4b5e2495bfe19 100644
 --- a/services/core/java/com/android/server/compartments/Profiles.java
 +++ b/services/core/java/com/android/server/compartments/Profiles.java
 @@ -10,8 +10,8 @@ final class Profiles {
@@ -1442,6 +1443,3 @@ index d67c33d..d948859 100644
              return p == Profile.ISOLATED ? Value.SUBSTITUTE : Value.REAL;
          }
          return p == Profile.TRUSTED ? Value.REAL : Value.BLOCKED;
--- 
-2.56.0
-

@@ -1,4 +1,4 @@
-From b1945842b925abde84c0a3f0f25d1f6c9b3355a0 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Tue, 22 Dec 2026 15:13:55 +0100
 Subject: [PATCH] test: stub the blocked users in the window manager test
@@ -8,12 +8,14 @@ users.
 
 Consumers: none; test code only.
 Same pattern: the other array method of the policy mock is stubbed.
+
+Patch-File: privacy/private-space/0058-test-stub-the-blocked-users-in-the-window-manager-te
 ---
  .../server/accessibility/AccessibilityWindowManagerTest.java     | 1 +
  1 file changed, 1 insertion(+)
 
 diff --git a/services/tests/servicestests/src/com/android/server/accessibility/AccessibilityWindowManagerTest.java b/services/tests/servicestests/src/com/android/server/accessibility/AccessibilityWindowManagerTest.java
-index 0de3e72bf..79a86998e 100644
+index 0de3e72bf5f37e7d0372d02887ae533a44986965..79a86998e8b0ada57482f142d83c67401df26ee4 100644
 --- a/services/tests/servicestests/src/com/android/server/accessibility/AccessibilityWindowManagerTest.java
 +++ b/services/tests/servicestests/src/com/android/server/accessibility/AccessibilityWindowManagerTest.java
 @@ -166,6 +166,7 @@ public class AccessibilityWindowManagerTest {
@@ -24,6 +26,3 @@ index 0de3e72bf..79a86998e 100644
          when(mMockA11yUserManager.getCurrentUserIdLocked()).thenReturn(USER_SYSTEM_ID);
          when(mMockA11yUserManager.getUserAssignedToDisplayLocked(anyInt()))
                  .thenReturn(USER_SYSTEM_ID);
--- 
-2.47.3
-

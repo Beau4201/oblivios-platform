@@ -1,17 +1,19 @@
-From 7f17bf6788044d81f019867639be7b3914b4b82c Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Mon, 30 Nov 2026 18:00:19 +0100
 Subject: [PATCH] bluetooth: sync PersonaFile and PersonaReader (L1)
 
 Drops the unused salt header from PersonaFile and caches fstat metadata in
 PersonaReader (audit L1).
+
+Patch-File: privacy/compartments-profiles/0008-sync-persona-file-and-reader
 ---
  .../bluetooth/le_scan/PersonaFile.java        | 27 +++++--------------
  .../bluetooth/le_scan/PersonaReader.java      | 17 +++++++++++-
  2 files changed, 23 insertions(+), 21 deletions(-)
 
 diff --git a/android/app/src/com/android/bluetooth/le_scan/PersonaFile.java b/android/app/src/com/android/bluetooth/le_scan/PersonaFile.java
-index 6af0a49..ddec47b 100644
+index b4760dd2bffa118c22ea6078e5bcf17ba90d6db1..908fead2bc724015819c8b7d32ac242f17b2beaf 100644
 --- a/android/app/src/com/android/bluetooth/le_scan/PersonaFile.java
 +++ b/android/app/src/com/android/bluetooth/le_scan/PersonaFile.java
 @@ -28,16 +28,14 @@ final class PersonaFile {
@@ -84,7 +86,7 @@ index 6af0a49..ddec47b 100644
  
      /**
 diff --git a/android/app/src/com/android/bluetooth/le_scan/PersonaReader.java b/android/app/src/com/android/bluetooth/le_scan/PersonaReader.java
-index 298182f..5d650a9 100644
+index 298182fd22a250b246c7811be8ae407299502597..5d650a947b794c9ab9c65c2cf581444c231eb1ac 100644
 --- a/android/app/src/com/android/bluetooth/le_scan/PersonaReader.java
 +++ b/android/app/src/com/android/bluetooth/le_scan/PersonaReader.java
 @@ -30,6 +30,11 @@ public final class PersonaReader {
@@ -125,6 +127,3 @@ index 298182f..5d650a9 100644
          } catch (ErrnoException | IOException | RuntimeException e) {
              return null;
          } finally {
--- 
-2.47.3
-

@@ -1,4 +1,4 @@
-From 283bd8a846074d0916c9394a145b44c11c573bc8 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: rebase <rebase@invalid>
 Date: Tue, 29 Dec 2026 13:46:54 +0100
 Subject: [PATCH] fix: withhold the open bubble and its menu of a closed space
@@ -17,6 +17,8 @@ Kept: the view and its user in BubblePrivateSpaceA11y, weak, replaced at the nex
 Failures: a user that cannot be asked about is withheld.
 States: open while the switch is off, turned on and off again while open, menu open, overflow, no chat.
 Tests: none; no build of the shell holds this tree yet.
+
+Patch-File: privacy/private-space/0141-withhold-the-open-bubble-and-its-menu
 ---
  .../wm/shell/bubbles/BubbleExpandedView.java  | 12 ++++---
  .../shell/bubbles/BubblePrivateSpaceA11y.java |  4 +--
@@ -25,7 +27,7 @@ Tests: none; no build of the shell holds this tree yet.
  4 files changed, 37 insertions(+), 24 deletions(-)
 
 diff --git a/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubbleExpandedView.java b/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubbleExpandedView.java
-index 29cb42ab9..0d6e46a5c 100644
+index 29cb42ab9c3e7d259652d9c7cdf1d23d67160945..0d6e46a5cae8fa97fe0f9746e2cec0eaf5e6879f 100644
 --- a/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubbleExpandedView.java
 +++ b/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubbleExpandedView.java
 @@ -815,8 +815,13 @@ public class BubbleExpandedView extends LinearLayout {
@@ -55,7 +57,7 @@ index 29cb42ab9..0d6e46a5c 100644
                  mPendingIntent = mBubble.getPendingIntent();
                  if ((mPendingIntent != null || mBubble.hasMetadataShortcutId())
 diff --git a/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubblePrivateSpaceA11y.java b/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubblePrivateSpaceA11y.java
-index 4cd777cb6..fedd63feb 100644
+index 4cd777cb6ec7083815c1a54c57b11b6ff351ce2d..fedd63feb7082685a75c1af1743e608466f58dd7 100644
 --- a/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubblePrivateSpaceA11y.java
 +++ b/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubblePrivateSpaceA11y.java
 @@ -32,7 +32,7 @@ import java.util.WeakHashMap;
@@ -77,7 +79,7 @@ index 4cd777cb6..fedd63feb 100644
                  view.getContext().getSystemService(AccessibilityManager.class);
          listen(manager);
 diff --git a/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubbleStackView.java b/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubbleStackView.java
-index 06c29fed9..17135afec 100644
+index 06c29fed9325d3b03134fd1434326b9293d0b45b..17135afec22f5db21f80050f5b186b052327333b 100644
 --- a/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubbleStackView.java
 +++ b/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubbleStackView.java
 @@ -3880,22 +3880,9 @@ public class BubbleStackView extends FrameLayout
@@ -131,7 +133,7 @@ index 06c29fed9..17135afec 100644
       * Checks whether manage menu don't bubble conversation action is available and visible
       * Used for testing
 diff --git a/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/bar/BubbleBarExpandedView.java b/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/bar/BubbleBarExpandedView.java
-index 1f5241cd8..b60f8e8bc 100644
+index 1f5241cd81198f01df053d58ffaef8e71f0ff7b0..b60f8e8bcd44a2b8cca10bea915b953278c3d067 100644
 --- a/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/bar/BubbleBarExpandedView.java
 +++ b/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/bar/BubbleBarExpandedView.java
 @@ -52,6 +52,7 @@ import com.android.wm.shell.bubbles.Bubble;
@@ -157,6 +159,3 @@ index 1f5241cd8..b60f8e8bc 100644
          if (mBubble != null) {
              getHandleView().setContentDescription(mBubble.getAppName());
          }
--- 
-2.47.3
-

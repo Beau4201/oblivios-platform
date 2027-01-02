@@ -8,12 +8,14 @@ PackageManagerServiceServerTests compiles its own copy of CrossProfileAppsServic
 
 Consumers: none, a test method
 Same pattern: the servicestests copy has the test already
+
+Patch-File: privacy/private-space/0110-test-hidden-profile-in-second-copy
 ---
  .../pm/CrossProfileAppsServiceImplTest.java   | 38 +++++++++++++++++++
  1 file changed, 38 insertions(+)
 
 diff --git a/services/tests/PackageManagerServiceTests/server/src/com/android/server/pm/CrossProfileAppsServiceImplTest.java b/services/tests/PackageManagerServiceTests/server/src/com/android/server/pm/CrossProfileAppsServiceImplTest.java
-index 3b20808..e0c4661 100644
+index 3b20808c5f2fcba6d413c9cbd488ff464a3c5bbb..e0c466191a6d85e815cba927f0d8c89a8479793e 100644
 --- a/services/tests/PackageManagerServiceTests/server/src/com/android/server/pm/CrossProfileAppsServiceImplTest.java
 +++ b/services/tests/PackageManagerServiceTests/server/src/com/android/server/pm/CrossProfileAppsServiceImplTest.java
 @@ -38,6 +38,7 @@ import android.content.pm.PackageManager;
@@ -68,6 +70,3 @@ index 3b20808..e0c4661 100644
      private void mockActivityLaunchIntentResolvedTo(ComponentName componentName) {
          ResolveInfo resolveInfo = new ResolveInfo();
          ActivityInfo activityInfo = new ActivityInfo();
--- 
-2.47.3
-

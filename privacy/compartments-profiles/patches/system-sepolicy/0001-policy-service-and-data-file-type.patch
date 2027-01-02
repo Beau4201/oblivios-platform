@@ -1,4 +1,4 @@
-From 7d37c40bc665b2e98bb06d6403227d33a88ffd87 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Fri, 30 Oct 2026 14:47:08 +0100
 Subject: [PATCH] sepolicy: add the Compartments policy service and its data
@@ -8,19 +8,20 @@ The service compartments in system_server, found only by the exit app and by
 system_app (the Settings app); system_server writes /data/system/compartments
 under its own type. traceur_app and shell keep their broad service lists
 without the new service, as for the Data Map service.
+
+Patch-File: privacy/compartments-profiles/0001-policy-service-and-data-file-type
 ---
  build/soong/service_fuzzer_bindings.go |  1 +
- private/compartments_service.te        | 18 ++++++++++++++++++
+ private/compartments_service.te        | 32 ++++++++++++++++++++++++++
  private/file_contexts                  |  1 +
  private/service.te                     |  1 +
  private/service_contexts               |  1 +
  private/shell.te                       |  1 +
  private/traceur_app.te                 |  1 +
- 7 files changed, 24 insertions(+)
- create mode 100644 private/compartments_service.te
+ 7 files changed, 38 insertions(+)
 
 diff --git a/build/soong/service_fuzzer_bindings.go b/build/soong/service_fuzzer_bindings.go
-index cf91885..5fbd5c9 100644
+index cf918853cdc3efe2196d08258168061dbf03e4f6..5fbd5c934dfbc16474e4467b08ab21fec6029d48 100644
 --- a/build/soong/service_fuzzer_bindings.go
 +++ b/build/soong/service_fuzzer_bindings.go
 @@ -281,6 +281,7 @@ var (
@@ -33,13 +34,13 @@ index cf91885..5fbd5c9 100644
  		"connectivity":                                                         EXCEPTION_NO_FUZZER,
 diff --git a/private/compartments_service.te b/private/compartments_service.te
 new file mode 100644
-index 0000000..8945f98
+index 0000000000000000000000000000000000000000..73e9f0a4d2e30ab88b83292cc214565214e8b805
 --- /dev/null
 +++ b/private/compartments_service.te
-@@ -0,0 +1,18 @@
+@@ -0,0 +1,32 @@
 +# SPDX-License-Identifier: Apache-2.0
 +# The policy service of Compartments (ADR-208) in system_server, and the files it keeps in /data/system/compartments:
-+# the store, the salt and the file that the sensor service reads (the sensor service runs inside system_server).
++# the store, the salt, the file that the sensor service reads (the sensor service runs inside system_server) and the persona file.
 +type compartments_data_file, file_type, data_file_type, core_data_file_type;
 +
 +# system_server creates the directory with its own type instead of the type of /data/system, so no restorecon is needed.
@@ -53,10 +54,24 @@ index 0000000..8945f98
 +allow system_app compartments_service:service_manager find;
 +neverallow { appdomain -exit_app -system_app } compartments_service:service_manager find;
 +
-+# Nothing but system_server writes the files.
-+neverallow { domain -system_server } compartments_data_file:file { write append create unlink rename setattr };
++# Nothing but system_server writes the files. init is excluded as for every other data file type (credstore_data_file, apex_data_file):
++# its broad allow on file_type in init.te covers a new type until the type is listed there, and the neverallow check of the platform
++# policy failed on it (image 2026103101).
++neverallow { domain -system_server -init } compartments_data_file:file { write append create unlink rename setattr };
++
++# The telephony app (radio) and the Bluetooth app read the persona file (app ids and place ids, no package name), so that their
++# processes can answer an Isolated app with the cells and the devices of its place. The directory is mode 0711 for that. The
++# store and the salt are mode 0600 and owned by system_server, so they stay out of reach of those two uids by file mode; the
++# sensor service runs inside system_server and needs no rule. The rest of the app domains get nothing, and the two get no more
++# than reading.
++allow { radio bluetooth } compartments_data_file:dir search;
++allow { radio bluetooth } compartments_data_file:file r_file_perms;
++neverallow { appdomain -radio -bluetooth } compartments_data_file:dir *;
++neverallow { appdomain -radio -bluetooth } compartments_data_file:file *;
++neverallow { radio bluetooth } compartments_data_file:dir ~search;
++neverallow { radio bluetooth } compartments_data_file:file ~r_file_perms;
 diff --git a/private/file_contexts b/private/file_contexts
-index d3fdad0..9d132e0 100644
+index d3fdad00992dc3ae90df217092bb1f85676c17c6..9d132e07b7c1d05f377bfff00d572843ee377cf5 100644
 --- a/private/file_contexts
 +++ b/private/file_contexts
 @@ -811,6 +811,7 @@ PRODUCT(/vendor_overlay/[0-9]+/.*,           u:object_r:vendor_file:s0)
@@ -68,7 +83,7 @@ index d3fdad0..9d132e0 100644
  /data/system/heapdump(/.*)?     u:object_r:heapdump_data_file:s0
  /data/misc/trace(/.*)?          u:object_r:method_trace_data_file:s0
 diff --git a/private/service.te b/private/service.te
-index 99c4214..43728b1 100644
+index 99c421463f5773a614ccba1ba61dac53a939a220..43728b1e39ce6b9934a0293515d10ce2763701b7 100644
 --- a/private/service.te
 +++ b/private/service.te
 @@ -13,6 +13,7 @@ type bg_install_control_service,     system_api_service, system_server_service,
@@ -80,7 +95,7 @@ index 99c4214..43728b1 100644
  type cpustatsd_service,              system_api_service, service_manager_type;
  type cross_device_trust_service, app_api_service, system_server_service, service_manager_type;
 diff --git a/private/service_contexts b/private/service_contexts
-index dbcb80e..e47083e 100644
+index dbcb80ecf15421645cee8e9d9df8f6ceb4499444..e47083e6492a68019d5e0735dddbbd85572d6a2a 100644
 --- a/private/service_contexts
 +++ b/private/service_contexts
 @@ -271,6 +271,7 @@ cloudsearch_service                       u:object_r:cloudsearch_service:s0
@@ -92,7 +107,7 @@ index dbcb80e..e47083e 100644
  platform_compat                           u:object_r:platform_compat_service:s0
  platform_compat_native                    u:object_r:platform_compat_service:s0
 diff --git a/private/shell.te b/private/shell.te
-index 1f0a9ca..9899e6e 100644
+index 1f0a9ca509411255750b0450806bfc615731474d..9899e6e3bf0a76bf7cb489fc5eaabfbff63946e0 100644
 --- a/private/shell.te
 +++ b/private/shell.te
 @@ -393,6 +393,7 @@ allow shell servicemanager:service_manager list;
@@ -104,7 +119,7 @@ index 1f0a9ca..9899e6e 100644
    -dnsresolver_service
    -gatekeeper_service
 diff --git a/private/traceur_app.te b/private/traceur_app.te
-index 8339618..4b45033 100644
+index 8339618eb005590d11a07c72299c006b722669c5..4b4503353216084e93b4cd330b698c9f45e499ea 100644
 --- a/private/traceur_app.te
 +++ b/private/traceur_app.te
 @@ -31,6 +31,7 @@ allow traceur_app hwservicemanager:hwservice_manager list;
@@ -115,6 +130,3 @@ index 8339618..4b45033 100644
    -datamap_service
    -dnsresolver_service
    -gatekeeper_service
--- 
-2.47.3
-

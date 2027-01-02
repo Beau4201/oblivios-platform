@@ -1,4 +1,4 @@
-From 7d1d3bd7a5ef6b29ed62a2b468e3f04ff99c7a91 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 20:25:22 +0100
 Subject: [PATCH] location: a withheld fix holds back no later one (CMP-REV-28)
@@ -12,15 +12,17 @@ onRegistrationReplaced, calculateRequestDelayMillis; after a withheld fix all
 see what was really delivered.
 Same pattern: GetCurrentLocationListenerRegistration stores no last fix.
 Tests: none, no host test reaches the class.
+
+Patch-File: privacy/compartments-profiles/0064-hold-no-later-fix-for-withheld
 ---
  .../location/provider/LocationProviderManager.java   | 12 ++++++++++++
  1 file changed, 12 insertions(+)
 
 diff --git a/services/core/java/com/android/server/location/provider/LocationProviderManager.java b/services/core/java/com/android/server/location/provider/LocationProviderManager.java
-index ff21dfe..6852257 100644
+index cf6cb20ea3d271c37221f2268e12ad383d4abc2f..e2c2ef6143e8637c1ec01f7711fc4beff6cb5bd1 100644
 --- a/services/core/java/com/android/server/location/provider/LocationProviderManager.java
 +++ b/services/core/java/com/android/server/location/provider/LocationProviderManager.java
-@@ -1162,10 +1162,14 @@ public class LocationProviderManager extends
+@@ -1181,10 +1181,14 @@ public class LocationProviderManager extends
  
                  // ObliviOS (ADR-208): a fix that is withheld is no update of this registration
                  private boolean mNothingDelivered;
@@ -35,7 +37,7 @@ index ff21dfe..6852257 100644
                      setLastDeliveredLocation(locationResult.getLastLocation());
                      mLastDeliveredStanding = standing;
  
-@@ -1191,6 +1195,14 @@ public class LocationProviderManager extends
+@@ -1210,6 +1214,14 @@ public class LocationProviderManager extends
                      }
                      if (deliverLocationResult == null) {  // withheld since the check above: nothing to deliver
                          mNothingDelivered = true;
@@ -50,6 +52,3 @@ index ff21dfe..6852257 100644
                          if (useWakeLock) {
                              mWakeLock.release();
                          }
--- 
-2.47.3
-

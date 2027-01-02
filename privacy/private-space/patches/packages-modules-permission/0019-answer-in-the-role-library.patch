@@ -1,4 +1,4 @@
-From 455493f43574d27a6ae2cad1c3d6530b749412d7 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Mon, 28 Dec 2026 03:58:57 +0100
 Subject: [PATCH] fix: answer for a removed user in the role library too
@@ -30,12 +30,14 @@ Failures: the first exception is thrown again if the context of "android"
 cannot be made, which ContextImpl never does.
 Tests: aUserThatGoesIsAskedInVain of PermissionAppWalkTest, with two more
 questions, kept in the patch package.
+
+Patch-File: privacy/private-space/0019-answer-in-the-role-library
 ---
  .../com/android/role/controller/util/UserUtils.java  | 12 +++++++++++-
  1 file changed, 11 insertions(+), 1 deletion(-)
 
 diff --git a/PermissionController/role-controller/java/com/android/role/controller/util/UserUtils.java b/PermissionController/role-controller/java/com/android/role/controller/util/UserUtils.java
-index 8da5bda..4f66725 100644
+index 8da5bda0e2cf6b0865189ac02458b76fa2f94669..4f66725b7856fe238c8f8f4c3ebecc347f448b30 100644
 --- a/PermissionController/role-controller/java/com/android/role/controller/util/UserUtils.java
 +++ b/PermissionController/role-controller/java/com/android/role/controller/util/UserUtils.java
 @@ -17,6 +17,7 @@
@@ -65,6 +67,3 @@ index 8da5bda..4f66725 100644
          }
      }
  
--- 
-2.47.3
-

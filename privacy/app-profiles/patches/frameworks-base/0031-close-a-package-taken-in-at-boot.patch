@@ -1,4 +1,4 @@
-From 83dd9be44e8599836e2aa6cb206f5c73c631beb1 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 03:13:53 +0100
 Subject: [PATCH] app-profiles: close a package taken in at boot (AP-AUD-01)
@@ -10,13 +10,15 @@ Consumers: reconcileOnBoot is called by AppProfilesService.onBootReady only.
 Same pattern: createProfile writes the store after the policies; unchanged.
 States: valid store, lost or corrupt store, failing policy.
 Failures: a failing policy leaves the package out of the store until the next boot.
+
+Patch-File: privacy/app-profiles/0031-close-a-package-taken-in-at-boot
 ---
  .../appprofiles/AppProfilesController.java    | 18 ++++++++++
  .../AppProfilesControllerTest.java            | 34 +++++++++++++++++++
  2 files changed, 52 insertions(+)
 
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
-index 24b8fa4..73c7c72 100644
+index 24b8fa43587c8aa55883f149a7719fd7dd923b09..73c7c72c10e5730875427918ee8bad89a76f07b7 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
 @@ -6,6 +6,7 @@ import com.android.server.appprofiles.AppProfilesStore.SlotRecord;
@@ -52,7 +54,7 @@ index 24b8fa4..73c7c72 100644
          mPorts.persistStore(encoded);
          mStore = reconciled;
 diff --git a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
-index 53fd3e5..835c55d 100644
+index 53fd3e5d7dd8aff8d71b616a521a815c15afbf9b..835c55d15e9ad7150d2874dcbe6a63e4231e1234 100644
 --- a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
 +++ b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
 @@ -466,7 +466,41 @@ public final class AppProfilesControllerTest {
@@ -97,6 +99,3 @@ index 53fd3e5..835c55d 100644
          bootKeepsASlotThatCouldNotBeListed();
          readsDoNotWaitForAWrite();
          startSlotsStartsEverySlotAfterBoot();
--- 
-2.47.3
-

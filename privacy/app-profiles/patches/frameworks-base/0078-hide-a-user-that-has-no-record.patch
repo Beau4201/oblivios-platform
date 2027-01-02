@@ -1,4 +1,4 @@
-From 3e8439b8ba0dee12d04222b766d647fb58d3f4e6 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sat, 26 Dec 2026 05:20:43 +0100
 Subject: [PATCH] app-profiles: hide a user that has no record (AP-AUD-62)
@@ -16,12 +16,14 @@ Doors: isHidden is the one rule; the lists of this class are made with it.
 Kept: nothing is stored.
 Failures: not known is hidden.
 Test: nothingIsToldOfAUserThatGoes in settings-apps/test.
+
+Patch-File: privacy/app-profiles/0078-hide-a-user-that-has-no-record
 ---
- .../src/com/android/settingslib/applications/HiddenUsers.java          | 3 ++-
+ .../src/com/android/settingslib/applications/HiddenUsers.java  | 3 ++-
  1 file changed, 2 insertions(+), 1 deletion(-)
 
 diff --git a/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java b/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java
-index 3a2e9ad..a291384 100644
+index 3a2e9ad6b3d1df753cd92bb2e448f45d646ad0e1..a2913848b15338e5c3698cb62641d7649b798dd1 100644
 --- a/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java
 +++ b/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java
 @@ -39,7 +39,8 @@ public final class HiddenUsers {
@@ -34,6 +36,3 @@ index 3a2e9ad..a291384 100644
                  && !um.isSameProfileGroup(UserHandle.myUserId(), info.id);
      }
  
--- 
-2.47.3
-

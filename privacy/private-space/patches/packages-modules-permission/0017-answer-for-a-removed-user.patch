@@ -1,4 +1,4 @@
-From 4e355969a7a88d06f1507acc45641793d428ad23 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Mon, 28 Dec 2026 03:38:40 +0100
 Subject: [PATCH] fix: answer for a removed user as for a missing app
@@ -58,16 +58,18 @@ Tests: aUserThatGoesIsAskedInVain (36 ways, each against a missing app of a user
 that is there), aUserThatGoesGetsNothing and marksOfTheOwnerStayWhenAUserGoes of
 PermissionAppWalkTest, kept in the patch package. Read only: the two preferences
 of the safety center, WorkPolicyInfo and EnhancedConfirmationDialogActivity.
+
+Patch-File: privacy/private-space/0017-answer-for-a-removed-user
 ---
  .../ecm/EnhancedConfirmationDialogActivity.kt |  2 +-
- .../hibernation/v31/HibernationController.kt  |  3 ++
+ .../hibernation/v31/HibernationController.kt  |  3 +
  .../data/AppPermGroupUiInfoLiveData.kt        |  7 +--
  .../data/AttributionLabelLiveData.kt          |  3 +-
  .../data/HibernatedPackagesLiveData.kt        |  8 +--
- .../permission/data/PermStateLiveData.kt      | 27 ++++------
+ .../permission/data/PermStateLiveData.kt      | 27 ++++-----
  .../permission/data/UsageStatsLiveData.kt     |  7 +--
- .../data/UserSensitivityLiveData.kt           | 26 +++------
- .../data/v34/SafetyLabelInfoLiveData.kt       |  6 ++-
+ .../data/UserSensitivityLiveData.kt           | 26 +++-----
+ .../data/v34/SafetyLabelInfoLiveData.kt       |  6 +-
  .../model/livedatatypes/LightPackageInfo.kt   |  3 +-
  .../service/LocationAccessCheck.java          | 10 ++--
  .../PermissionControllerServiceImpl.java      |  4 +-
@@ -75,19 +77,19 @@ of the safety center, WorkPolicyInfo and EnhancedConfirmationDialogActivity.
  .../ui/model/UnusedAppsViewModel.kt           |  5 +-
  .../permission/utils/KotlinUtils.kt           | 11 ++--
  .../utils/LightAppPermGroupUtils.kt           |  7 +--
- .../permission/utils/Utils.java               | 54 +++++++++++++------
+ .../permission/utils/Utils.java               | 59 ++++++++++++++-----
  .../v31/AdminRestrictedPermissionsUtils.java  |  3 +-
- .../data/repository/v31/PackageRepository.kt  |  6 ++-
+ .../data/repository/v31/PackageRepository.kt  |  6 +-
  .../privacysources/WorkPolicyInfo.kt          |  5 +-
- .../role/utils/UserUtils.java                 |  6 ++-
+ .../role/utils/UserUtils.java                 |  6 +-
  .../SafetyCenterSearchIndexablesProvider.kt   |  4 +-
  .../ui/SafetySubpageEntryPreference.kt        |  4 +-
- .../ui/StaticSafetyEntryPreference.java       |  9 +++-
- .../SafetyLabelChangedBroadcastReceiver.kt    |  8 +--
- 25 files changed, 122 insertions(+), 108 deletions(-)
+ .../ui/StaticSafetyEntryPreference.java       |  9 ++-
+ .../SafetyLabelChangedBroadcastReceiver.kt    |  8 ++-
+ 25 files changed, 127 insertions(+), 108 deletions(-)
 
 diff --git a/PermissionController/src/com/android/permissioncontroller/ecm/EnhancedConfirmationDialogActivity.kt b/PermissionController/src/com/android/permissioncontroller/ecm/EnhancedConfirmationDialogActivity.kt
-index 145dc55..916903d 100644
+index 145dc5563da80d19a7f41cec64e720bb493ea42a..916903d023616d3891e793c7aec15c1069a12508 100644
 --- a/PermissionController/src/com/android/permissioncontroller/ecm/EnhancedConfirmationDialogActivity.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/ecm/EnhancedConfirmationDialogActivity.kt
 @@ -121,7 +121,7 @@ class EnhancedConfirmationDialogActivity : FragmentActivity(), ExpressiveDesignE
@@ -100,7 +102,7 @@ index 145dc55..916903d 100644
          try {
              val wasClearRestrictionAllowed = ecm.isClearRestrictionAllowed(packageName)
 diff --git a/PermissionController/src/com/android/permissioncontroller/hibernation/v31/HibernationController.kt b/PermissionController/src/com/android/permissioncontroller/hibernation/v31/HibernationController.kt
-index 2cbd296..836a629 100644
+index 2cbd2967baa2292ea4b197bc14e34a7500cf0aa8..836a6293e0688544bbc9ab625ea818c288d6c7cc 100644
 --- a/PermissionController/src/com/android/permissioncontroller/hibernation/v31/HibernationController.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/hibernation/v31/HibernationController.kt
 @@ -28,6 +28,7 @@ import com.android.permissioncontroller.hibernation.data.repository.HibernationR
@@ -121,7 +123,7 @@ index 2cbd296..836a629 100644
                  try {
                      if (hibernationRepository.isHibernatingForUser(pkg.packageName, user)) {
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/data/AppPermGroupUiInfoLiveData.kt b/PermissionController/src/com/android/permissioncontroller/permission/data/AppPermGroupUiInfoLiveData.kt
-index 583524a..940150d 100644
+index 583524ad6054bb599586aa625efbf3776975c7f3..940150dcea6975464150b3b0eedbe73748f84950 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/data/AppPermGroupUiInfoLiveData.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/data/AppPermGroupUiInfoLiveData.kt
 @@ -397,11 +397,8 @@ private constructor(
@@ -139,7 +141,7 @@ index 583524a..940150d 100644
                  FullStoragePermissionAppsLiveData.getFullStorageStateForPackage(appOpsManager, pkg)
                      ?: return false
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/data/AttributionLabelLiveData.kt b/PermissionController/src/com/android/permissioncontroller/permission/data/AttributionLabelLiveData.kt
-index ee71a0e..b4748bd 100644
+index ee71a0e9e50d73abea49a78a370a9960a6847b7d..b4748bd131ad0de8d049a5813977668839f1c74b 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/data/AttributionLabelLiveData.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/data/AttributionLabelLiveData.kt
 @@ -66,7 +66,8 @@ private constructor(
@@ -153,7 +155,7 @@ index ee71a0e..b4748bd 100644
                  postValue(null)
                  return
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/data/HibernatedPackagesLiveData.kt b/PermissionController/src/com/android/permissioncontroller/permission/data/HibernatedPackagesLiveData.kt
-index 02b9f3e..a514af1 100644
+index 02b9f3ec9a4f46108e32815a5c7b862bb3c7e4b9..a514af16a71dd7346f844be23b27baa9e1ee8a36 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/data/HibernatedPackagesLiveData.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/data/HibernatedPackagesLiveData.kt
 @@ -22,7 +22,7 @@ import android.os.UserHandle
@@ -179,7 +181,7 @@ index 02b9f3e..a514af1 100644
                  userContext.getSystemService(APP_HIBERNATION_SERVICE) as AppHibernationManager
              for (pkg in pkgs) {
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/data/PermStateLiveData.kt b/PermissionController/src/com/android/permissioncontroller/permission/data/PermStateLiveData.kt
-index 9124663..dd8e3e2 100644
+index 912466314a4082e4a29661f87fbd845571682d6c..dd8e3e29df35879f662ec31045e77899c576e5fc 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/data/PermStateLiveData.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/data/PermStateLiveData.kt
 @@ -49,13 +49,13 @@ private constructor(
@@ -230,7 +232,7 @@ index 9124663..dd8e3e2 100644
          postValue(permissionStates)
      }
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/data/UsageStatsLiveData.kt b/PermissionController/src/com/android/permissioncontroller/permission/data/UsageStatsLiveData.kt
-index 627ee21..035a034 100644
+index 627ee21aada1f975a6001271fa8cb9471e66a876..035a034ada39fb6371bf392f419530ad25f03616 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/data/UsageStatsLiveData.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/data/UsageStatsLiveData.kt
 @@ -62,12 +62,7 @@ private constructor(
@@ -248,7 +250,7 @@ index 627ee21..035a034 100644
              statsManager.queryUsageStats(interval, now - searchTimeMs, now)?.let { stats ->
                  userMap[user] = stats
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/data/UserSensitivityLiveData.kt b/PermissionController/src/com/android/permissioncontroller/permission/data/UserSensitivityLiveData.kt
-index d355f0f..7d93f67 100644
+index d355f0f38f8b897775da513fedbaafc5ad7f992c..7d93f67166357756dd0e4f5cff722a50257afdd1 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/data/UserSensitivityLiveData.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/data/UserSensitivityLiveData.kt
 @@ -17,7 +17,6 @@
@@ -299,7 +301,7 @@ index d355f0f..7d93f67 100644
              val uidHasPackages = getAndObservePackageLiveDatas()
  
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/data/v34/SafetyLabelInfoLiveData.kt b/PermissionController/src/com/android/permissioncontroller/permission/data/v34/SafetyLabelInfoLiveData.kt
-index f427f8e..000835a 100644
+index f427f8e853330705a14ff5751d06849b4afd5a33..000835a91de86bab3f950d35b8b1719207602f74 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/data/v34/SafetyLabelInfoLiveData.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/data/v34/SafetyLabelInfoLiveData.kt
 @@ -29,6 +29,7 @@ import com.android.permissioncontroller.permission.data.PackageBroadcastReceiver
@@ -330,7 +332,7 @@ index f427f8e..000835a 100644
                  SafetyLabelInfo.UNAVAILABLE
              }
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/model/livedatatypes/LightPackageInfo.kt b/PermissionController/src/com/android/permissioncontroller/permission/model/livedatatypes/LightPackageInfo.kt
-index 1ab21ea..43726ae 100644
+index 1ab21ea4f49c83cc4f33a4d870d13a99f106f708..43726ae7887bb190fb6fd7f5a27fd72b4f7ed1f2 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/model/livedatatypes/LightPackageInfo.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/model/livedatatypes/LightPackageInfo.kt
 @@ -132,7 +132,8 @@ data class LightPackageInfo(
@@ -344,7 +346,7 @@ index 1ab21ea..43726ae 100644
          return null
      }
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/service/LocationAccessCheck.java b/PermissionController/src/com/android/permissioncontroller/permission/service/LocationAccessCheck.java
-index 296b843..c237955 100644
+index 296b8437ea898229ace86f792d4a01c3036f87b7..c237955816d2b3742214034c90b2f6ad15a93357 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/service/LocationAccessCheck.java
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/service/LocationAccessCheck.java
 @@ -981,7 +981,7 @@ public class LocationAccessCheck {
@@ -372,7 +374,7 @@ index 296b843..c237955 100644
              this.pkg = pkg;
              this.user = user;
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/service/PermissionControllerServiceImpl.java b/PermissionController/src/com/android/permissioncontroller/permission/service/PermissionControllerServiceImpl.java
-index aed65bb..eb0f8e6 100644
+index aed65bba09ee188d97db5541a95820e0639fe266..eb0f8e609fab9637ea14691564bb47de4c2e8ab1 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/service/PermissionControllerServiceImpl.java
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/service/PermissionControllerServiceImpl.java
 @@ -386,9 +386,9 @@ public final class PermissionControllerServiceImpl extends PermissionControllerL
@@ -388,7 +390,7 @@ index aed65bb..eb0f8e6 100644
              serializer.setOutput(backup, UTF_8.name());
  
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/ui/AutoGrantPermissionsNotifier.java b/PermissionController/src/com/android/permissioncontroller/permission/ui/AutoGrantPermissionsNotifier.java
-index f753a88..2a8c373 100644
+index f753a883d4af812079a61f7d0ed029a82625576d..2a8c3733e06079d45d551930e1024781038c191f 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/ui/AutoGrantPermissionsNotifier.java
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/ui/AutoGrantPermissionsNotifier.java
 @@ -103,7 +103,7 @@ public class AutoGrantPermissionsNotifier {
@@ -401,7 +403,7 @@ index f753a88..2a8c373 100644
  
      /**
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/ui/model/UnusedAppsViewModel.kt b/PermissionController/src/com/android/permissioncontroller/permission/ui/model/UnusedAppsViewModel.kt
-index 54e8852..eb6031b 100644
+index 54e88522f37351a4a0656bea4df25d877d69a6e4..b0f2921cfffc8681836a32b4650d89863323e2ea 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/ui/model/UnusedAppsViewModel.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/ui/model/UnusedAppsViewModel.kt
 @@ -202,7 +202,8 @@ class UnusedAppsViewModel(private val app: Application, private val sessionId: L
@@ -414,17 +416,19 @@ index 54e8852..eb6031b 100644
          val packageUri = Uri.parse("package:$packageName")
          val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri)
          intent.putExtra(Intent.ACTION_AUTO_REVOKE_PERMISSIONS, sessionId)
-@@ -222,7 +223,7 @@ class UnusedAppsViewModel(private val app: Application, private val sessionId: L
+@@ -220,9 +221,9 @@ class UnusedAppsViewModel(private val app: Application, private val sessionId: L
+     }
+ 
      fun disableApp(packageName: String, user: UserHandle) {
++        val userContext = Utils.getUserContextOrNull(app, user) ?: return
          Log.i(LOG_TAG, "sessionId: $sessionId, Disabling $packageName, $user")
          logAppInteraction(packageName, user, AUTO_REVOKED_APP_INTERACTION__ACTION__REMOVE)
 -        val userContext = Utils.getUserContext(app, user)
-+        val userContext = Utils.getUserContextOrNull(app, user) ?: return
          userContext.packageManager.setApplicationEnabledSetting(
              packageName,
              PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER,
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/utils/KotlinUtils.kt b/PermissionController/src/com/android/permissioncontroller/permission/utils/KotlinUtils.kt
-index 8439705..e285b20 100644
+index 84397052c9a5711e95dd13dcc6ed685dc21535d4..e285b207252e164847066ee9b90693fcaa88578f 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/utils/KotlinUtils.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/utils/KotlinUtils.kt
 @@ -236,8 +236,7 @@ object KotlinUtils {
@@ -460,7 +464,7 @@ index 8439705..e285b20 100644
              Log.w(LOG_TAG, "No photo picker in the App Profile user of uid $uid")
              return false
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/utils/LightAppPermGroupUtils.kt b/PermissionController/src/com/android/permissioncontroller/permission/utils/LightAppPermGroupUtils.kt
-index 1102ab1..34479a6 100644
+index 1102ab1b1c69ece698710e8c749e9d18f7267022..34479a63abb4066f635a756aad38e5a55202a2cd 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/utils/LightAppPermGroupUtils.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/utils/LightAppPermGroupUtils.kt
 @@ -261,12 +261,7 @@ object LightAppPermGroupUtils {
@@ -478,10 +482,10 @@ index 1102ab1..34479a6 100644
              LocationUtils.isLocationGroupAndProvider(userContext, permGroupName, packageName)
          ) {
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/utils/Utils.java b/PermissionController/src/com/android/permissioncontroller/permission/utils/Utils.java
-index 7c8ae00..c438bb8 100644
+index 7c8ae005e172d402012308a72170d43bc140e906..ffab27f98b40f5c792c4e369b316da6f703f3700 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/utils/Utils.java
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/utils/Utils.java
-@@ -420,17 +420,42 @@ public final class Utils {
+@@ -420,17 +420,47 @@ public final class Utils {
       * @param context The context of the currently running application
       * @param user The desired user for the context
       *
@@ -509,9 +513,14 @@ index 7c8ae00..c438bb8 100644
 +    /**
 +     * As {@link #getUserContext}, for a caller that writes or starts something, or leaves the user out.
 +     *
-+     * @return The context, or {@code null} when it was not made before and the user is removed
++     * @return The context, or {@code null} when the user is removed
 +     */
 +    public static @Nullable Context getUserContextOrNull(Context context, UserHandle user) {
++        // A context that was made while the user was there stays in the cache.
++        if (context.getApplicationContext().getSystemService(UserManager.class)
++                .getSerialNumberForUser(user) == -1) {
++            return null;
++        }
          synchronized (sLock) {
 -            if (!sUserContexts.containsKey(user)) {
 -                sUserContexts.put(user, context.getApplicationContext()
@@ -530,7 +539,7 @@ index 7c8ae00..c438bb8 100644
          }
      }
  
-@@ -457,13 +482,7 @@ public final class Utils {
+@@ -457,13 +487,7 @@ public final class Utils {
       */
      public static @NonNull <M> M getSystemServiceSafe(@NonNull Context context, Class<M> clazz,
              @NonNull UserHandle user) {
@@ -545,7 +554,7 @@ index 7c8ae00..c438bb8 100644
      }
  
      /**
-@@ -1710,9 +1729,14 @@ public final class Utils {
+@@ -1710,9 +1734,14 @@ public final class Utils {
      @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
      @NonNull
      public static String getProfileLabel(@NonNull UserHandle profile, @NonNull Context context) {
@@ -563,7 +572,7 @@ index 7c8ae00..c438bb8 100644
  
      /**
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/utils/v31/AdminRestrictedPermissionsUtils.java b/PermissionController/src/com/android/permissioncontroller/permission/utils/v31/AdminRestrictedPermissionsUtils.java
-index a3b8857..be33523 100644
+index a3b8857526804c760d7830315501b8a10b97c56b..be335235f933b7011f972d45b8a839f3cab9900e 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/utils/v31/AdminRestrictedPermissionsUtils.java
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/utils/v31/AdminRestrictedPermissionsUtils.java
 @@ -26,6 +26,7 @@ import android.util.ArraySet;
@@ -584,7 +593,7 @@ index a3b8857..be33523 100644
          UserManager um = userContext.getSystemService(UserManager.class);
          if (um.isManagedProfile(userId) && Manifest.permission.READ_SMS.equals(permission)) {
 diff --git a/PermissionController/src/com/android/permissioncontroller/pm/data/repository/v31/PackageRepository.kt b/PermissionController/src/com/android/permissioncontroller/pm/data/repository/v31/PackageRepository.kt
-index ebb4a03..05dfcde 100644
+index ebb4a03e0381559754c09d06fe28b3e3a55cdde9..05dfcde04407259054a40f64064119cb379d22e1 100644
 --- a/PermissionController/src/com/android/permissioncontroller/pm/data/repository/v31/PackageRepository.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/pm/data/repository/v31/PackageRepository.kt
 @@ -162,7 +162,8 @@ class PackageRepositoryImpl(
@@ -608,7 +617,7 @@ index ebb4a03..05dfcde 100644
              }
          }
 diff --git a/PermissionController/src/com/android/permissioncontroller/privacysources/WorkPolicyInfo.kt b/PermissionController/src/com/android/permissioncontroller/privacysources/WorkPolicyInfo.kt
-index 70185a2..2d1ee64 100644
+index 70185a2727432141579a1c2f67fc05fff4be89fc..2d1ee646a84e00eebb6f715dc97ccc62e9741a93 100644
 --- a/PermissionController/src/com/android/permissioncontroller/privacysources/WorkPolicyInfo.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/privacysources/WorkPolicyInfo.kt
 @@ -106,9 +106,8 @@ class WorkPolicyInfo(private val workPolicyUtils: WorkPolicyUtils) : PrivacySour
@@ -624,7 +633,7 @@ index 70185a2..2d1ee64 100644
                              )
                          PendingIntent.getActivity(
 diff --git a/PermissionController/src/com/android/permissioncontroller/role/utils/UserUtils.java b/PermissionController/src/com/android/permissioncontroller/role/utils/UserUtils.java
-index 10e8dd0..5093090 100644
+index 10e8dd0e14fd4e46c0084a19969c11c1e97f8bce..5093090d442925e802aacac4d9be514d5120c495 100644
 --- a/PermissionController/src/com/android/permissioncontroller/role/utils/UserUtils.java
 +++ b/PermissionController/src/com/android/permissioncontroller/role/utils/UserUtils.java
 @@ -25,6 +25,7 @@ import androidx.annotation.NonNull;
@@ -655,7 +664,7 @@ index 10e8dd0..5093090 100644
      }
  }
 diff --git a/PermissionController/src/com/android/permissioncontroller/safetycenter/service/SafetyCenterSearchIndexablesProvider.kt b/PermissionController/src/com/android/permissioncontroller/safetycenter/service/SafetyCenterSearchIndexablesProvider.kt
-index 8361825..dc61569 100644
+index 8361825f97338206b66c4c1cd1a2f4adf6ef1c45..dc61569b8144c228c7339921e6d2ab589c98f44b 100644
 --- a/PermissionController/src/com/android/permissioncontroller/safetycenter/service/SafetyCenterSearchIndexablesProvider.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/safetycenter/service/SafetyCenterSearchIndexablesProvider.kt
 @@ -48,6 +48,7 @@ import androidx.annotation.RequiresApi
@@ -677,7 +686,7 @@ index 8361825..dc61569 100644
          if (userUserManager.isManagedProfile) {
              keysToRemove.remove(entryId.safetySourceId.addSuffix(ProfileType.MANAGED))
 diff --git a/PermissionController/src/com/android/permissioncontroller/safetycenter/ui/SafetySubpageEntryPreference.kt b/PermissionController/src/com/android/permissioncontroller/safetycenter/ui/SafetySubpageEntryPreference.kt
-index 551f676..75ffde0 100644
+index 551f676f1367603c82bd8b0c4cbce4e2950ec1c2..75ffde0c6f105a5bc1aee66f52f947f7d79292a2 100644
 --- a/PermissionController/src/com/android/permissioncontroller/safetycenter/ui/SafetySubpageEntryPreference.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/safetycenter/ui/SafetySubpageEntryPreference.kt
 @@ -31,6 +31,7 @@ import androidx.preference.Preference
@@ -699,7 +708,7 @@ index 551f676..75ffde0 100644
          if (userUserManager.isManagedProfile) {
              setKey("${entryId.safetySourceId}_$WORK_PROFILE_SUFFIX")
 diff --git a/PermissionController/src/com/android/permissioncontroller/safetycenter/ui/StaticSafetyEntryPreference.java b/PermissionController/src/com/android/permissioncontroller/safetycenter/ui/StaticSafetyEntryPreference.java
-index 0da8286..b08a812 100644
+index 0da8286f6d3a6d95eea428b04ae7047a56fa1b0b..b08a812c017c7be14127a374e8e19d49678608a4 100644
 --- a/PermissionController/src/com/android/permissioncontroller/safetycenter/ui/StaticSafetyEntryPreference.java
 +++ b/PermissionController/src/com/android/permissioncontroller/safetycenter/ui/StaticSafetyEntryPreference.java
 @@ -34,6 +34,7 @@ import androidx.annotation.RequiresApi;
@@ -726,7 +735,7 @@ index 0da8286..b08a812 100644
          if (userUserManager.isManagedProfile()) {
              setKey(String.format("%s_%s", entryId.getSafetySourceId(), WORK_PROFILE_SUFFIX));
 diff --git a/PermissionController/src/com/android/permissioncontroller/safetylabel/SafetyLabelChangedBroadcastReceiver.kt b/PermissionController/src/com/android/permissioncontroller/safetylabel/SafetyLabelChangedBroadcastReceiver.kt
-index 3b68850..a738fd2 100644
+index 3b68850b7cc215b7e84e6131463b99052ac9928c..a738fd2a25f9f243aed717ece7b6a5d0a583630a 100644
 --- a/PermissionController/src/com/android/permissioncontroller/safetylabel/SafetyLabelChangedBroadcastReceiver.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/safetylabel/SafetyLabelChangedBroadcastReceiver.kt
 @@ -141,7 +141,7 @@ class SafetyLabelChangedBroadcastReceiver : BroadcastReceiver() {
@@ -758,6 +767,3 @@ index 3b68850..a738fd2 100644
          private val LOCATION_PERMISSIONS =
              PermissionMapping.getPlatformPermissionNamesOfGroup(Manifest.permission_group.LOCATION)
  
--- 
-2.47.3
-

@@ -1,4 +1,4 @@
-From 81149cceed40aa6d9c49e2871b6a7b02f2ee610f Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 03:44:35 +0100
 Subject: [PATCH] tripwire: look for the photo in the folders of apps too
@@ -28,13 +28,15 @@ MediaProvider may list the folders: ProcessList gives it EXT_DATA_RW_GID
 and EXT_OBB_RW_GID.
 Cost: the walk also covers the files of apps; not measured.
 Tests: DecoyFileTest and TripwireBaitTest in the platform package.
+
+Patch-File: privacy/tripwire/0029-look-for-the-photo-in-app-folders
 ---
  .../android/providers/media/DecoyFile.java    | 30 +++++++++++--------
  .../android/providers/media/TripwireBait.java | 16 ++++++++--
  2 files changed, 31 insertions(+), 15 deletions(-)
 
 diff --git a/src/com/android/providers/media/DecoyFile.java b/src/com/android/providers/media/DecoyFile.java
-index 898d7b5..e636e99 100644
+index 898d7b56191911ea1114be7db8333c30d4fbbeb7..e636e998591495d44cfa21bf03fb227a4efc5d7c 100644
 --- a/src/com/android/providers/media/DecoyFile.java
 +++ b/src/com/android/providers/media/DecoyFile.java
 @@ -56,9 +56,10 @@ final class DecoyFile {
@@ -97,7 +99,7 @@ index 898d7b5..e636e99 100644
                  }
                  return FileVisitResult.CONTINUE;
 diff --git a/src/com/android/providers/media/TripwireBait.java b/src/com/android/providers/media/TripwireBait.java
-index 50b93b0..60b2c44 100644
+index 50b93b099ec4e8f16c43b0ef9d100229d8857ecd..60b2c4429cb50c692ee73de3a4c69c14143daf8a 100644
 --- a/src/com/android/providers/media/TripwireBait.java
 +++ b/src/com/android/providers/media/TripwireBait.java
 @@ -386,10 +386,11 @@ public final class TripwireBait {
@@ -142,6 +144,3 @@ index 50b93b0..60b2c44 100644
          @Override
          public void ofSize(long size, List<String> into) throws IOException {
              DecoyFile.walk(mRoot.toPath(), size, into);
--- 
-2.47.3
-

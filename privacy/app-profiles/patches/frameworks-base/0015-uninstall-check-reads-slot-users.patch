@@ -1,18 +1,19 @@
-From b8f3388bd56f14b05738d87388bfe7609f73b85c Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 16 Dec 2026 19:57:32 +0100
 Subject: [PATCH] app-profiles: read other users of the uninstall check through
  the android package (PRF-014)
 
+Patch-File: privacy/app-profiles/0015-uninstall-check-reads-slot-users
 ---
  .../v2/model/UninstallRepository.kt             | 17 ++++++++++++++---
  1 file changed, 14 insertions(+), 3 deletions(-)
 
 diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
-index 9995b84..c529f20 100644
+index fe2ad7da965df12deff9598f31f9f3ac78171ee5..bbe7c9404d66283bcd77036ffb72529cde4468b0 100644
 --- a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
 +++ b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
-@@ -411,8 +411,19 @@ class UninstallRepository(private val context: Context) {
+@@ -442,8 +442,19 @@ class UninstallRepository(private val context: Context) {
          }
      }
  
@@ -33,7 +34,7 @@ index 9995b84..c529f20 100644
              .getSystemService(UserManager::class.java)
          return customUserManager!!.isUserOfType(UserManager.USER_TYPE_PROFILE_CLONE)
      }
-@@ -631,7 +642,7 @@ class UninstallRepository(private val context: Context) {
+@@ -639,7 +650,7 @@ class UninstallRepository(private val context: Context) {
                              "Uninstall failed because $targetPackageName" +
                                  " is a device admin of user $otherBlockingUserHandle"
                          )
@@ -42,7 +43,7 @@ index 9995b84..c529f20 100644
                              .getSystemService(UserManager::class.java)!!.userName
                          setBigText(
                              uninstallFailedNotification,
-@@ -714,7 +725,7 @@ class UninstallRepository(private val context: Context) {
+@@ -722,7 +733,7 @@ class UninstallRepository(private val context: Context) {
              if (isProfileOfOrSame(userManager, myUserHandle, otherUserHandle)) {
                  continue
              }
@@ -51,6 +52,3 @@ index 9995b84..c529f20 100644
                  .getSystemService(DevicePolicyManager::class.java)
              if (dpm!!.packageHasActiveAdmins(packageName)) {
                  return otherUserHandle
--- 
-2.47.3
-

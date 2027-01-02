@@ -1,4 +1,4 @@
-From 792033bebfe0569ec551ff998f2448813c43221a Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 03:16:09 +0100
 Subject: [PATCH] app-profiles: disable a package that cannot be closed at boot
@@ -11,6 +11,8 @@ Consumers: the new port is called by reconcileOnBoot only.
 Same pattern: createProfile uninstalls instead; unchanged.
 Kept: the disabled state lasts until a boot applies the policies.
 Failures: a failing disable is logged and the next boot retries.
+
+Patch-File: privacy/app-profiles/0033-disable-a-package-boot-cannot-close
 ---
  .../server/appprofiles/AppProfilesController.java    |  4 ++++
  .../server/appprofiles/AppProfilesService.java       | 12 ++++++++++++
@@ -18,7 +20,7 @@ Failures: a failing disable is logged and the next boot retries.
  3 files changed, 22 insertions(+)
 
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
-index 73c7c72..d7c181f 100644
+index 73c7c72c10e5730875427918ee8bad89a76f07b7..d7c181fa65ee4bb71d865ab48a523d23587506e7 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
 @@ -57,6 +57,7 @@ public final class AppProfilesController {
@@ -41,7 +43,7 @@ index 73c7c72..d7c181f 100644
                  }
              }
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
-index 36947ca..6a883aa 100644
+index 36947ca4174cdf8a52839ba058647c6973ad4351..6a883aa569adbf24f154fa832f9d750b015b732c 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 @@ -673,6 +673,18 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
@@ -64,7 +66,7 @@ index 36947ca..6a883aa 100644
          public boolean uninstallPackageFromSlot(String packageName, int slotUserId) {
              final IPackageManager ipm = AppGlobals.getPackageManager();
 diff --git a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
-index 835c55d..b5fb5fd 100644
+index 835c55d15e9ad7150d2874dcbe6a63e4231e1234..b5fb5fd1c4b3ea97e2530d50b2792ba46213c0e6 100644
 --- a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
 +++ b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
 @@ -154,6 +154,10 @@ public final class AppProfilesControllerTest {
@@ -94,6 +96,3 @@ index 835c55d..b5fb5fd 100644
  
          ports.events.clear();
          ports.persisted = new byte[] { 1, 2, 3 };
--- 
-2.47.3
-

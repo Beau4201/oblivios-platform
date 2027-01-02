@@ -1,17 +1,18 @@
-From fe591e3f7b7cf8d01f71038915bff8b8a9e1e02c Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 05:27:13 +0100
 Subject: [PATCH] telephony: give an app with a persona the persona copy of the
  service state broadcast (CMP-AUD-05)
 
+Patch-File: privacy/compartments-profiles/0044-persona-service-state-broadcast
 ---
  .../android/app/ActivityManagerInternal.java  |  8 ++++
- .../com/android/server/TelephonyRegistry.java | 44 +++++++++++++++----
+ .../com/android/server/TelephonyRegistry.java | 46 +++++++++++++++----
  .../server/am/ActivityManagerService.java     | 29 ++++++++++++
- 3 files changed, 72 insertions(+), 9 deletions(-)
+ 3 files changed, 74 insertions(+), 9 deletions(-)
 
 diff --git a/core/java/android/app/ActivityManagerInternal.java b/core/java/android/app/ActivityManagerInternal.java
-index 1f9a865ce..5d1b5d36b 100644
+index 1f9a865ce96cfb81d613a693cb103b62471dbaeb..5d1b5d36b44e9359104d814473c14cd4a11aa05a 100644
 --- a/core/java/android/app/ActivityManagerInternal.java
 +++ b/core/java/android/app/ActivityManagerInternal.java
 @@ -1012,6 +1012,14 @@ public abstract class ActivityManagerInternal {
@@ -30,7 +31,7 @@ index 1f9a865ce..5d1b5d36b 100644
       * Add uid to the ActivityManagerService PendingStartActivityUids list.
       * @param uid uid
 diff --git a/services/core/java/com/android/server/TelephonyRegistry.java b/services/core/java/com/android/server/TelephonyRegistry.java
-index c48c2eba6..e25ac8eba 100644
+index c48c2eba6781a7570a818f600aca3a97014d28af..54f82cf66649d4e53420ca636dfd6b8bb4e5e6cb 100644
 --- a/services/core/java/com/android/server/TelephonyRegistry.java
 +++ b/services/core/java/com/android/server/TelephonyRegistry.java
 @@ -28,6 +28,7 @@ import android.Manifest;
@@ -125,7 +126,7 @@ index c48c2eba6..e25ac8eba 100644
                      sanitizedIntent,
                      new String[]{Manifest.permission.READ_PRIVILEGED_PHONE_STATE},
                      new String[]{Manifest.permission.READ_PHONE_STATE},
-@@ -4592,6 +4598,26 @@ public class TelephonyRegistry extends ITelephonyRegistry.Stub {
+@@ -4592,6 +4598,28 @@ public class TelephonyRegistry extends ITelephonyRegistry.Stub {
          }
      }
  
@@ -134,8 +135,10 @@ index c48c2eba6..e25ac8eba 100644
 +        if (compartments == null) {
 +            return null;
 +        }
-+        // Runs under the ActivityManager lock: only the two reads that load nothing of the place data.
-+        return (uid, extras) -> compartments.locationWithheld(uid) || compartments.hasPersona(uid) ? personaExtras : extras;
++        // Runs under the ActivityManager lock: only reads that load nothing of the place data. Withheld is asked on both
++        // sides, so that a change of the rule between the calls cannot pass as neither.
++        return (uid, extras) -> compartments.locationWithheld(uid) || compartments.hasPersona(uid)
++                || compartments.locationWithheld(uid) ? personaExtras : extras;
 +    }
 +
 +    private static void sendServiceState(BiFunction<Integer, Bundle, Bundle> filter, Intent intent, String[] required,
@@ -153,7 +156,7 @@ index c48c2eba6..e25ac8eba 100644
              boolean sanitizeLocation) {
          Intent intent = new Intent(Intent.ACTION_SERVICE_STATE);
 diff --git a/services/core/java/com/android/server/am/ActivityManagerService.java b/services/core/java/com/android/server/am/ActivityManagerService.java
-index c7b0939df..ece1b89b1 100644
+index c7b0939df2185500f2c801a6b64a605481a67ebe..ece1b89b1448a60ccfefb2d264d0bff4953ffebe 100644
 --- a/services/core/java/com/android/server/am/ActivityManagerService.java
 +++ b/services/core/java/com/android/server/am/ActivityManagerService.java
 @@ -19378,6 +19378,35 @@ public class ActivityManagerService extends IActivityManager.Stub
@@ -192,6 +195,3 @@ index c7b0939df..ece1b89b1 100644
          @Override
          public int broadcastIntentWithCallback(Intent intent,
                  IIntentReceiver resultTo,
--- 
-2.47.3
-

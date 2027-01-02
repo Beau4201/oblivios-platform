@@ -1,4 +1,4 @@
-From fa4586a64b7354c123915edf480d2cc69efc5204 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 18 Oct 2026 03:18:23 +0200
 Subject: [PATCH] sepolicy: hide more unit and batch properties from apps
@@ -12,16 +12,18 @@ persist.init.svc.last_fatal_reboot_epoch gets its own type. Its old type is
 readable by coredomain, which includes every app, and the value is a
 timestamp that survives reboots and is equal in every app. init may set any
 property type; no other domain may set the new one.
+
+Patch-File: privacy/identity-surface/0002-hide-more-unit-and-batch-properties
 ---
  private/property.te       |  3 +++
  private/property_contexts | 15 ++++++++++++++-
  2 files changed, 17 insertions(+), 1 deletion(-)
 
 diff --git a/private/property.te b/private/property.te
-index a054d9d21..a38966397 100644
+index 1a775550f84539609d5414cbbe919ec197a9db97..9c270d125356a4d5756ce9093d002e78930c0681 100644
 --- a/private/property.te
 +++ b/private/property.te
-@@ -36,6 +36,8 @@ system_internal_prop(dmesgd_start_prop)
+@@ -37,6 +37,8 @@ system_internal_prop(dmesgd_start_prop)
  system_internal_prop(fastbootd_protocol_prop)
  system_internal_prop(gsid_prop)
  system_internal_prop(hsum_boot_strategy_prop)
@@ -30,7 +32,7 @@ index a054d9d21..a38966397 100644
  system_internal_prop(init_mnt_ns_prop)
  system_internal_prop(init_perf_lsm_hooks_prop)
  system_internal_prop(init_service_status_private_prop)
-@@ -672,6 +674,7 @@ neverallow {
+@@ -684,6 +686,7 @@ neverallow {
    domain
    -init
  } {
@@ -39,10 +41,10 @@ index a054d9d21..a38966397 100644
    init_service_status_prop
  }:property_service set;
 diff --git a/private/property_contexts b/private/property_contexts
-index 670a3746c..046bd635c 100644
+index 5def2a11f092327b8fbda17091d2f63a5fc87b00..511e2ece4c2318811cd2a564b26fcff8cb2f4860 100644
 --- a/private/property_contexts
 +++ b/private/property_contexts
-@@ -1038,7 +1038,9 @@ init.svc.tombstoned     u:object_r:init_service_status_prop:s0 exact string
+@@ -1066,7 +1066,9 @@ init.svc.tombstoned     u:object_r:init_service_status_prop:s0 exact string
  init.svc.zygote         u:object_r:init_service_status_prop:s0 exact string
  
  # Epoch time at which last fatal reboot was performed
@@ -53,7 +55,7 @@ index 670a3746c..046bd635c 100644
  
  libc.debug.malloc.options u:object_r:libc_debug_prop:s0 exact string
  libc.debug.malloc.program u:object_r:libc_debug_prop:s0 exact string
-@@ -1112,6 +1114,17 @@ ro.boot.hardware.devcfg         u:object_r:unit_boot_prop:s0 exact string
+@@ -1142,6 +1144,17 @@ ro.boot.hardware.devcfg         u:object_r:unit_boot_prop:s0 exact string
  ro.boot.hardware.pcbcfg         u:object_r:unit_boot_prop:s0 exact string
  ro.boot.hw.soc.id               u:object_r:unit_boot_prop:s0 exact string
  ro.boot.vbmeta.device           u:object_r:unit_boot_prop:s0 exact string
@@ -71,6 +73,3 @@ index 670a3746c..046bd635c 100644
  # Properties specific to virtualized deployments of Android
  ro.boot.hypervisor.protected_vm.supported   u:object_r:hypervisor_prop:s0 exact bool
  ro.boot.hypervisor.version                  u:object_r:hypervisor_prop:s0 exact string
--- 
-2.39.5
-

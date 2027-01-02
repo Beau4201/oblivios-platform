@@ -1,4 +1,4 @@
-From e0b9213e977f85002640f92bbf126028e5f0756d Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sat, 26 Dec 2026 16:18:16 +0100
 Subject: [PATCH] tripwire: leave what waits for a message of the owner alone
@@ -21,6 +21,8 @@ tell the controller nothing; the methods for the SIM card were closed before.
 Emitters: logException of the database helper and getThreadIdInternal were not
 changed; they are read by TW2-REV-52 and carry no message of the owner.
 Tests: MessagesTwinTest.resultOfAMessageOfTheOwnerStaysItsOwn of the package.
+
+Patch-File: privacy/tripwire/0009-leave-what-waits-for-the-owner-alone
 ---
  src/com/android/providers/telephony/MmsProvider.java | 10 +++++++---
  src/com/android/providers/telephony/SmsProvider.java | 11 ++++++++---
@@ -28,10 +30,10 @@ Tests: MessagesTwinTest.resultOfAMessageOfTheOwnerStaysItsOwn of the package.
  3 files changed, 26 insertions(+), 7 deletions(-)
 
 diff --git a/src/com/android/providers/telephony/MmsProvider.java b/src/com/android/providers/telephony/MmsProvider.java
-index a2c3a21..cdeeb22 100644
+index 578b765543944202566ec78e76e74a724c59211e..b7982081fbd8d38aa77de6af1b74ed23119a4cb7 100644
 --- a/src/com/android/providers/telephony/MmsProvider.java
 +++ b/src/com/android/providers/telephony/MmsProvider.java
-@@ -1480,14 +1480,18 @@ public class MmsProvider extends ContentProvider {
+@@ -1483,14 +1483,18 @@ public class MmsProvider extends ContentProvider {
              // If this message was upgraded, evaluate its new status and dispatch
              // any associated PendingIntents to notify the sender.
              // TODO(b/487924740) Optimize to avoid controller overhead during bulk writes
@@ -54,10 +56,10 @@ index a2c3a21..cdeeb22 100644
      public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
          long startTime = SystemClock.elapsedRealtime();
 diff --git a/src/com/android/providers/telephony/SmsProvider.java b/src/com/android/providers/telephony/SmsProvider.java
-index df40b91..ac32f34 100644
+index 7157be2a3c8d321f09f482c493d0f75dbfd2dfad..2c9e6bf6707a89eb689506342ad0a8d0467d3838 100644
 --- a/src/com/android/providers/telephony/SmsProvider.java
 +++ b/src/com/android/providers/telephony/SmsProvider.java
-@@ -764,6 +764,13 @@ public class SmsProvider extends ContentProvider {
+@@ -766,6 +766,13 @@ public class SmsProvider extends ContentProvider {
          return cursor;
      }
  
@@ -71,7 +73,7 @@ index df40b91..ac32f34 100644
      // ObliviOS (ADR-535): the SIM card is no part of the database, so a decoy answers for it apart
      List<SmsMessage> getMessagesFromIcc(SmsManager smsManager) {
          return smsManager.getMessagesFromIcc();
-@@ -1852,9 +1859,7 @@ public class SmsProvider extends ContentProvider {
+@@ -1895,9 +1902,7 @@ public class SmsProvider extends ContentProvider {
              // If this message was upgraded, evaluate its new status and dispatch
              // any associated PendingIntents to notify the sender.
              // TODO(b/487924740) Optimize to avoid controller overhead during bulk writes
@@ -83,7 +85,7 @@ index df40b91..ac32f34 100644
          }
          return count;
 diff --git a/src/com/android/providers/telephony/TripwireMessages.java b/src/com/android/providers/telephony/TripwireMessages.java
-index d825ff7..5ab56b7 100644
+index d825ff716c424da802c2813067dc0193675ccdf0..5ab56b78265c8b858e5ba7247a3d30eaa8b67120 100644
 --- a/src/com/android/providers/telephony/TripwireMessages.java
 +++ b/src/com/android/providers/telephony/TripwireMessages.java
 @@ -6,9 +6,11 @@ package com.android.providers.telephony;
@@ -116,6 +118,3 @@ index d825ff7..5ab56b7 100644
          both = new MmsSmsProvider() {
              /** Whether the owner's messages are being restored is not told. */
              @Override
--- 
-2.47.3
-

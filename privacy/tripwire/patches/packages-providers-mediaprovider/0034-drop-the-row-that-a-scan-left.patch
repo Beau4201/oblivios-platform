@@ -1,4 +1,4 @@
-From e71e4248fdb0924422ed91533f0251753b5d7128 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 16:32:22 +0100
 Subject: [PATCH] tripwire: drop the row that a scan left for the photo
@@ -31,16 +31,18 @@ Failures: a path of which it cannot be told whether something is there keeps
 its row, which the next scan of the folder brings in line.
 Tests: media-bait/test/real.py of oblivios-platform, attack:renamedBefore,
 attack:rowOfAnApp and race:photoRenamed.
+
+Patch-File: privacy/tripwire/0034-drop-the-row-that-a-scan-left
 ---
  .../providers/media/MediaProvider.java        | 18 ++++++++++++++----
  .../android/providers/media/TripwireBait.java | 19 +++++++++++++++++++
  2 files changed, 33 insertions(+), 4 deletions(-)
 
 diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
-index d88cbb7..58959c3 100644
+index 36d0a2cc51db83c247fb81815c01facfb87d5fb3..ccc2f69f49a1157598cbe05b8bbecf01efab381a 100644
 --- a/src/com/android/providers/media/MediaProvider.java
 +++ b/src/com/android/providers/media/MediaProvider.java
-@@ -2583,15 +2583,25 @@ public class MediaProvider extends ContentProvider {
+@@ -2645,15 +2645,25 @@ public class MediaProvider extends ContentProvider {
  
          @Override
          public void drop(String path) {
@@ -71,7 +73,7 @@ index d88cbb7..58959c3 100644
                  restoreLocalCallingIdentity(token);
              }
 diff --git a/src/com/android/providers/media/TripwireBait.java b/src/com/android/providers/media/TripwireBait.java
-index a017b0c..3eba382 100644
+index dbe352456ff10a4c9e9adbae349ac1bf1a100881..d6b53168496fc5a3966f0d8a941769717c170f5e 100644
 --- a/src/com/android/providers/media/TripwireBait.java
 +++ b/src/com/android/providers/media/TripwireBait.java
 @@ -154,6 +154,9 @@ public final class TripwireBait {
@@ -84,7 +86,7 @@ index a017b0c..3eba382 100644
          /**
           * Runs a short task in a transaction of its own. A rename moves the file inside one, before the new path can be
           * read here: in this task no rename is halfway, so the database and the disk tell the same.
-@@ -711,6 +714,10 @@ public final class TripwireBait {
+@@ -710,6 +713,10 @@ public final class TripwireBait {
          if (path == null) {
              return;
          }
@@ -95,7 +97,7 @@ index a017b0c..3eba382 100644
          Known before;
          Known now;
          do {
-@@ -744,6 +751,18 @@ public final class TripwireBait {
+@@ -743,6 +750,18 @@ public final class TripwireBait {
          });
      }
  
@@ -114,6 +116,3 @@ index a017b0c..3eba382 100644
      /**
       * The primary volume is there, after a start of this process too, and nobody was told yet. What this process read
       * from its settings may be older than the files: it may have died between a change and its record. Another file at
--- 
-2.47.3
-

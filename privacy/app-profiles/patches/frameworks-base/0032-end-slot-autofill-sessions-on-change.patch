@@ -1,4 +1,4 @@
-From 3d8686a28e04a44dacba4bdfbff610eacb068745 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 03:15:38 +0100
 Subject: [PATCH] app-profiles: end slot autofill sessions on a parent change
@@ -12,15 +12,17 @@ infra master service for settings, package and user events.
 Same pattern: augmented autofill and field classification are not delegated.
 States: service changed, removed, package updated; secondary users have no slots.
 No test reaches this; type-check and a device run remain.
+
+Patch-File: privacy/app-profiles/0032-end-slot-autofill-sessions-on-change
 ---
  .../autofill/AutofillManagerService.java      | 23 +++++++++++++++++++
  1 file changed, 23 insertions(+)
 
 diff --git a/services/autofill/java/com/android/server/autofill/AutofillManagerService.java b/services/autofill/java/com/android/server/autofill/AutofillManagerService.java
-index a408fcb..8e0636a 100644
+index d6d5cd1e310041ed6368be6a76da8d7243745fc1..6422696798bc57beeb067d6d2568cbe1960bc0c9 100644
 --- a/services/autofill/java/com/android/server/autofill/AutofillManagerService.java
 +++ b/services/autofill/java/com/android/server/autofill/AutofillManagerService.java
-@@ -601,6 +601,29 @@ public final class AutofillManagerService
+@@ -595,6 +595,29 @@ public final class AutofillManagerService
          }
          mDisabledInfoCache.remove(userId);
          mAutofillCompatState.removeCompatibilityModeRequests(userId);
@@ -50,6 +52,3 @@ index a408fcb..8e0636a 100644
      }
  
      @Override // from AbstractMasterSystemService
--- 
-2.47.3
-

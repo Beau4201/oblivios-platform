@@ -1,4 +1,4 @@
-From 0a3fcff528dc1cedf577e4413f232323834bf24d Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 17 Dec 2026 23:15:47 +0100
 Subject: [PATCH] tripwire: let the owner turn the clipboard decoy on for all
@@ -10,6 +10,8 @@ TripwireSettings reports the switch. The service replaces the policy with
 DecoyPolicy.withClipboardDecoyGlobal under the storage lock, writes the
 config and logs a decoy change for the Secrets surface. Only the holder of
 MANAGE_TRIPWIRE (org.oblivios.exit) can call it.
+
+Patch-File: privacy/tripwire/0007-clipboard-decoy-switch-for-all-apps
 ---
  .../internal/tripwire/ITripwireService.aidl     |  3 +++
  .../internal/tripwire/TripwireSettings.aidl     |  1 +
@@ -17,7 +19,7 @@ MANAGE_TRIPWIRE (org.oblivios.exit) can call it.
  3 files changed, 21 insertions(+)
 
 diff --git a/core/java/com/android/internal/tripwire/ITripwireService.aidl b/core/java/com/android/internal/tripwire/ITripwireService.aidl
-index eecef54..72d82e2 100644
+index eecef54e64a58c7b915cb1b44b71ca0fee28a03d..72d82e2894c74aa0cbeb823347161e0b734ea972 100644
 --- a/core/java/com/android/internal/tripwire/ITripwireService.aidl
 +++ b/core/java/com/android/internal/tripwire/ITripwireService.aidl
 @@ -49,4 +49,7 @@ interface ITripwireService {
@@ -29,7 +31,7 @@ index eecef54..72d82e2 100644
 +    void setClipboardDecoyGlobal(boolean enabled);
  }
 diff --git a/core/java/com/android/internal/tripwire/TripwireSettings.aidl b/core/java/com/android/internal/tripwire/TripwireSettings.aidl
-index 6dbe077..108d0cc 100644
+index 6dbe0776ad35b6f349a9eb40eb6c0445ac14e80a..108d0cc61fdfe423e7c233bd132612374d150b35 100644
 --- a/core/java/com/android/internal/tripwire/TripwireSettings.aidl
 +++ b/core/java/com/android/internal/tripwire/TripwireSettings.aidl
 @@ -9,4 +9,5 @@ parcelable TripwireSettings {
@@ -39,7 +41,7 @@ index 6dbe077..108d0cc 100644
 +    boolean clipboardDecoyGlobal;
  }
 diff --git a/services/core/java/com/android/server/tripwire/TripwireService.java b/services/core/java/com/android/server/tripwire/TripwireService.java
-index 818f9d0..4fde3cf 100644
+index 5339f5dba073bb721624d324e8a3e9e2d150146e..45f016b82678d4051cba05dd3bdd62cc5f778985 100644
 --- a/services/core/java/com/android/server/tripwire/TripwireService.java
 +++ b/services/core/java/com/android/server/tripwire/TripwireService.java
 @@ -532,6 +532,7 @@ public final class TripwireService extends ITripwireService.Stub {
@@ -73,6 +75,3 @@ index 818f9d0..4fde3cf 100644
      @Override
      public void setAppDecoyMode(int userId, String packageName, int surface, int mode) {
          enforceManage();
--- 
-2.47.3
-

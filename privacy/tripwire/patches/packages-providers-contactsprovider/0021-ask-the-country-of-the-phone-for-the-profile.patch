@@ -1,4 +1,4 @@
-From aef473fbc59e5cbfff17bcfa7ce105ab15a86ac9 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sat, 26 Dec 2026 16:18:19 +0100
 Subject: [PATCH] tripwire: let the profile of the decoy ask the country of the
@@ -17,13 +17,15 @@ DefaultCallLogInsertionHelper, which the real provider makes in onCreate before
 an app is served. No other class makes a CountryMonitor.
 Kept: nothing new; the constructor is package-private for this one caller.
 Tests: PeopleTwinTest.nothingOfTheDecoyWaitsForACountry of the package.
+
+Patch-File: privacy/tripwire/0021-ask-the-country-of-the-phone-for-the-profile
 ---
  .../providers/contacts/ProfileDatabaseHelper.java      |  3 ++-
  src/com/android/providers/contacts/TripwirePeople.java | 10 ++++++++--
  2 files changed, 10 insertions(+), 3 deletions(-)
 
 diff --git a/src/com/android/providers/contacts/ProfileDatabaseHelper.java b/src/com/android/providers/contacts/ProfileDatabaseHelper.java
-index 7cb0ff7..e956b8c 100644
+index 7cb0ff7e745cc5a45f2a418d5f8c8b241cd36b13..e956b8c7169290a42559b1f11056bd0a12508bce 100644
 --- a/src/com/android/providers/contacts/ProfileDatabaseHelper.java
 +++ b/src/com/android/providers/contacts/ProfileDatabaseHelper.java
 @@ -46,7 +46,8 @@ public class ProfileDatabaseHelper extends ContactsDatabaseHelper {
@@ -37,7 +39,7 @@ index 7cb0ff7..e956b8c 100644
              boolean isTestInstance) {
          super(context, databaseName, optimizationEnabled, isTestInstance);
 diff --git a/src/com/android/providers/contacts/TripwirePeople.java b/src/com/android/providers/contacts/TripwirePeople.java
-index 6d69bc6..9ba03ce 100644
+index 6d69bc62029628bf710d4e248eb25eb7f380ae33..9ba03ce25fe3577fe4e882efe39735f94350122e 100644
 --- a/src/com/android/providers/contacts/TripwirePeople.java
 +++ b/src/com/android/providers/contacts/TripwirePeople.java
 @@ -183,8 +183,14 @@ final class TripwirePeople extends ContactsProvider2 {
@@ -57,6 +59,3 @@ index 6d69bc6..9ba03ce 100644
                  TripwireDecoy.bounded(helper.getWritableDatabase());
                  return helper;
              }
--- 
-2.47.3
-

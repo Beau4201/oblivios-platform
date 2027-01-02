@@ -1,4 +1,4 @@
-From 8e1b82dfa078e96f1ef50e1cd9633503e7d9e1f3 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 27 Dec 2026 17:44:11 +0100
 Subject: [PATCH] security: clear the lines of a space through Binder and not
@@ -26,6 +26,8 @@ States: before the service manager runs there is no service, and the system
  server tries again; in recovery there is none at all.
 Not run: main and LogReader are compiled against the headers of the tree, but
  no test on the host reaches them.
+
+Patch-File: privacy/private-space/0002-clear-lines-through-binder
 ---
  logd/ClearUidsTest.cpp            |  9 +++++----
  logd/CommandListener.cpp          | 19 -------------------
@@ -40,7 +42,7 @@ Not run: main and LogReader are compiled against the headers of the tree, but
  10 files changed, 78 insertions(+), 52 deletions(-)
 
 diff --git a/logd/ClearUidsTest.cpp b/logd/ClearUidsTest.cpp
-index 21d42f4..e1fa628 100644
+index 21d42f4bbe0b46482a240395c61211251160735c..e1fa628371fdf2779b179a83957bdef2fec59b1a 100644
 --- a/logd/ClearUidsTest.cpp
 +++ b/logd/ClearUidsTest.cpp
 @@ -231,7 +231,7 @@ TEST(ClearUids, TheTotalsStayInStepWithTheLines) {
@@ -67,7 +69,7 @@ index 21d42f4..e1fa628 100644
      }
  }
 diff --git a/logd/CommandListener.cpp b/logd/CommandListener.cpp
-index 543cef6..12bb659 100644
+index 543cef66f1e35c51d15440705ed0cc16c75cd3c2..12bb659ac40adebe8cf65804abc203c9f9b89fc4 100644
 --- a/logd/CommandListener.cpp
 +++ b/logd/CommandListener.cpp
 @@ -45,7 +45,6 @@ CommandListener::CommandListener(LogBuffer* buf, LogTags* tags, PruneList* prune
@@ -104,7 +106,7 @@ index 543cef6..12bb659 100644
  static int LogSizeCommand(SocketClient* cli, int argc, char** argv, F&& size_function) {
      return LogIdCommand(cli, argc, argv, [&](log_id_t log_id) {
 diff --git a/logd/CommandListener.h b/logd/CommandListener.h
-index af71204..8e12634 100644
+index af712043bbac880b929c21efc5819b1ef08bc41b..8e12634af9feb110774c1af7b9118c1806f261d9 100644
 --- a/logd/CommandListener.h
 +++ b/logd/CommandListener.h
 @@ -55,7 +55,6 @@ class CommandListener : public FrameworkListener {
@@ -116,7 +118,7 @@ index af71204..8e12634 100644
      LogCmd(SetBufSize, setLogSize);
      LogCmd(GetBufSizeReadable, getLogSizeReadable);
 diff --git a/logd/LogReader.cpp b/logd/LogReader.cpp
-index de0e64a..813003b 100644
+index de0e64a56141081209ad5d52e63f607aef4ff7e0..813003b5168700db2690ecf4846cf589da070ce8 100644
 --- a/logd/LogReader.cpp
 +++ b/logd/LogReader.cpp
 @@ -53,8 +53,8 @@ static std::string SocketClientToName(SocketClient* client) {
@@ -151,7 +153,7 @@ index de0e64a..813003b 100644
          } else {
              // The logd binder service is not available, we are not able to
 diff --git a/logd/LogReader.h b/logd/LogReader.h
-index a4e52c4..ff0f8fd 100644
+index a4e52c4ebabd77a9c6a71a76236d094a847b5671..ff0f8fde515983376900c689b254e0e8928aada5 100644
 --- a/logd/LogReader.h
 +++ b/logd/LogReader.h
 @@ -26,6 +26,9 @@ class LogReader : public SocketListener {
@@ -165,7 +167,7 @@ index a4e52c4..ff0f8fd 100644
      virtual bool onDataAvailable(SocketClient* cli);
  
 diff --git a/logd/LogdNativeService.cpp b/logd/LogdNativeService.cpp
-index a806886..9295dac 100644
+index a806886ddd0db3e2e85fba32f46b8b75cebacc7c..9295dac1b33bd16b158af68482dfd684d9f733a7 100644
 --- a/logd/LogdNativeService.cpp
 +++ b/logd/LogdNativeService.cpp
 @@ -17,8 +17,14 @@
@@ -204,7 +206,7 @@ index a806886..9295dac 100644
 +    return android::binder::Status::ok();
 +}
 diff --git a/logd/LogdNativeService.h b/logd/LogdNativeService.h
-index 07e28c1..26a7490 100644
+index 07e28c11707d91eed3fa420b3b1f029132bab188..26a74905b4c1c32a95039848fbbd8a0525e40444 100644
 --- a/logd/LogdNativeService.h
 +++ b/logd/LogdNativeService.h
 @@ -16,16 +16,22 @@
@@ -232,7 +234,7 @@ index 07e28c1..26a7490 100644
 +    LogBuffer* log_buffer_;
  };
 diff --git a/logd/UidRanges.h b/logd/UidRanges.h
-index 2751883..1aece6f 100644
+index 2751883391304b0d57713a9765703e26b2ae1c4a..1aece6f2b563c4ad5b64aaaf50b425ab426e2027 100644
 --- a/logd/UidRanges.h
 +++ b/logd/UidRanges.h
 @@ -1,15 +1,12 @@
@@ -287,7 +289,7 @@ index 2751883..1aece6f 100644
      return true;
  }
 diff --git a/logd/binder/android/os/ILogd.aidl b/logd/binder/android/os/ILogd.aidl
-index c47e698..5aec1ef 100644
+index c47e6989cef88f1fa8fe0ec6a4129e02aae20d53..5aec1ef789f71a871cf7617f6c1d03fb97f86f74 100644
 --- a/logd/binder/android/os/ILogd.aidl
 +++ b/logd/binder/android/os/ILogd.aidl
 @@ -17,7 +17,7 @@
@@ -326,7 +328,7 @@ index c47e698..5aec1ef 100644
 +    boolean clearUids(int logId, in int[] uidRanges);
  }
 diff --git a/logd/main.cpp b/logd/main.cpp
-index e37104c..0dc4b18 100644
+index e37104cdaab66a78cc23f8b5dbbbc0e29894b079..0dc4b18b9e5dde19466091f34ec799bb390dd52d 100644
 --- a/logd/main.cpp
 +++ b/logd/main.cpp
 @@ -64,6 +64,7 @@

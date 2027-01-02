@@ -1,18 +1,18 @@
-From 7750030049458d52c77d6adbb7fb6bd403d0a9d6 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: oblivios <dev@invalid>
 Date: Thu, 17 Dec 2026 15:42:08 +0100
-Subject: [PATCH 32/32] flush private space DNS cache in netd on lock and
- removal
+Subject: [PATCH] flush private space DNS cache in netd on lock and removal
 
+Patch-File: privacy/private-space/0032-flush-private-space-dns-cache-on-lock
 ---
  .../android/server/pm/UserManagerService.java | 38 +++++++++++++++++++
  1 file changed, 38 insertions(+)
 
 diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
-index 1ec9cb8..021fce4 100644
+index 16d9c1b64b7b1433278a6edc787012f2c1fa2daa..48ecb6d98f6663ee10c3ba98e9e38a81e3b1f2f3 100644
 --- a/services/core/java/com/android/server/pm/UserManagerService.java
 +++ b/services/core/java/com/android/server/pm/UserManagerService.java
-@@ -2661,6 +2661,9 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -2956,6 +2956,9 @@ public class UserManagerService extends IUserManager.Stub {
                  stopUserForQuietMode(userId, quietModeEnabledParams);
                  LocalServices.getService(ActivityManagerInternal.class)
                          .killForegroundAppsForUser(userId);
@@ -22,7 +22,7 @@ index 1ec9cb8..021fce4 100644
              } else {
                  IProgressListener callback = target != null
                          ? new DisableQuietModeUserUnlockedCallback(target)
-@@ -2694,6 +2697,38 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -2990,6 +2993,38 @@ public class UserManagerService extends IUserManager.Stub {
          ActivityManager.getService().stopUserWithDelayedLocking(userId, null);
      }
  
@@ -61,7 +61,7 @@ index 1ec9cb8..021fce4 100644
      private void logQuietModeEnabled(@UserIdInt int userId, boolean enableQuietMode,
              @Nullable String callingPackage) {
          UserData userData;
-@@ -7673,6 +7708,9 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -8027,6 +8062,9 @@ public class UserManagerService extends IUserManager.Stub {
                  sendProfileRemovedBroadcast(userData.info.profileGroupId, userData.info.id,
                          userData.info.userType);
              }
@@ -71,5 +71,3 @@ index 1ec9cb8..021fce4 100644
  
              if (DBG) Slog.i(LOG_TAG, "Stopping user " + userId);
              int res;
--- 
-2.47.3

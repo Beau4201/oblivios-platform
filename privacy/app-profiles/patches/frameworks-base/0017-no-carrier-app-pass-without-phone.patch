@@ -1,15 +1,16 @@
-From aeb206c2e8700220467a4a3b03de3bc2ec5623e4 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 17 Dec 2026 04:34:43 +0100
 Subject: [PATCH] app-profiles: skip the carrier app pass for a user without
  the telephony package (PRF-026)
 
+Patch-File: privacy/app-profiles/0017-no-carrier-app-pass-without-phone
 ---
  .../internal/telephony/CarrierAppUtils.java     | 17 +++++++++++++++--
  1 file changed, 15 insertions(+), 2 deletions(-)
 
 diff --git a/telephony/common/com/android/internal/telephony/CarrierAppUtils.java b/telephony/common/com/android/internal/telephony/CarrierAppUtils.java
-index b69a25d..388c276 100644
+index c6dd2d700b1bd26544566e668f9566283161d52b..30119a8f176b5a0b6adbb01312393e60d067508a 100644
 --- a/telephony/common/com/android/internal/telephony/CarrierAppUtils.java
 +++ b/telephony/common/com/android/internal/telephony/CarrierAppUtils.java
 @@ -88,6 +88,9 @@ public final class CarrierAppUtils {
@@ -50,6 +51,3 @@ index b69a25d..388c276 100644
      }
  
      private static boolean isUpdatedSystemApp(ApplicationInfo ai) {
--- 
-2.47.3
-

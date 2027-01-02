@@ -1,4 +1,4 @@
-From 59bb9332ac3b2766473c8f67d7fc62e07450f385 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Mon, 30 Nov 2026 18:00:18 +0100
 Subject: [PATCH] compartments: fix audit findings C1, H1, H6, H8, H9, M2, M4,
@@ -10,6 +10,8 @@ CompanionDeviceManager (H9), sets native TZ and user.timezone in PersonaProcess
 ContentObserver notifications (H8), adds policy.bin.bak fail-closed recovery and
 unconfigured Isolated+BLOCKED handling (M2), fixes roaming/MNC/small-country/
 Trusted-loopback default/header/clamps (M4, M5, M8, L1, L4).
+
+Patch-File: privacy/compartments-profiles/0037-audit-fixes-round-one
 ---
  core/java/android/os/SystemProperties.java    | 12 ++-
  core/java/android/os/VibratorInfo.java        |  9 ++-
@@ -26,14 +28,14 @@ Trusted-loopback default/header/clamps (M4, M5, M8, L1, L4).
  .../server/compartments/PolicyStore.java      | 24 +++---
  .../android/server/compartments/Profiles.java |  5 +-
  .../server/compartments/StandingFix.java      |  4 +-
- .../location/geofence/GeofenceManager.java    | 47 +++++++++++-
- 16 files changed, 317 insertions(+), 92 deletions(-)
+ .../location/geofence/GeofenceManager.java    | 52 ++++++++++++-
+ 16 files changed, 322 insertions(+), 92 deletions(-)
 
 diff --git a/core/java/android/os/SystemProperties.java b/core/java/android/os/SystemProperties.java
-index 738f63d..3803310 100644
+index f5f94f485791ee3e425231bdce40a777c81a8489..6a5ff86e31b32db766d6b5f2442ee50582d73b1e 100644
 --- a/core/java/android/os/SystemProperties.java
 +++ b/core/java/android/os/SystemProperties.java
-@@ -149,8 +149,10 @@ public class SystemProperties {
+@@ -147,8 +147,10 @@ public class SystemProperties {
      @SystemApi
      public static String get(@NonNull String key) {
          if (TRACK_KEY_ACCESS) onKeyAccess(key);
@@ -46,7 +48,7 @@ index 738f63d..3803310 100644
          if (persona != null) return persona;
          return native_get(key);
      }
-@@ -168,8 +170,10 @@ public class SystemProperties {
+@@ -165,8 +167,10 @@ public class SystemProperties {
      @SystemApi
      public static String get(@NonNull String key, @Nullable String def) {
          if (TRACK_KEY_ACCESS) onKeyAccess(key);
@@ -60,12 +62,12 @@ index 738f63d..3803310 100644
          return native_get(key, def);
      }
 diff --git a/core/java/android/os/VibratorInfo.java b/core/java/android/os/VibratorInfo.java
-index 100b087..847f554 100644
+index 22b92a03dcb2da01187aa9488ff887dd5b7436da..b37024a047d2b11f77343c2650a8a16c9b4cea04 100644
 --- a/core/java/android/os/VibratorInfo.java
 +++ b/core/java/android/os/VibratorInfo.java
-@@ -673,10 +673,13 @@ public class VibratorInfo implements Parcelable {
+@@ -731,10 +731,13 @@ public class VibratorInfo implements Parcelable {
              if (isEmpty()) {
-                 return this;
+                 return new FrequencyProfile(VibratorCoarse.resonant(mResonantFrequencyHz));
              }
 -            final float acceleration = VibratorCoarse.coarse(mMaxOutputAccelerationGs, 0.5f);
 +            // Audit L4: clamp rounded acceleration >= 0.5 G and max >= min + 10 Hz so narrow-band
@@ -81,7 +83,7 @@ index 100b087..847f554 100644
          }
  
 diff --git a/core/java/com/android/internal/compartments/PersonaProcess.java b/core/java/com/android/internal/compartments/PersonaProcess.java
-index 8308002..6615aa1 100644
+index 8308002ee452317b39ee94253bf6fbcacba04a18..6615aa1021152ce96a02aaae9d9d1f2de3888b30 100644
 --- a/core/java/com/android/internal/compartments/PersonaProcess.java
 +++ b/core/java/com/android/internal/compartments/PersonaProcess.java
 @@ -6,6 +6,8 @@ package com.android.internal.compartments;
@@ -244,10 +246,10 @@ index 8308002..6615aa1 100644
      }
  }
 diff --git a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
-index a45ee1d..60ca5ce 100644
+index 0448f2c4caeb782637b8b3276c082f3ad3ec03f6..0ba3da73d10431d66383dbb53dae10d9b504527f 100644
 --- a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
 +++ b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
-@@ -4447,6 +4447,12 @@ public class SettingsProvider extends ContentProvider {
+@@ -4517,6 +4517,12 @@ public class SettingsProvider extends ContentProvider {
          }
  
          private void notifyForSettingsChange(long key, String name) {
@@ -261,10 +263,10 @@ index a45ee1d..60ca5ce 100644
              mGenerationRegistry.incrementGeneration(key, name);
  
 diff --git a/services/companion/java/com/android/server/companion/association/AssociationRequestsProcessor.java b/services/companion/java/com/android/server/companion/association/AssociationRequestsProcessor.java
-index 697572c..9bb54a4 100644
+index 378cc1864426ba898a0ee572788b4f70270e7ba1..b19f74af27ad29c8eae8bd3b8d4fecf15ffc5267 100644
 --- a/services/companion/java/com/android/server/companion/association/AssociationRequestsProcessor.java
 +++ b/services/companion/java/com/android/server/companion/association/AssociationRequestsProcessor.java
-@@ -188,6 +188,20 @@ public class AssociationRequestsProcessor {
+@@ -197,6 +197,20 @@ public class AssociationRequestsProcessor {
          enforcePermissionForCreatingAssociation(mContext, request, packageUid);
          enforceUsesCompanionDeviceFeature(mContext, userId, packageName);
  
@@ -286,10 +288,10 @@ index 697572c..9bb54a4 100644
                  AssociationRequest.DEVICE_PROFILE_AUTOMOTIVE_PROJECTION.equals(request.getDeviceProfile())
                          && isAndroidAutoWithGrantedBasePrivPerms(packageName, userId);
 diff --git a/services/core/java/com/android/server/am/ActivityManagerService.java b/services/core/java/com/android/server/am/ActivityManagerService.java
-index c788068..6205434 100644
+index 65cedde600aa59e10784dedc8932202c337b698e..ca28e52ae4428fe3c4c9e10874a8103af7339ae8 100644
 --- a/services/core/java/com/android/server/am/ActivityManagerService.java
 +++ b/services/core/java/com/android/server/am/ActivityManagerService.java
-@@ -3357,9 +3357,16 @@ public class ActivityManagerService extends IActivityManager.Stub
+@@ -3624,9 +3624,16 @@ public class ActivityManagerService extends IActivityManager.Stub
      private Bundle coreSettingsFor(ProcessRecord app) {
          Bundle core = mCoreSettingsObserver.getCoreSettings(app.userId);
          CompartmentsInternal compartments = LocalServices.getService(CompartmentsInternal.class);
@@ -308,7 +310,7 @@ index c788068..6205434 100644
          }
          Bundle withPersona = new Bundle(core);
 diff --git a/services/core/java/com/android/server/compartments/CellSubset.java b/services/core/java/com/android/server/compartments/CellSubset.java
-index 336c847..6b4af7a 100644
+index 336c8478b92fceae1a570bc788d40673d11081df..6b4af7a80a7bea65013aca20c7b8cef261cc0ef9 100644
 --- a/services/core/java/com/android/server/compartments/CellSubset.java
 +++ b/services/core/java/com/android/server/compartments/CellSubset.java
 @@ -29,12 +29,18 @@ final class CellSubset {
@@ -394,7 +396,7 @@ index 336c847..6b4af7a 100644
      List<Cell> cellsFor(int placeId) {
          List<Cell> all = byPlace.get(placeId);
 diff --git a/services/core/java/com/android/server/compartments/CompartmentsInternal.java b/services/core/java/com/android/server/compartments/CompartmentsInternal.java
-index 580b8e1..6408a76 100644
+index 580b8e16ec3e11873a7dcf1e990815b136be1831..6408a76ba8c007e5f8fe3c4a066ca1133622e684 100644
 --- a/services/core/java/com/android/server/compartments/CompartmentsInternal.java
 +++ b/services/core/java/com/android/server/compartments/CompartmentsInternal.java
 @@ -12,6 +12,11 @@ public interface CompartmentsInternal {
@@ -410,7 +412,7 @@ index 580b8e1..6408a76 100644
       * Whether this uid is given no position at all: its location is Blocked, or Substituted without a
       * persona. The location permissions of such an app are taken, but a permission can be given again, so the delivery paths ask
 diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
-index ff5c22e..10dfab3 100644
+index ff5c22e0d14c841b1c43e293b3d8d77da6e9d714..10dfab3b7455be529bd76e2e238eb93b5b0991e0 100644
 --- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 +++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 @@ -100,6 +100,7 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
@@ -509,7 +511,7 @@ index ff5c22e..10dfab3 100644
      }
  
 diff --git a/services/core/java/com/android/server/compartments/MirrorPlan.java b/services/core/java/com/android/server/compartments/MirrorPlan.java
-index 7892e61..8ca4f21 100644
+index 7892e61772858dab1a8e8e9919e836f89adf875f..8ca4f21628940fd68fc2bfd7684ccebbf59eb90e 100644
 --- a/services/core/java/com/android/server/compartments/MirrorPlan.java
 +++ b/services/core/java/com/android/server/compartments/MirrorPlan.java
 @@ -186,14 +186,27 @@ final class MirrorPlan {
@@ -551,7 +553,7 @@ index 7892e61..8ca4f21 100644
          return uidsOf(apps, r);
      }
 diff --git a/services/core/java/com/android/server/compartments/PersonaFile.java b/services/core/java/com/android/server/compartments/PersonaFile.java
-index 215051c..80183e3 100644
+index 55953243e5272f1e1b00251ad831a330a97234ce..0bb8bba9304f30271cfb3f77b09b82d9a5ba6e84 100644
 --- a/services/core/java/com/android/server/compartments/PersonaFile.java
 +++ b/services/core/java/com/android/server/compartments/PersonaFile.java
 @@ -28,16 +28,14 @@ final class PersonaFile {
@@ -624,7 +626,7 @@ index 215051c..80183e3 100644
  
      /**
 diff --git a/services/core/java/com/android/server/compartments/Places.java b/services/core/java/com/android/server/compartments/Places.java
-index 90d9ba5..fb4d0fa 100644
+index 90d9ba52709e942cedd09fea772e03c853982878..fb4d0fa03c2be571e0961557902e1151506de522 100644
 --- a/services/core/java/com/android/server/compartments/Places.java
 +++ b/services/core/java/com/android/server/compartments/Places.java
 @@ -291,43 +291,65 @@ final class Places {
@@ -721,7 +723,7 @@ index 90d9ba5..fb4d0fa 100644
  
      /** splitmix64, the function of SensorModeTable::mix, so that the choice is stable per app and phone. */
 diff --git a/services/core/java/com/android/server/compartments/PolicyStore.java b/services/core/java/com/android/server/compartments/PolicyStore.java
-index 897e68c..e9956b7 100644
+index 897e68c9c78503b0a4b15bff5d05f9c19ddb7008..e9956b734cd3e393a9b05f167fecb91fd233e5f3 100644
 --- a/services/core/java/com/android/server/compartments/PolicyStore.java
 +++ b/services/core/java/com/android/server/compartments/PolicyStore.java
 @@ -302,24 +302,30 @@ final class PolicyStore {
@@ -782,7 +784,7 @@ index 897e68c..e9956b7 100644
      }
  
 diff --git a/services/core/java/com/android/server/compartments/Profiles.java b/services/core/java/com/android/server/compartments/Profiles.java
-index d948859..84218ac 100644
+index d948859f37832a713ae847b4e0e4b5e2495bfe19..84218ac45bf988df6ce4eec216531b23a04b52f6 100644
 --- a/services/core/java/com/android/server/compartments/Profiles.java
 +++ b/services/core/java/com/android/server/compartments/Profiles.java
 @@ -24,11 +24,14 @@ final class Profiles {
@@ -802,7 +804,7 @@ index d948859..84218ac 100644
      }
  
 diff --git a/services/core/java/com/android/server/compartments/StandingFix.java b/services/core/java/com/android/server/compartments/StandingFix.java
-index a6962ba..fac8997 100644
+index a6962bac0c331aad4ea37fa1518ad02d110bbf81..fac89977ba011c5d2c5d93d8b6d395aaadfacc96 100644
 --- a/services/core/java/com/android/server/compartments/StandingFix.java
 +++ b/services/core/java/com/android/server/compartments/StandingFix.java
 @@ -122,10 +122,10 @@ public final class StandingFix {
@@ -819,7 +821,7 @@ index a6962ba..fac8997 100644
          float speed = 0f;
          float speedAcc = 0f;
 diff --git a/services/core/java/com/android/server/location/geofence/GeofenceManager.java b/services/core/java/com/android/server/location/geofence/GeofenceManager.java
-index d3ceddd..e8a0c5a 100644
+index d3ceddd5682756f7a04271aa27e6497f3318e0af..626171ef844bf2cf9b032347432eea53df46473d 100644
 --- a/services/core/java/com/android/server/location/geofence/GeofenceManager.java
 +++ b/services/core/java/com/android/server/location/geofence/GeofenceManager.java
 @@ -43,6 +43,7 @@ import com.android.internal.annotations.GuardedBy;
@@ -830,7 +832,7 @@ index d3ceddd..e8a0c5a 100644
  import com.android.server.location.injector.Injector;
  import com.android.server.location.injector.LocationPermissionsHelper;
  import com.android.server.location.injector.LocationUsageLogger;
-@@ -216,9 +217,42 @@ public class GeofenceManager extends
+@@ -216,9 +217,43 @@ public class GeofenceManager extends
              return false;
          }
  
@@ -853,13 +855,14 @@ index d3ceddd..e8a0c5a 100644
 +            if (persona == null) {
 +                return location;
 +            }
-+            if (mEmergencyHelper.isInEmergency(0)) {
++            if (mInEmergency) {
 +                return location;
 +            }
-+            double[] xy = persona.track.apply(location.getLatitude(), location.getLongitude());
++            // ObliviOS (ADR-208): a fix without a finite position is put at the place itself, never thrown on or passed on
++            double[] xy = persona.track.tryApply(location.getLatitude(), location.getLongitude());
 +            Location translated = new Location(location);
-+            translated.setLatitude(xy[0]);
-+            translated.setLongitude(xy[1]);
++            translated.setLatitude(xy == null ? persona.lat : xy[0]);
++            translated.setLongitude(xy == null ? persona.lon : xy[1]);
 +            return translated;
 +        }
 +
@@ -875,7 +878,7 @@ index d3ceddd..e8a0c5a 100644
                  mCachedLocationDistanceM = mCenter.distanceTo(mCachedLocation);
              }
  
-@@ -232,7 +266,12 @@ public class GeofenceManager extends
+@@ -232,7 +267,12 @@ public class GeofenceManager extends
                  return null;
              }
  
@@ -889,15 +892,17 @@ index d3ceddd..e8a0c5a 100644
              mCachedLocationDistanceM = mCenter.distanceTo(mCachedLocation);
  
              int oldState = mGeofenceState;
-@@ -314,6 +353,7 @@ public class GeofenceManager extends
+@@ -314,6 +354,9 @@ public class GeofenceManager extends
      protected final LocationPermissionsHelper mLocationPermissionsHelper;
      protected final SettingsHelper mSettingsHelper;
      protected final LocationUsageLogger mLocationUsageLogger;
 +    private final EmergencyHelper mEmergencyHelper;
++    // ObliviOS (ADR-208): the emergency state at the last fix; false until one, so the persona applies
++    private volatile boolean mInEmergency;
  
      @GuardedBy("mLock")
      @Nullable private LocationManager mLocationManager;
-@@ -327,6 +367,7 @@ public class GeofenceManager extends
+@@ -327,6 +370,7 @@ public class GeofenceManager extends
          mSettingsHelper = injector.getSettingsHelper();
          mLocationPermissionsHelper = injector.getLocationPermissionsHelper();
          mLocationUsageLogger = injector.getLocationUsageLogger();
@@ -905,6 +910,12 @@ index d3ceddd..e8a0c5a 100644
      }
  
      private LocationManager getLocationManager() {
--- 
-2.47.3
-
+@@ -504,6 +548,8 @@ public class GeofenceManager extends
+ 
+     @Override
+     public void onLocationChanged(Location location) {
++        // ObliviOS (ADR-208): read here, where no lock is held: the answer comes from the phone process
++        mInEmergency = mEmergencyHelper.isInEmergency(0);
+         synchronized (mLock) {
+             mLastLocation = location;
+         }

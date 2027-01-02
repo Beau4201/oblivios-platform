@@ -1,4 +1,4 @@
-From bf6dcb794e2d248ee98b20d7eb593c33179fa34f Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 23 Dec 2026 04:06:58 +0100
 Subject: [PATCH] security: treat a package that only a Private Space holds as
@@ -8,15 +8,17 @@ PS-REV-83. An app of user 0 that may see all packages listed the apps of the spa
 
 Consumers: the rule stands in the one shouldFilterApplication that the info, list, uid, name, permission and library queries and the filtered snapshot use. System, root, shell and the phone uid are unchanged; a launcher with the hidden-profile rights keeps the full answer. A user-0 installer without them now sees such a package as not installed anywhere.
 Same pattern: component queries need the package or its data in the queried user; getAllPackages is limited to system, root and shell.
+
+Patch-File: privacy/private-space/0068-treat-space-only-package-as-absent
 ---
  .../com/android/server/pm/ComputerEngine.java | 35 +++++++++++++++++++
  1 file changed, 35 insertions(+)
 
 diff --git a/services/core/java/com/android/server/pm/ComputerEngine.java b/services/core/java/com/android/server/pm/ComputerEngine.java
-index a4f4cb4..2cf4767 100644
+index 378be26e45952bb07e9b6b99b0f179402ae47597..1d322dcbb68ac4174f93a3a2616ec0d610176078 100644
 --- a/services/core/java/com/android/server/pm/ComputerEngine.java
 +++ b/services/core/java/com/android/server/pm/ComputerEngine.java
-@@ -2556,6 +2556,35 @@ public class ComputerEngine implements Computer {
+@@ -2670,6 +2670,35 @@ public class ComputerEngine implements Computer {
          return umi == null || !umi.hidesProfileFromCaller(callingUid, userId);
      }
  
@@ -52,7 +54,7 @@ index a4f4cb4..2cf4767 100644
      public final boolean isSameProfileGroup(@UserIdInt int callerUserId,
              @UserIdInt int userId) {
          final long identity = Binder.clearCallingIdentity();
-@@ -2614,6 +2643,12 @@ public class ComputerEngine implements Computer {
+@@ -2728,6 +2757,12 @@ public class ComputerEngine implements Computer {
              // exists, but, needs to be filtered
              return (callerIsInstantApp || filterUninstall || Process.isSdkSandboxUid(callingUid));
          }
@@ -65,6 +67,3 @@ index a4f4cb4..2cf4767 100644
          // if the target and caller are the same application, don't filter
          if (isCallerSameApp(ps.getPackageName(), callingUid)) {
              return false;
--- 
-2.47.3
-

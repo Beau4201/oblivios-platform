@@ -16,6 +16,8 @@ Doors: addData, addFile, addEntry and the internal addEntry all end in createEnt
 Kept: no field. The later run is lost at a restart; the first one is repeated at boot while the user is on record.
 Failures: a step that throws is logged and the next one runs; a file that cannot be deleted is logged, tried again at the later run and else expires after three days. An id that is in use again skips the later run.
 States: stopped (the normal removal), partly removed (boot), an entry in writing (its rename fails and nothing is stored). A user that is not on record counts as a Private Space.
+
+Patch-File: privacy/private-space/0112-empty-drop-box-when-a-space-goes
 ---
  .../server/DropBoxManagerInternal.java        |  6 +++
  .../android/server/DropBoxManagerService.java | 26 +++++++++++
@@ -24,7 +26,7 @@ States: stopped (the normal removal), partly removed (boot), an entry in writing
  4 files changed, 103 insertions(+)
 
 diff --git a/services/core/java/com/android/server/DropBoxManagerInternal.java b/services/core/java/com/android/server/DropBoxManagerInternal.java
-index 6ede8e9..1899b48 100644
+index 6ede8e9d7c589104a82f64007f50a2ada0fca4da..1899b4893c09a2c0e0d75d8ade1b7c5ea39e01ec 100644
 --- a/services/core/java/com/android/server/DropBoxManagerInternal.java
 +++ b/services/core/java/com/android/server/DropBoxManagerInternal.java
 @@ -28,6 +28,12 @@ public abstract class DropBoxManagerInternal {
@@ -41,10 +43,10 @@ index 6ede8e9..1899b48 100644
       * Interface which describes a pending entry which knows how to write itself
       * to the given FD. This abstraction supports implementations which may want
 diff --git a/services/core/java/com/android/server/DropBoxManagerService.java b/services/core/java/com/android/server/DropBoxManagerService.java
-index 727d920..d1affff 100644
+index 612c96ab4172c2a5efd484360d2f22cc23321ddc..f13530218bc6e10f84739ffcfad44b39f1f2e2b5 100644
 --- a/services/core/java/com/android/server/DropBoxManagerService.java
 +++ b/services/core/java/com/android/server/DropBoxManagerService.java
-@@ -1259,6 +1259,27 @@ public final class DropBoxManagerService extends SystemService {
+@@ -1354,6 +1354,27 @@ public final class DropBoxManagerService extends SystemService {
          return t;
      }
  
@@ -72,7 +74,7 @@ index 727d920..d1affff 100644
      /**
       * Trims the files on disk to make sure they aren't using too much space.
       * @return the overall quota for storage (in bytes)
-@@ -1396,5 +1417,10 @@ public final class DropBoxManagerService extends SystemService {
+@@ -1491,5 +1512,10 @@ public final class DropBoxManagerService extends SystemService {
          public void addEntry(String tag, EntrySource entry, int flags) {
              DropBoxManagerService.this.addEntry(tag, entry, flags);
          }
@@ -84,10 +86,10 @@ index 727d920..d1affff 100644
      }
  }
 diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
-index c9de5f2..afad4ba 100644
+index 58b1a5d67fec3adc77e0823b30009c52889ed837..fa24e01e80818163f918c1c72e53b4bce9b7236f 100644
 --- a/services/core/java/com/android/server/pm/UserManagerService.java
 +++ b/services/core/java/com/android/server/pm/UserManagerService.java
-@@ -190,6 +190,7 @@ import com.android.internal.widget.LockPatternUtils;
+@@ -192,6 +192,7 @@ import com.android.internal.widget.LockPatternUtils;
  import com.android.modules.utils.TypedXmlPullParser;
  import com.android.modules.utils.TypedXmlSerializer;
  import com.android.server.BundleUtils;
@@ -95,7 +97,7 @@ index c9de5f2..afad4ba 100644
  import com.android.server.LocalServices;
  import com.android.server.LockGuard;
  import com.android.server.StorageManagerInternal;
-@@ -374,6 +375,12 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -378,6 +379,12 @@ public class UserManagerService extends IUserManager.Stub {
       */
      private static final long PRIVATE_SPACE_AUTO_LOCK_INACTIVITY_TIMEOUT_MS = 5 * 60 * 1000;
  
@@ -108,7 +110,7 @@ index c9de5f2..afad4ba 100644
      /**
       * The time duration (in milliseconds) of the window length for the auto-lock message alarm
       */
-@@ -8072,6 +8079,8 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -8427,6 +8434,8 @@ public class UserManagerService extends IUserManager.Stub {
          mUserDataPreparer.destroyUserData(userId,
                  StorageManager.FLAG_STORAGE_DE | StorageManager.FLAG_STORAGE_CE);
  
@@ -117,7 +119,7 @@ index c9de5f2..afad4ba 100644
          // Remove this user from the list
          synchronized (mUsersLock) {
              removeUserDataLU(userId);
-@@ -8098,6 +8107,40 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -8453,6 +8462,40 @@ public class UserManagerService extends IUserManager.Stub {
          updateUserIds();
      }
  
@@ -159,10 +161,10 @@ index c9de5f2..afad4ba 100644
       * Send {@link Intent#ACTION_PROFILE_ADDED} broadcast when a user of type
       * {@link UserInfo#isProfile()} is added. This broadcast is sent only to dynamic receivers
 diff --git a/services/tests/servicestests/src/com/android/server/DropBoxTest.java b/services/tests/servicestests/src/com/android/server/DropBoxTest.java
-index 2c562d2..e119c5b 100644
+index 20c7d63002e28fb1242aeb80153f428f88232234..7d656826d7b7dfc039b0db037e7e5db56f6a7f63 100644
 --- a/services/tests/servicestests/src/com/android/server/DropBoxTest.java
 +++ b/services/tests/servicestests/src/com/android/server/DropBoxTest.java
-@@ -139,6 +139,34 @@ public class DropBoxTest {
+@@ -149,6 +149,34 @@ public class DropBoxTest {
          e2.close();
      }
  
@@ -197,6 +199,3 @@ index 2c562d2..e119c5b 100644
      @Test
      public void testAddData() throws Exception {
          File dir = getEmptyDir("testAddData");
--- 
-2.47.3
-

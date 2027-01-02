@@ -1,4 +1,4 @@
-From fd48a68e46b1033c31cedfed1e8f51977675270f Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Sat, 31 Oct 2026 21:27:10 +0100
 Subject: [PATCH] compartments: give apps without an entry a persona under
@@ -10,14 +10,16 @@ their real location (D5). With place data present the plan now covers
 every installed package of the owner user; without place data the apps
 keep their real location, so no permission is revoked from all apps at
 once. Protected defaults leave the location of an unconfigured app real.
+
+Patch-File: privacy/compartments-profiles/0012-isolated-defaults-for-apps-without-entry
 ---
- .../CompartmentsPolicyService.java            | 29 ++++++++++++++++---
- .../server/compartments/MirrorPlan.java       | 25 ++++++++++++++--
- .../server/compartments/PolicyStore.java      |  7 +++--
- 3 files changed, 52 insertions(+), 9 deletions(-)
+ .../CompartmentsPolicyService.java            | 29 +++++++++++++---
+ .../server/compartments/MirrorPlan.java       | 34 +++++++++++++++++--
+ .../server/compartments/PolicyStore.java      |  7 ++--
+ 3 files changed, 61 insertions(+), 9 deletions(-)
 
 diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
-index 392c811..176b7d2 100644
+index 701523c5ab4a4220faa768bfaf04273b3e357409..3b06b844b8268ed4a3762a91be147d56cab664ef 100644
 --- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 +++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 @@ -49,6 +49,7 @@ import java.nio.charset.StandardCharsets;
@@ -82,7 +84,7 @@ index 392c811..176b7d2 100644
          try {
              return mContext.getPackageManager().getPackageUidAsUser(pkg, 0, UserHandle.USER_SYSTEM);
 diff --git a/services/core/java/com/android/server/compartments/MirrorPlan.java b/services/core/java/com/android/server/compartments/MirrorPlan.java
-index 8fe0481..19f379b 100644
+index 8fe048121e7b1f977ebaec4ac71d038ab8f5cfdb..59ec2c8877cb869751440560cbbcc6a5bf9a87ac 100644
 --- a/services/core/java/com/android/server/compartments/MirrorPlan.java
 +++ b/services/core/java/com/android/server/compartments/MirrorPlan.java
 @@ -5,6 +5,8 @@ import com.android.server.compartments.Profiles.Cls;
@@ -113,8 +115,8 @@ index 8fe0481..19f379b 100644
 +    /**
 +     * The packages that the persona plan covers: those with an entry, and, when the defaults are Isolated and the image has
 +     * place data, every installed package, because an app without an entry follows the defaults (D5). Without place data no
-+     * persona can be made for anyone, and the permissions of every app would be taken at once, so those apps keep what they
-+     * had until data is installed.
++     * persona can be made for anyone, and the permissions of every app would be taken at once, so these apps keep their
++     * permissions and are only withheld the position at delivery (see {@link #locationWithheldAppIds}) until data is installed.
 +     */
 +    static Set<String> locationPackages(PolicyStore s, UidResolver r, Places places) {
 +        Set<String> out = new TreeSet<>(s.configured());
@@ -145,8 +147,24 @@ index 8fe0481..19f379b 100644
              int appId = ordinaryAppId(r.uidOf(pkg));
              if (appId >= 0 && s.value(pkg, Cls.LOCATION) == Value.SUBSTITUTE
                      && placeOf(s.policyOf(pkg), appId, salt, places, country, lat, lon, keptPlace(before, table, pkg, appId, places)) == 0) {
+@@ -241,6 +262,15 @@ final class MirrorPlan {
+             double lon, PolicyStore before, PersonaFile table) {
+         Set<String> packages = new TreeSet<>(locationBlocked(s));
+         packages.addAll(locationUnresolved(s, r, salt, places, country, lat, lon, before, table));
++        if (s.defaults.profile == Profiles.Profile.ISOLATED && places == null) {
++            // no place data: no persona can be made for an app without an entry, which the store still reports as substituted,
++            // so the real fix is not delivered to it; its permissions are left alone (they are not taken from every app at once)
++            for (String pkg : r.installedPackages()) {
++                if (!s.hasEntry(pkg)) {
++                    packages.add(pkg);
++                }
++            }
++        }
+         Set<Integer> out = new TreeSet<>();
+         for (String pkg : packages) {
+             int appId = ordinaryAppId(r.uidOf(pkg));
 diff --git a/services/core/java/com/android/server/compartments/PolicyStore.java b/services/core/java/com/android/server/compartments/PolicyStore.java
-index fce0ece..e0b29a6 100644
+index fce0eceb0261095c4ed4c335d15e41b016cfde59..e0b29a696e101305eb377ba89b255061bf9af479 100644
 --- a/services/core/java/com/android/server/compartments/PolicyStore.java
 +++ b/services/core/java/com/android/server/compartments/PolicyStore.java
 @@ -116,11 +116,12 @@ final class PolicyStore {
@@ -165,6 +183,3 @@ index fce0ece..e0b29a6 100644
      }
  
      boolean hasEntry(String pkg) {
--- 
-2.56.0
-

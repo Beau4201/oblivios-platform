@@ -1,4 +1,4 @@
-From cb1d3874ed3e0613d295b5801fa1d58335cac424 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: rebase <rebase@invalid>
 Date: Wed, 30 Dec 2026 21:45:32 +0100
 Subject: [PATCH] fix: leave Private Spaces out of the pulled statistics per
@@ -6,12 +6,14 @@ Subject: [PATCH] fix: leave Private Spaces out of the pulled statistics per
 
 Consumers: statsd only.
 Same pattern: all nine loops over users of the service; the pulls by uid stay open.
+
+Patch-File: privacy/private-space/0155-pull-no-statistic-per-space
 ---
  .../stats/pull/StatsPullAtomService.java      | 30 ++++++++++++-------
  1 file changed, 19 insertions(+), 11 deletions(-)
 
 diff --git a/services/core/java/com/android/server/stats/pull/StatsPullAtomService.java b/services/core/java/com/android/server/stats/pull/StatsPullAtomService.java
-index 30fb1ec1d..7d58e7497 100644
+index 30fb1ec1d878eaad5cb19064d8e167a00562a56d..7d58e749727953b79516c59d218139bf282fb23d 100644
 --- a/services/core/java/com/android/server/stats/pull/StatsPullAtomService.java
 +++ b/services/core/java/com/android/server/stats/pull/StatsPullAtomService.java
 @@ -251,7 +251,6 @@ import com.android.server.health.HealthServiceWrapper;
@@ -121,6 +123,3 @@ index 30fb1ec1d..7d58e7497 100644
      private static int[] toIntArray(long[] longArray) {
          if (longArray == null) {
              return null;
--- 
-2.47.3
-

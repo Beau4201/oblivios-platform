@@ -1,18 +1,18 @@
-From 91e8b2ebdbf3a77f46f82ba32ad50871fa7d9106 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: oblivios <dev@invalid>
 Date: Thu, 17 Dec 2026 15:24:31 +0100
-Subject: [PATCH 20/22] allow SystemUI to read private space accessibility
- setting
+Subject: [PATCH] allow SystemUI to read private space accessibility setting
 
+Patch-File: privacy/private-space/0020-allow-systemui-read-private-space-a11y-setting
 ---
  core/java/android/provider/Settings.java | 6 +++---
  1 file changed, 3 insertions(+), 3 deletions(-)
 
 diff --git a/core/java/android/provider/Settings.java b/core/java/android/provider/Settings.java
-index 2309043..34313c1 100644
+index c35ffa488e1881e7a41af9cae31ca7a3df1721f0..36b2f041f1176026d241cf673d1e9f2a7117f5b6 100644
 --- a/core/java/android/provider/Settings.java
 +++ b/core/java/android/provider/Settings.java
-@@ -7533,11 +7533,11 @@ public final class Settings {
+@@ -7493,11 +7493,11 @@ public final class Settings {
                  "private_space_allow_cross_profile_calls_sms";
  
          /**
@@ -27,5 +27,3 @@ index 2309043..34313c1 100644
          public static final String PRIVATE_SPACE_ALLOW_MAIN_ACCESSIBILITY =
                  "private_space_allow_main_accessibility";
  
--- 
-2.47.3

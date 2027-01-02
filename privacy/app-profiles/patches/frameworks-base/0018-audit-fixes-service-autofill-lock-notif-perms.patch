@@ -1,9 +1,10 @@
-From 14a25511891652bc9009c3d33692c9af394ba3bf Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 17 Dec 2026 05:58:23 +0100
 Subject: [PATCH] app-profiles: audit fixes for service, autofill,
  locksettings, notifications, allowlist, and perms
 
+Patch-File: privacy/app-profiles/0018-audit-fixes-service-autofill-lock-notif-perms
 ---
  .../app/appprofiles/IAppProfilesService.aidl  |   3 +
  core/res/AndroidManifest.xml                  |   2 +
@@ -21,7 +22,7 @@ Subject: [PATCH] app-profiles: audit fixes for service, autofill,
  13 files changed, 495 insertions(+), 100 deletions(-)
 
 diff --git a/core/java/android/app/appprofiles/IAppProfilesService.aidl b/core/java/android/app/appprofiles/IAppProfilesService.aidl
-index 2487cdc93..93c39c45b 100644
+index 2487cdc93021db24eb8541146027d9e0d9c52e3d..93c39c45b348aa68eea244b59d3efb02f6b5793e 100644
 --- a/core/java/android/app/appprofiles/IAppProfilesService.aidl
 +++ b/core/java/android/app/appprofiles/IAppProfilesService.aidl
 @@ -22,6 +22,9 @@ interface IAppProfilesService {
@@ -35,7 +36,7 @@ index 2487cdc93..93c39c45b 100644
      AppProfileInfo createProfile(String packageName, String label, byte badgeColor,
              byte badgeIcon, boolean wantsGms, boolean sharedFiles, boolean allowContacts,
 diff --git a/core/res/AndroidManifest.xml b/core/res/AndroidManifest.xml
-index b29114635..34785ae2b 100644
+index 9949c92fc03ea21f96d72d547ef9e82944868ab0..d8e33da8c17d3eeda877eede9ca09a2448975f69 100644
 --- a/core/res/AndroidManifest.xml
 +++ b/core/res/AndroidManifest.xml
 @@ -886,6 +886,8 @@
@@ -48,7 +49,7 @@ index b29114635..34785ae2b 100644
      <!-- ====================================================================== -->
      <!--                          RUNTIME PERMISSIONS                           -->
 diff --git a/data/etc/com.android.launcher3.xml b/data/etc/com.android.launcher3.xml
-index b82f59f28..821823a05 100644
+index b82f59f2892cbc2bcd5bc59a3e36b5c5536456f9..821823a05fda5762b11070ac39768a487c37db9e 100644
 --- a/data/etc/com.android.launcher3.xml
 +++ b/data/etc/com.android.launcher3.xml
 @@ -41,7 +41,6 @@
@@ -60,7 +61,7 @@ index b82f59f28..821823a05 100644
      </privapp-permissions>
  </permissions>
 diff --git a/services/autofill/java/com/android/server/autofill/AutofillManagerServiceImpl.java b/services/autofill/java/com/android/server/autofill/AutofillManagerServiceImpl.java
-index 053e6aa59..4c6fa977f 100644
+index 053e6aa59761e7b4a7ac05ae7138b0688bd07090..4c6fa977f5951d083c403105d77269369cb834f7 100644
 --- a/services/autofill/java/com/android/server/autofill/AutofillManagerServiceImpl.java
 +++ b/services/autofill/java/com/android/server/autofill/AutofillManagerServiceImpl.java
 @@ -42,6 +42,7 @@ import android.content.pm.PackageManager.NameNotFoundException;
@@ -104,7 +105,7 @@ index 053e6aa59..4c6fa977f 100644
  
              if (!credmanRequested
 diff --git a/services/autofill/java/com/android/server/autofill/Session.java b/services/autofill/java/com/android/server/autofill/Session.java
-index 37e8e4358..0ecad5afa 100644
+index 37e8e435811cb635fc081a3f0cad7cd3760ed822..0ecad5afaaa938d2311edab4226c1546223f11a3 100644
 --- a/services/autofill/java/com/android/server/autofill/Session.java
 +++ b/services/autofill/java/com/android/server/autofill/Session.java
 @@ -1848,10 +1848,12 @@ final class Session
@@ -122,7 +123,7 @@ index 37e8e4358..0ecad5afa 100644
                          handler,
                          mLock,
 diff --git a/services/core/java/com/android/server/am/BroadcastSkipPolicy.java b/services/core/java/com/android/server/am/BroadcastSkipPolicy.java
-index 634262464..ba8e962f7 100644
+index 6342624642491245a94e11c5479febec648ab1aa..ba8e962f7bd30baa13258d3e8548303c71d667c2 100644
 --- a/services/core/java/com/android/server/am/BroadcastSkipPolicy.java
 +++ b/services/core/java/com/android/server/am/BroadcastSkipPolicy.java
 @@ -37,6 +37,7 @@ import android.content.pm.ActivityInfo;
@@ -166,7 +167,7 @@ index 634262464..ba8e962f7 100644
                  (info.activityInfo.applicationInfo.targetSdkVersion
                          < brOptions.getMinManifestReceiverApiLevel() ||
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
-index d90630c5e..13aa8d742 100644
+index d90630c5e8908d126a46e125b390dd8fc4feae7f..13aa8d7426504453c2c6d068d5d60b8b96293911 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
 @@ -24,6 +24,9 @@ public final class AppProfilesController {
@@ -385,7 +386,7 @@ index d90630c5e..13aa8d742 100644
          return RESULT_OK;
      }
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
-index d679bedb0..85c0dcce8 100644
+index 0911964dac5d0041365b916294412580ba44cc3d..a2ff82d83269e881d60c118fa5c1e737bdf5f231 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 @@ -9,11 +9,15 @@ import android.app.AppGlobals;
@@ -836,7 +837,7 @@ index d679bedb0..85c0dcce8 100644
                                  && !isPlatformSigned(ai.packageName)) {
                              pkgs.add(ai.packageName);
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesStore.java b/services/core/java/com/android/server/appprofiles/AppProfilesStore.java
-index abc45e2a9..84618a30e 100644
+index 5d65b2cd1c432b0c46e1838e0b0de06e1760c4b4..d0a027d124d8912203cf8ebf47b69556fe18fed0 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesStore.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesStore.java
 @@ -32,7 +32,8 @@ public final class AppProfilesStore {
@@ -909,7 +910,7 @@ index abc45e2a9..84618a30e 100644
      public static boolean validPackage(String pkg) {
          return pkg != null
 diff --git a/services/core/java/com/android/server/locksettings/LockSettingsService.java b/services/core/java/com/android/server/locksettings/LockSettingsService.java
-index 67551b643..424ef84db 100644
+index 964cd7d20f7c6dc563167490dbf94f50a2a0ee94..1498bcbfff0e14243c88a6a181644aedb57969c0 100644
 --- a/services/core/java/com/android/server/locksettings/LockSettingsService.java
 +++ b/services/core/java/com/android/server/locksettings/LockSettingsService.java
 @@ -954,12 +954,13 @@ public class LockSettingsService extends ILockSettings.Stub {
@@ -953,7 +954,7 @@ index 67551b643..424ef84db 100644
                  }
              }
              // Now we have unlocked the parent user and attempted to unlock the profile we should
-@@ -4338,6 +4345,9 @@ public class LockSettingsService extends ILockSettings.Stub {
+@@ -4339,6 +4346,9 @@ public class LockSettingsService extends ILockSettings.Stub {
       * truly reached, and we just do the best we can.
       */
      private void lockUser(@UserIdInt int userId) {
@@ -964,7 +965,7 @@ index 67551b643..424ef84db 100644
          try {
              if (android.security.Flags.lockCeStorageWhenUserNotRunning()) {
 diff --git a/services/core/java/com/android/server/notification/NotificationManagerInternal.java b/services/core/java/com/android/server/notification/NotificationManagerInternal.java
-index 00190a702..b9c03bb11 100644
+index 00190a70252039ad4a5323a5d7aab90ca3405f2f..b9c03bb112860d454dffd62cd7f6f1defee55c6a 100644
 --- a/services/core/java/com/android/server/notification/NotificationManagerInternal.java
 +++ b/services/core/java/com/android/server/notification/NotificationManagerInternal.java
 @@ -169,6 +169,12 @@ public interface NotificationManagerInternal {
@@ -981,7 +982,7 @@ index 00190a702..b9c03bb11 100644
       * Check if a user has a zen mode config. Some user types don't have zen config, e.g. work
       * profile, secondary user, etc.
 diff --git a/services/core/java/com/android/server/notification/NotificationManagerService.java b/services/core/java/com/android/server/notification/NotificationManagerService.java
-index f17a3f4e1..34acb456d 100644
+index f17a3f4e1b9dd58ecf508c63df1e6bbb37d254ab..34acb456d59fa9f2bede790c3518043dbba9d397 100644
 --- a/services/core/java/com/android/server/notification/NotificationManagerService.java
 +++ b/services/core/java/com/android/server/notification/NotificationManagerService.java
 @@ -9381,6 +9381,50 @@ public class NotificationManagerService extends SystemService {
@@ -1055,7 +1056,7 @@ index f17a3f4e1..34acb456d 100644
                  notification.extras.putString(Notification.EXTRA_SUBSTITUTE_APP_NAME,
                          getContext().getString(com.android.internal.R.string.app_profile_label_badge,
 diff --git a/services/core/java/com/android/server/pm/UserSystemPackageInstaller.java b/services/core/java/com/android/server/pm/UserSystemPackageInstaller.java
-index c7bd2217f..557aeac39 100644
+index c7bd2217f7c4ac4e89fe5d896ba0bd1490737eb9..557aeac395a5c22731aa7ff31ce76dc083787ced 100644
 --- a/services/core/java/com/android/server/pm/UserSystemPackageInstaller.java
 +++ b/services/core/java/com/android/server/pm/UserSystemPackageInstaller.java
 @@ -518,10 +518,12 @@ class UserSystemPackageInstaller {
@@ -1085,6 +1086,3 @@ index c7bd2217f..557aeac39 100644
  
      @VisibleForTesting
      static @NonNull Set<String> resolveAppSlotAllowlist() {
--- 
-2.47.3
-

@@ -1,4 +1,4 @@
-From 41311f50a539d50073f5d54ece90864ce3b004f3 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Fri, 30 Oct 2026 14:50:14 +0100
 Subject: [PATCH] sensorservice: give each app the sensor mode of its profile
@@ -10,6 +10,8 @@ direct channel for the sensors that a mode changes. A file that is missing,
 owned by anyone but the system or writable by others leaves every app on the
 folded events of the previous change. The headers are host-tested in
 privacy/compartments-profiles.
+
+Patch-File: privacy/compartments-profiles/0003-sensor-mode-per-profile
 ---
  .../sensorservice/SensorDirectConnection.cpp  |  11 +-
  .../sensorservice/SensorEventConnection.cpp   |  28 +--
@@ -18,13 +20,9 @@ privacy/compartments-profiles.
  services/sensorservice/SensorModes.h          | 172 ++++++++++++++++++
  services/sensorservice/SubstituteStream.h     | 140 ++++++++++++++
  6 files changed, 454 insertions(+), 15 deletions(-)
- create mode 100644 services/sensorservice/SensorModeProduction.h
- create mode 100644 services/sensorservice/SensorModeSource.h
- create mode 100644 services/sensorservice/SensorModes.h
- create mode 100644 services/sensorservice/SubstituteStream.h
 
 diff --git a/services/sensorservice/SensorDirectConnection.cpp b/services/sensorservice/SensorDirectConnection.cpp
-index 26dffaf..cbb01e9 100644
+index 685ad2489913c13e329395466b4a3c56db978728..dd5593014b11d74dbfdaa8fb57ea46f082ea6d6e 100644
 --- a/services/sensorservice/SensorDirectConnection.cpp
 +++ b/services/sensorservice/SensorDirectConnection.cpp
 @@ -20,6 +20,7 @@
@@ -53,7 +51,7 @@ index 26dffaf..cbb01e9 100644
          return INVALID_OPERATION;
      }
 diff --git a/services/sensorservice/SensorEventConnection.cpp b/services/sensorservice/SensorEventConnection.cpp
-index 6d0421b..ae91795 100644
+index 6a398c3b5a763d464805cb13011a1f77e3424d12..646550a69e82a39efd8f45d077c121f33c09e89a 100644
 --- a/services/sensorservice/SensorEventConnection.cpp
 +++ b/services/sensorservice/SensorEventConnection.cpp
 @@ -29,6 +29,8 @@
@@ -117,7 +115,7 @@ index 6d0421b..ae91795 100644
                  count = numEvents;
 diff --git a/services/sensorservice/SensorModeProduction.h b/services/sensorservice/SensorModeProduction.h
 new file mode 100644
-index 0000000..aeba443
+index 0000000000000000000000000000000000000000..782761f321830bac0bd4fbeda6e4c3c5c1ac7b36
 --- /dev/null
 +++ b/services/sensorservice/SensorModeProduction.h
 @@ -0,0 +1,23 @@
@@ -146,7 +144,7 @@ index 0000000..aeba443
 +#endif  // ANDROID_SENSOR_MODE_PRODUCTION_H
 diff --git a/services/sensorservice/SensorModeSource.h b/services/sensorservice/SensorModeSource.h
 new file mode 100644
-index 0000000..a1e3f27
+index 0000000000000000000000000000000000000000..f494a0ec3dcc6ae992500fcac61ba246ef0ff045
 --- /dev/null
 +++ b/services/sensorservice/SensorModeSource.h
 @@ -0,0 +1,95 @@
@@ -247,7 +245,7 @@ index 0000000..a1e3f27
 +#endif  // ANDROID_SENSOR_MODE_SOURCE_H
 diff --git a/services/sensorservice/SensorModes.h b/services/sensorservice/SensorModes.h
 new file mode 100644
-index 0000000..9c0fb1d
+index 0000000000000000000000000000000000000000..7f095abcbad24b2911938f8ae040c752703449ea
 --- /dev/null
 +++ b/services/sensorservice/SensorModes.h
 @@ -0,0 +1,172 @@
@@ -425,7 +423,7 @@ index 0000000..9c0fb1d
 +#endif  // ANDROID_SENSOR_MODES_H
 diff --git a/services/sensorservice/SubstituteStream.h b/services/sensorservice/SubstituteStream.h
 new file mode 100644
-index 0000000..8ec37cb
+index 0000000000000000000000000000000000000000..38682eaf25841373b5b1b713f23f51123af3e3c1
 --- /dev/null
 +++ b/services/sensorservice/SubstituteStream.h
 @@ -0,0 +1,140 @@
@@ -569,6 +567,3 @@ index 0000000..8ec37cb
 +}  // namespace android
 +
 +#endif  // ANDROID_SUBSTITUTE_STREAM_H
--- 
-2.56.0
-

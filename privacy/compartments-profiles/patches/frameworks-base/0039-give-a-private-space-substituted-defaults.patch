@@ -1,4 +1,4 @@
-From f9d3a3e26cdcbe1c99ef774ea7510ce81145e46f Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 16 Dec 2026 22:03:43 +0100
 Subject: [PATCH] give a Private Space Substituted defaults
@@ -7,6 +7,8 @@ ObliviOS (PS-11): an app of a Private Space without an entry of its own is
 Isolated, whatever the default of the main user (ADR-466). The policy store
 asks which users are a space, and the policy service also applies the mirrors
 when a profile is added.
+
+Patch-File: privacy/compartments-profiles/0039-give-a-private-space-substituted-defaults
 ---
  .../CompartmentsPolicyService.java            | 18 +++++--
  .../server/compartments/MirrorPlan.java       | 29 +++++++++---
@@ -14,7 +16,7 @@ when a profile is added.
  3 files changed, 74 insertions(+), 20 deletions(-)
 
 diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
-index b413121..e16a445 100644
+index b413121ad6b95ab9f27f6b7802a02d976f00a303..e16a44519ac025c2f22073f733228d7b5b9bc2a3 100644
 --- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 +++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 @@ -8,6 +8,7 @@ import android.content.Intent;
@@ -75,7 +77,7 @@ index b413121..e16a445 100644
      private PersonaFile loadPersona() {
          try {
 diff --git a/services/core/java/com/android/server/compartments/MirrorPlan.java b/services/core/java/com/android/server/compartments/MirrorPlan.java
-index bf7031d..4a53fab 100644
+index bf7031d1bdf2c11786f5f40f0ba66d279774d43b..4a53fab6e8e789c98456f3df4d5270206eba78db 100644
 --- a/services/core/java/com/android/server/compartments/MirrorPlan.java
 +++ b/services/core/java/com/android/server/compartments/MirrorPlan.java
 @@ -175,9 +175,21 @@ final class MirrorPlan {
@@ -145,7 +147,7 @@ index bf7031d..4a53fab 100644
                  }
              }
 diff --git a/services/core/java/com/android/server/compartments/PolicyStore.java b/services/core/java/com/android/server/compartments/PolicyStore.java
-index e9956b7..ba91790 100644
+index e9956b734cd3e393a9b05f167fecb91fd233e5f3..ba9179004fea0a08cade589a8bf3e96535ffa5cf 100644
 --- a/services/core/java/com/android/server/compartments/PolicyStore.java
 +++ b/services/core/java/com/android/server/compartments/PolicyStore.java
 @@ -15,6 +15,7 @@ import java.util.Map;
@@ -271,6 +273,3 @@ index e9956b7..ba91790 100644
          } catch (IOException e) {
              return null;
          }
--- 
-2.47.3
-

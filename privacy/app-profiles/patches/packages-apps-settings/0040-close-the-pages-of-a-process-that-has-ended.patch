@@ -1,4 +1,4 @@
-From 1f209cb5245f6c1a34726f09da68a73c029f5746 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sat, 26 Dec 2026 15:46:05 +0100
 Subject: [PATCH] fix: AP-AUD-82 close the pages of a process that has ended
@@ -35,6 +35,8 @@ system then makes it from its intent or drops it.
 Test: the tests pageFromAnEndedProcess… and pageFromTwoEndedProcesses… of
 PagesAfterTheLockTest, notificationPageOfAHiddenUserAnswersLikeAnUnknownId and
 appInfoForAHiddenUserAnswersLikeAnUnknownId.
+
+Patch-File: privacy/app-profiles/0040-close-the-pages-of-a-process-that-has-ended
 ---
  .../app/NotificationSettings.java             |  6 +++++
  .../privatespace/PrivateSpacePages.java       | 25 ++++++++++++++-----
@@ -42,7 +44,7 @@ appInfoForAHiddenUserAnswersLikeAnUnknownId.
  3 files changed, 28 insertions(+), 8 deletions(-)
 
 diff --git a/src/com/android/settings/notification/app/NotificationSettings.java b/src/com/android/settings/notification/app/NotificationSettings.java
-index 9b52aca..536037d 100644
+index 9b52aca76a81845027474342b81fb9bf0b58916b..536037d4d364aa5e5d9d3e4b1d57d0ad253be8bb 100644
 --- a/src/com/android/settings/notification/app/NotificationSettings.java
 +++ b/src/com/android/settings/notification/app/NotificationSettings.java
 @@ -38,6 +38,7 @@ import android.content.pm.ShortcutInfo;
@@ -73,7 +75,7 @@ index 9b52aca..536037d 100644
          if (packages != null && pkg != null) {
              final int N = packages.length;
 diff --git a/src/com/android/settings/privatespace/PrivateSpacePages.java b/src/com/android/settings/privatespace/PrivateSpacePages.java
-index 6b62445..0777af4 100644
+index 6b62445a4db11005ec00205e9635bbaaa6876070..0777af4a7190e1702ccecc295375dd5b0abb4a5c 100644
 --- a/src/com/android/settings/privatespace/PrivateSpacePages.java
 +++ b/src/com/android/settings/privatespace/PrivateSpacePages.java
 @@ -26,12 +26,16 @@ import java.util.Set;
@@ -138,10 +140,10 @@ index 6b62445..0777af4 100644
          return HiddenUsers.getShownProfiles(mUserManager).stream().anyMatch(UserInfo::isPrivateProfile);
      }
 diff --git a/src/com/android/settings/spa/app/appinfo/PackageInfoPresenter.kt b/src/com/android/settings/spa/app/appinfo/PackageInfoPresenter.kt
-index e82bea4..3ca9f4d 100644
+index b698a6d1ce2d5402060b3556092002a32f4ccf44..86a4d17e4c7ebb0ac1df1b87e2fc8d72d8b3d518 100644
 --- a/src/com/android/settings/spa/app/appinfo/PackageInfoPresenter.kt
 +++ b/src/com/android/settings/spa/app/appinfo/PackageInfoPresenter.kt
-@@ -227,7 +227,8 @@ class PackageInfoPresenter(
+@@ -231,7 +231,8 @@ class PackageInfoPresenter(
                      if (isArchivingEnabled()) PackageManager.MATCH_ARCHIVED_PACKAGES else 0,
              userId = userId,
          )?.takeUnless {

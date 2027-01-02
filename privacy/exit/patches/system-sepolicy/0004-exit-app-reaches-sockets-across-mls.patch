@@ -1,4 +1,4 @@
-From 6e6f5922910ad1b75c56acc0c77a9b4787a6bdcd Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Tue, 27 Oct 2026 11:28:32 +0100
 Subject: [PATCH] sepolicy: let the exit app reach the exit sockets across MLS
@@ -9,13 +9,15 @@ The exit app runs at s0:c<app>,c<user> (levelFrom=all) and the two exit services
 subject or a trusted object), and the connectto constraint on unix_stream_socket tests the target domain the same way.
 The app keeps its categories, which keep its data apart from other apps and users; the two socket types become trusted
 objects and the two service domains trusted subjects. Only exit_app may write the sockets or connect to the domains.
+
+Patch-File: privacy/exit/0004-exit-app-reaches-sockets-across-mls
 ---
  private/exitd.te       | 8 ++++++++
  private/exitd_route.te | 8 ++++++++
  2 files changed, 16 insertions(+)
 
 diff --git a/private/exitd.te b/private/exitd.te
-index 7335159..c820f81 100644
+index b45392cd1f0a2ce097745fbd1952d5f2a70100fa..997108d16bed48fcc087913f1ade9b2969aa24c7 100644
 --- a/private/exitd.te
 +++ b/private/exitd.te
 @@ -9,6 +9,14 @@ type exitd_exec, system_file_type, exec_type, file_type;
@@ -34,7 +36,7 @@ index 7335159..c820f81 100644
  # Ordinary tcp and udp sockets to the Tor network and the upstream resolver.
  net_domain(exitd)
 diff --git a/private/exitd_route.te b/private/exitd_route.te
-index e0ed035..61fff3b 100644
+index e7a6bd9cfacacd3a26b53b14e8c5d5aa187dc862..97a2beffffe7a99287ff78d8f0cc982b9c49ef7b 100644
 --- a/private/exitd_route.te
 +++ b/private/exitd_route.te
 @@ -6,6 +6,14 @@ type exitd_route, domain;
@@ -52,6 +54,3 @@ index e0ed035..61fff3b 100644
  # init starts it with `seclabel u:r:exitd_route:s0` from the same executable as the daemon; the transition has no
  # type_transition of its own, so the daemon's remains the default for exitd_exec.
  domain_trans(init, exitd_exec, exitd_route)
--- 
-2.56.0
-

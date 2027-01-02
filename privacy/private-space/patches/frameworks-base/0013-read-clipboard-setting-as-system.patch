@@ -1,14 +1,15 @@
-From 59319f09db732fbcd8af26cab5a047f75f5b99c6 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 16 Dec 2026 21:22:04 +0100
 Subject: [PATCH] read the cross profile clipboard setting as the system
 
+Patch-File: privacy/private-space/0013-read-clipboard-setting-as-system
 ---
  .../CrossProfileClipboardAccessSettings.java    | 17 +++++++++++++++--
  1 file changed, 15 insertions(+), 2 deletions(-)
 
 diff --git a/core/java/android/ext/settings/CrossProfileClipboardAccessSettings.java b/core/java/android/ext/settings/CrossProfileClipboardAccessSettings.java
-index b31a8e93e..ee9ee03ce 100644
+index b31a8e93efdb11f2ba4a398f3ba81b9f415e1c6c..ee9ee03ce96cc1623cb8a6793ad80854880458b0 100644
 --- a/core/java/android/ext/settings/CrossProfileClipboardAccessSettings.java
 +++ b/core/java/android/ext/settings/CrossProfileClipboardAccessSettings.java
 @@ -3,6 +3,7 @@ package android.ext.settings;
@@ -47,6 +48,3 @@ index b31a8e93e..ee9ee03ce 100644
          return curSetting == FOLLOW_DEFAULT || curSetting == ALLOW_IMPORT_DEFAULTS_ONLY;
      }
  
--- 
-2.47.3
-

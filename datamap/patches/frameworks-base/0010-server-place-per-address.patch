@@ -1,4 +1,4 @@
-From f709a9bfb87f4c6d789ee91f9e0a5e8ea53f9797 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Tue, 13 Oct 2026 21:21:20 +0200
 Subject: [PATCH] datamap: give every contacted address a server place
@@ -9,6 +9,8 @@ The collector hands the first address of a lookup or connect to the service, whi
 The history keeps it only when the user chose so: rows of seventeen fields that stay within the line limit of the decoder, a file written under a bound with the oldest days left out first, the choice in a file of its own that goes off with the history, and IDataMapService.setServerHistory at the end of the transaction order.
 
 The Binder entry gains seven fields and the snapshot one. The entries of a reply are bounded in bytes as well as in number, and the evidence of a link is cut.
+
+Patch-File: datamap/0010-server-place-per-address
 ---
  .../internal/datamap/DataMapEntry.aidl        |  11 +
  .../internal/datamap/DataMapSnapshot.aidl     |   2 +
@@ -23,11 +25,9 @@ The Binder entry gains seven fields and the snapshot one. The entries of a reply
  .../android/server/datamap/ServiceKeys.java   |  25 ++
  .../android/server/datamap/UserSettings.java  |  24 +-
  12 files changed, 808 insertions(+), 30 deletions(-)
- create mode 100644 services/core/java/com/android/server/datamap/IpMap.java
- create mode 100644 services/core/java/com/android/server/datamap/ServerPlace.java
 
 diff --git a/core/java/com/android/internal/datamap/DataMapEntry.aidl b/core/java/com/android/internal/datamap/DataMapEntry.aidl
-index 15fb886..5bfc0be 100644
+index 15fb8864f0917e1ece9ec4b39472fc9a5ee5197f..5bfc0becf951e3d0deeb126e5c28b15dae6acc5f 100644
 --- a/core/java/com/android/internal/datamap/DataMapEntry.aidl
 +++ b/core/java/com/android/internal/datamap/DataMapEntry.aidl
 @@ -21,4 +21,15 @@ parcelable DataMapEntry {
@@ -47,7 +47,7 @@ index 15fb886..5bfc0be 100644
 +    String serverOperator;
  }
 diff --git a/core/java/com/android/internal/datamap/DataMapSnapshot.aidl b/core/java/com/android/internal/datamap/DataMapSnapshot.aidl
-index ddb794c..e146938 100644
+index ddb794c9e2d4c245d7c6603fdcd49578027ffb9a..e146938ccd0d63aa9d5e80f2b4c4efe524bc00be 100644
 --- a/core/java/com/android/internal/datamap/DataMapSnapshot.aidl
 +++ b/core/java/com/android/internal/datamap/DataMapSnapshot.aidl
 @@ -24,4 +24,6 @@ parcelable DataMapSnapshot {
@@ -58,7 +58,7 @@ index ddb794c..e146938 100644
 +    boolean serverHistory;
  }
 diff --git a/core/java/com/android/internal/datamap/IDataMapService.aidl b/core/java/com/android/internal/datamap/IDataMapService.aidl
-index ed3cb28..3666a59 100644
+index 1fc94da9ba134c35bd916228160c851fbf30c6e6..30b1b6be0c0a3e793b19bff7a9bc933dd02cd2a7 100644
 --- a/core/java/com/android/internal/datamap/IDataMapService.aidl
 +++ b/core/java/com/android/internal/datamap/IDataMapService.aidl
 @@ -37,4 +37,7 @@ interface IDataMapService {
@@ -70,7 +70,7 @@ index ed3cb28..3666a59 100644
 +    void setServerHistory(boolean enabled);
  }
 diff --git a/services/core/java/com/android/server/datamap/DataMapCollector.java b/services/core/java/com/android/server/datamap/DataMapCollector.java
-index a7261a6..bba830b 100644
+index a7261a624c7f4fed318c4d6d91f01fd2cca3b997..bba830bfcb22d8cd1bb16960cf91b6e58c205754 100644
 --- a/services/core/java/com/android/server/datamap/DataMapCollector.java
 +++ b/services/core/java/com/android/server/datamap/DataMapCollector.java
 @@ -19,7 +19,8 @@ final class DataMapCollector extends BaseNetdEventCallback {
@@ -103,7 +103,7 @@ index a7261a6..bba830b 100644
              mRecorder.dropped();
          }
 diff --git a/services/core/java/com/android/server/datamap/DataMapService.java b/services/core/java/com/android/server/datamap/DataMapService.java
-index 2adad94..4a6b603 100644
+index 077e707027cc1c9143233403f7804d316358f30c..e4cba54aa3257b9125537ff7429e62d0c93aa95c 100644
 --- a/services/core/java/com/android/server/datamap/DataMapService.java
 +++ b/services/core/java/com/android/server/datamap/DataMapService.java
 @@ -67,15 +67,24 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
@@ -150,7 +150,7 @@ index 2adad94..4a6b603 100644
      private volatile ActivityManagerInternal mAm;
      private IIpConnectivityMetrics mMetrics;
      private boolean mRegistered;
-@@ -200,6 +213,7 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
+@@ -202,6 +215,7 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
          }, new IntentFilter(Intent.ACTION_SHUTDOWN), null, mHandler);
          mHandler.post(() -> {
              mClassifier = loadClassifier();
@@ -158,7 +158,7 @@ index 2adad94..4a6b603 100644
              refreshRegistration();
              scheduleWrite();
          });
-@@ -223,6 +237,22 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
+@@ -225,6 +239,22 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
          }
      }
  
@@ -181,7 +181,7 @@ index 2adad94..4a6b603 100644
      // ------------------------------------------------ the callback in netd's list
  
      /** Puts the collector on, or takes it off, according to what the users chose. */
-@@ -270,14 +300,14 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
+@@ -272,14 +302,14 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
       * no place is dropped and counted.
       */
      @Override
@@ -198,7 +198,7 @@ index 2adad94..4a6b603 100644
              } catch (RuntimeException e) {
                  mDropped.incrementAndGet();   // never take the system server down for one event
              } finally {
-@@ -286,18 +316,30 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
+@@ -288,18 +318,30 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
          });
      }
  
@@ -232,7 +232,7 @@ index 2adad94..4a6b603 100644
      @Override
      public void invalid(int uid) {
          mStore.countInvalid(UserHandle.getUserId(uid));
-@@ -382,7 +424,7 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
+@@ -384,7 +426,7 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
          }
          long wall = System.currentTimeMillis();
          UserSettings st = settingsOf(user);
@@ -241,7 +241,7 @@ index 2adad94..4a6b603 100644
          Classifier c = mClassifier;
  
          DataMapSnapshot out = new DataMapSnapshot();
-@@ -403,6 +445,14 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
+@@ -405,6 +447,14 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
              e.foregroundCount = r.fg;
              e.backgroundCount = r.bg;
              e.viaDns = r.viaDns;
@@ -256,7 +256,7 @@ index 2adad94..4a6b603 100644
              entries.add(e);
              if (!e.ownerId.isEmpty()) {
                  ownerIds.add(e.ownerId);
-@@ -460,7 +510,7 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
+@@ -462,7 +512,7 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
          out.owners = owners.toArray(new DataMapOwner[0]);
  
          List<DataMapLink> links = new ArrayList<>();
@@ -265,7 +265,7 @@ index 2adad94..4a6b603 100644
              DataMapLink dto = new DataMapLink();
              dto.packageA = l.pkgA;
              dto.packageB = l.pkgB;
-@@ -474,6 +524,7 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
+@@ -476,6 +526,7 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
          out.collecting = st.collecting;
          out.historyOn = st.history;
          out.historyDays = st.days;
@@ -273,7 +273,7 @@ index 2adad94..4a6b603 100644
          out.invalidCount = mStore.invalidCount(user);
          out.nowWallMs = wall;
          return out;
-@@ -563,6 +614,8 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
+@@ -565,6 +616,8 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
                  writeHistory(user);
              } else {
                  historyFile(user).delete();
@@ -282,7 +282,7 @@ index 2adad94..4a6b603 100644
                  mWrittenVersion.remove(user);
                  mLiveDay.remove(user);
                  mBaseline.remove(user);
-@@ -571,6 +624,31 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
+@@ -573,6 +626,31 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
          });
      }
  
@@ -314,7 +314,7 @@ index 2adad94..4a6b603 100644
      @Override
      public void clear() {
          int user = enforceCaller();
-@@ -583,6 +661,7 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
+@@ -585,6 +663,7 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
              // recorded before this runs (one queue, in order), so they are cleared as well.
              mStore.clearUser(user);
              historyFile(user).delete();
@@ -322,7 +322,7 @@ index 2adad94..4a6b603 100644
              mWrittenVersion.remove(user);
              mBaseline.remove(user);
              mSwitchedOn.remove(user);
-@@ -631,6 +710,7 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
+@@ -633,6 +712,7 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
              mPast.remove(user);
              mStore.clearUser(user);
              mSettings.remove(user);
@@ -330,7 +330,7 @@ index 2adad94..4a6b603 100644
              mWrittenVersion.remove(user);
              mLiveDay.remove(user);
              mBaseline.remove(user);
-@@ -651,11 +731,20 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
+@@ -653,11 +733,20 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
          return new File(dir(user), "settings.v1");
      }
  
@@ -351,7 +351,7 @@ index 2adad94..4a6b603 100644
          File f = settingsFile(user);
          try {
              if (f.isFile() && f.length() < 4096) {
-@@ -668,6 +757,14 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
+@@ -670,6 +759,14 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
          return UserSettings.defaults();
      }
  
@@ -366,7 +366,7 @@ index 2adad94..4a6b603 100644
      /** The defaults leave no file; a choice that differs from them leaves one small file. */
      private void saveSettings(int user, UserSettings s) {
          File f = settingsFile(user);
-@@ -698,8 +795,8 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
+@@ -700,8 +797,8 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
      private void scheduleWrite() {
          mHandler.postDelayed(() -> {
              for (int user : new ArrayList<>(mSettings.keySet())) {
@@ -377,7 +377,7 @@ index 2adad94..4a6b603 100644
                      writeHistory(user);
                  }
              }
-@@ -725,7 +822,10 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
+@@ -727,7 +824,10 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
          }
          days.put(liveDay, persistable(user));
          days = HistoryCodec.prune(days, today, st.days);
@@ -389,7 +389,7 @@ index 2adad94..4a6b603 100644
              mHistoryGeneration.incrementAndGet();
              if (today != liveDay) {
                  mStore.clearUser(user);   // yesterday is on disk; today starts empty
-@@ -778,6 +878,6 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
+@@ -780,6 +880,6 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
          // Counts only: no package, no service, no owner.
          pw.println("events since boot: " + mEvents.get() + ", dropped: " + mDropped.get()
                  + ", entries: " + mStore.size() + ", registered: " + mRegistered
@@ -398,7 +398,7 @@ index 2adad94..4a6b603 100644
      }
  }
 diff --git a/services/core/java/com/android/server/datamap/DataMapStore.java b/services/core/java/com/android/server/datamap/DataMapStore.java
-index c1a2d0c..1623b1a 100644
+index c1a2d0ce8b37765e61a96ba06f353381465c6270..1623b1ace9524499489806aa5137634ba5a0d3aa 100644
 --- a/services/core/java/com/android/server/datamap/DataMapStore.java
 +++ b/services/core/java/com/android/server/datamap/DataMapStore.java
 @@ -31,9 +31,16 @@ final class DataMapStore {
@@ -557,7 +557,7 @@ index c1a2d0c..1623b1a 100644
              }
          }
 diff --git a/services/core/java/com/android/server/datamap/HistoryCodec.java b/services/core/java/com/android/server/datamap/HistoryCodec.java
-index 3775f68..7be9074 100644
+index 3775f686099b02036999408a96c83c11a587fba3..7be90741ac9c2b18a2cecfcdd20f3df27e789555 100644
 --- a/services/core/java/com/android/server/datamap/HistoryCodec.java
 +++ b/services/core/java/com/android/server/datamap/HistoryCodec.java
 @@ -15,12 +15,20 @@ import java.util.TreeMap;
@@ -715,7 +715,7 @@ index 3775f68..7be9074 100644
          }
 diff --git a/services/core/java/com/android/server/datamap/IpMap.java b/services/core/java/com/android/server/datamap/IpMap.java
 new file mode 100644
-index 0000000..fc24894
+index 0000000000000000000000000000000000000000..fc2489435a0a1d671d5abc2f0fa14efe2a31164a
 --- /dev/null
 +++ b/services/core/java/com/android/server/datamap/IpMap.java
 @@ -0,0 +1,379 @@
@@ -1099,7 +1099,7 @@ index 0000000..fc24894
 +    }
 +}
 diff --git a/services/core/java/com/android/server/datamap/LinkDeriver.java b/services/core/java/com/android/server/datamap/LinkDeriver.java
-index b8307ee..92133af 100644
+index b8307ee37f965b95b52f6510df088a61016c1602..92133afc3fa61aa10098f1411a1aa0015195e8dc 100644
 --- a/services/core/java/com/android/server/datamap/LinkDeriver.java
 +++ b/services/core/java/com/android/server/datamap/LinkDeriver.java
 @@ -43,6 +43,19 @@ final class LinkDeriver {
@@ -1124,7 +1124,7 @@ index b8307ee..92133af 100644
          List<Link> all = derive(rows, c, windowMs);
 diff --git a/services/core/java/com/android/server/datamap/ServerPlace.java b/services/core/java/com/android/server/datamap/ServerPlace.java
 new file mode 100644
-index 0000000..4a33ea8
+index 0000000000000000000000000000000000000000..4a33ea808495381d2851757973c1015f71028000
 --- /dev/null
 +++ b/services/core/java/com/android/server/datamap/ServerPlace.java
 @@ -0,0 +1,68 @@
@@ -1197,7 +1197,7 @@ index 0000000..4a33ea8
 +    }
 +}
 diff --git a/services/core/java/com/android/server/datamap/ServiceKeys.java b/services/core/java/com/android/server/datamap/ServiceKeys.java
-index b90ec5c..1a8ef65 100644
+index b90ec5cf05a3533b630ddc6afbf7a534c7b215ee..1a8ef65bc5fb7dea3f64233c063c06f001e21efb 100644
 --- a/services/core/java/com/android/server/datamap/ServiceKeys.java
 +++ b/services/core/java/com/android/server/datamap/ServiceKeys.java
 @@ -93,4 +93,29 @@ final class ServiceKeys {
@@ -1231,7 +1231,7 @@ index b90ec5c..1a8ef65 100644
 +    }
  }
 diff --git a/services/core/java/com/android/server/datamap/UserSettings.java b/services/core/java/com/android/server/datamap/UserSettings.java
-index f28f6a6..7d83f56 100644
+index f28f6a603cf399835ac1718832d279bb79b2b282..7d83f56c08142e1e216a3bc4c2b0afdebe5d8adb 100644
 --- a/services/core/java/com/android/server/datamap/UserSettings.java
 +++ b/services/core/java/com/android/server/datamap/UserSettings.java
 @@ -13,14 +13,25 @@ final class UserSettings {
@@ -1295,6 +1295,3 @@ index f28f6a6..7d83f56 100644
      }
  
      private static boolean flag(String s) {
--- 
-2.56.0
-

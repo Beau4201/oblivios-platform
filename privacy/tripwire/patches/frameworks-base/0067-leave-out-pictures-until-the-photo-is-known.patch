@@ -1,4 +1,4 @@
-From 85b714d99df3a3d3ddfbf7e7b86d0fff18ddfd9f Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: rebase <rebase@invalid>
 Date: Mon, 28 Dec 2026 19:41:39 +0100
 Subject: [PATCH] fix: leave out every picture while it is not known that there
@@ -27,12 +27,14 @@ Limit: a photo renamed to a name that is no picture name is listed while there i
 no answer.
 No test: the provider tests have no stand-in for MediaProvider. The paths they
 expect to stay visible have no picture name.
+
+Patch-File: privacy/tripwire/0067-leave-out-pictures-until-the-photo-is-known
 ---
  .../ExternalStorageProvider.java              | 48 +++++++++++++------
  1 file changed, 33 insertions(+), 15 deletions(-)
 
 diff --git a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
-index 867e8fad6..5f70f73de 100644
+index 867e8fad6ee2a6202ecb43b68fa269b1e0c1961a..5f70f73de3472997fdde8d901adcf8f2551bd40e 100644
 --- a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
 +++ b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
 @@ -485,9 +485,18 @@ public class ExternalStorageProvider extends FileSystemProvider {
@@ -165,6 +167,3 @@ index 867e8fad6..5f70f73de 100644
          return toldOfDecoy(unanswered,
                  querySearchDocuments(parent, projection, Collections.emptySet(), queryArgs));
      }
--- 
-2.47.3
-

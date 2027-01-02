@@ -1,4 +1,4 @@
-From 7e876c37b4b5ce0eda27095366f686d6b751917e Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sat, 26 Dec 2026 03:54:39 +0100
 Subject: [PATCH] tripwire: index the decoy people with handlers of their own
@@ -26,13 +26,15 @@ Failures: a row of another kind has no handler and stops the making, which leave
 no decoy behind, as before.
 Tests: firstQuestionOfANewProcess and decoyOfAChangeOfTheLanguagesCanBeSearched of
 PeopleTwinTest in the package decoy-provider.
+
+Patch-File: privacy/tripwire/0016-index-the-decoy-people-with-handlers-of-their-own
 ---
  .../providers/contacts/SearchIndexManager.java  | 17 +++++++++++++----
  .../providers/contacts/TripwirePeople.java      |  4 +++-
  2 files changed, 16 insertions(+), 5 deletions(-)
 
 diff --git a/src/com/android/providers/contacts/SearchIndexManager.java b/src/com/android/providers/contacts/SearchIndexManager.java
-index c357a2d..94c4b63 100644
+index c357a2df4f8f20012d40239ef04a7014f3185877..94c4b638ea19241edc27049597b2735c49c11930 100644
 --- a/src/com/android/providers/contacts/SearchIndexManager.java
 +++ b/src/com/android/providers/contacts/SearchIndexManager.java
 @@ -44,6 +44,7 @@ import com.google.common.annotations.VisibleForTesting;
@@ -85,7 +87,7 @@ index c357a2d..94c4b63 100644
                      dataRowHandler.appendSearchableData(mIndexBuilder);
                      mIndexBuilder.commit();
 diff --git a/src/com/android/providers/contacts/TripwirePeople.java b/src/com/android/providers/contacts/TripwirePeople.java
-index d780e66..25f193b 100644
+index d780e6635ecf1c50e5b95cd2190cfe05e4008561..25f193bb1d396611c3e2665ec4aededba1bad7c1 100644
 --- a/src/com/android/providers/contacts/TripwirePeople.java
 +++ b/src/com/android/providers/contacts/TripwirePeople.java
 @@ -24,6 +24,7 @@ import org.oblivios.decoy.content.surface.Contact;
@@ -106,6 +108,3 @@ index d780e66..25f193b 100644
              db.setTransactionSuccessful();
          } finally {
              db.endTransaction();
--- 
-2.47.3
-

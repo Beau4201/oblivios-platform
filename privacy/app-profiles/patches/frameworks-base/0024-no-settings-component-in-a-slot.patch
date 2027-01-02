@@ -1,4 +1,4 @@
-From ac363c214653c1b70fb83d983290f6768a87ad0c Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 17 Dec 2026 19:08:10 +0100
 Subject: [PATCH] app-profiles: disable every Settings component in a slot
@@ -18,13 +18,15 @@ new user, not yet started, is removed. No host test reaches the service;
 the chain is read in the build tree. Not reached by any check: the
 launcher's App info of a slot app (now opens nothing, as before AP-03)
 and slot apps that start a Settings intent (ActivityNotFoundException).
+
+Patch-File: privacy/app-profiles/0024-no-settings-component-in-a-slot
 ---
  .../appprofiles/AppProfilesService.java       | 65 +++++++++++++++----
  .../server/pm/UserSystemPackageInstaller.java |  4 +-
  2 files changed, 53 insertions(+), 16 deletions(-)
 
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
-index a3b4aed..36947ca 100644
+index a3b4aed389c536cd4356afeed1b51019524c4009..36947ca4174cdf8a52839ba058647c6973ad4351 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 @@ -15,10 +15,12 @@ import android.content.Context;
@@ -130,7 +132,7 @@ index a3b4aed..36947ca 100644
              } catch (UserManager.CheckedUserOperationException e) {
                  Slog.w(TAG, "createAppSlotUser failed", e);
 diff --git a/services/core/java/com/android/server/pm/UserSystemPackageInstaller.java b/services/core/java/com/android/server/pm/UserSystemPackageInstaller.java
-index 557aeac..561310a 100644
+index 557aeac395a5c22731aa7ff31ce76dc083787ced..561310a8dc79d24456a06a1abc4626ada06efded 100644
 --- a/services/core/java/com/android/server/pm/UserSystemPackageInstaller.java
 +++ b/services/core/java/com/android/server/pm/UserSystemPackageInstaller.java
 @@ -522,8 +522,8 @@ class UserSystemPackageInstaller {
@@ -144,6 +146,3 @@ index 557aeac..561310a 100644
       */
      @VisibleForTesting
      static final Set<String> APP_SLOT_ALLOWLIST = Set.of(
--- 
-2.47.3
-

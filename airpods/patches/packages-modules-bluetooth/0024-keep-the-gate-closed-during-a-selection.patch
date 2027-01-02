@@ -1,4 +1,4 @@
-From b9cf22202feb8ea34ebd293b5613eb23d8e66573 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: rebase <rebase@invalid>
 Date: Tue, 29 Dec 2026 17:25:15 +0100
 Subject: [PATCH] fix: keep the ear gate closed while a selection of the
@@ -22,6 +22,8 @@ Failures: a selection that fails leaves the hold and starts its time limit again
 no handler and nothing follows.
 States: held at connect, away, released, chosen; for the music, the calls or both.
 Tests: DeviceManagerWalk of the package on the real classes; AirPodsRouteTrackerTest on the host with JUnit.
+
+Patch-File: airpods/0024-keep-the-gate-closed-during-a-selection
 ---
  .../btservice/ActiveDeviceManager.java        | 40 +++++++++++++++++--
  .../btservice/AirPodsRouteTracker.java        | 14 ++++---
@@ -29,10 +31,10 @@ Tests: DeviceManagerWalk of the package on the real classes; AirPodsRouteTracker
  3 files changed, 47 insertions(+), 10 deletions(-)
 
 diff --git a/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java b/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
-index 3f3d3ea..d402ea4 100644
+index 13222985bf9f0c4bc0d928e8142203ad99166617..e14f9a29944dc27b4015c86913c8b358e88b9cc6 100644
 --- a/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
 +++ b/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
-@@ -244,7 +244,9 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -245,7 +245,9 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
          // A route-away that comes between the look and the unwatch would lose its watch.
          synchronized (mAirPodsRouteChangeLock) {
              final boolean routeCleared;
@@ -42,7 +44,7 @@ index 3f3d3ea..d402ea4 100644
                  mAirPodsRoute.finishManualSelect(
                          selection,
                          mA2dpConnectedDevices.contains(device)
-@@ -252,11 +254,42 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -253,11 +255,42 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
                  if (mAirPodsRoute.isHeldAtConnect(address)) {
                      scheduleAirPodsConnectGateTimeoutLocked(device);
                  }
@@ -85,7 +87,7 @@ index 3f3d3ea..d402ea4 100644
          }
      }
  
-@@ -1984,7 +2017,7 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -1985,7 +2018,7 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
      private boolean maybeGateAirPodsConnectLocked(
              BluetoothDevice device, boolean a2dp, boolean airPodsCandidate) {
          final String address = device.getAddress();
@@ -94,7 +96,7 @@ index 3f3d3ea..d402ea4 100644
              return false;
          }
          if (mAirPodsRoute.isHeldOrAway(address)) {
-@@ -2151,9 +2184,8 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -2152,9 +2185,8 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
          boolean removedA2dp = removeA2dp && a2dpOk;
          boolean removedHfp = removeHfp && hfpOk;
          synchronized (mLock) {
@@ -107,7 +109,7 @@ index 3f3d3ea..d402ea4 100644
                  boolean recordA2dp = removedA2dp && mA2dpConnectedDevices.contains(device);
                  boolean recordHfp = removedHfp && mHfpConnectedDevices.contains(device);
 diff --git a/android/app/src/com/android/bluetooth/btservice/AirPodsRouteTracker.java b/android/app/src/com/android/bluetooth/btservice/AirPodsRouteTracker.java
-index 40e49d0..eb76099 100644
+index 40e49d06ee6fdf4453d5c51cd491ddab10937c1b..eb76099f00347b30804d5eb050ae6d5b858b97a2 100644
 --- a/android/app/src/com/android/bluetooth/btservice/AirPodsRouteTracker.java
 +++ b/android/app/src/com/android/bluetooth/btservice/AirPodsRouteTracker.java
 @@ -166,8 +166,9 @@ final class AirPodsRouteTracker {
@@ -148,7 +150,7 @@ index 40e49d0..eb76099 100644
      }
  
 diff --git a/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsRouteTrackerTest.java b/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsRouteTrackerTest.java
-index dd89864..e58c123 100644
+index dd898640f772283d60044f52c03f9c94e2ffad9f..e58c12356d73ca551f6da0373cdea66cd333531e 100644
 --- a/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsRouteTrackerTest.java
 +++ b/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsRouteTrackerTest.java
 @@ -213,9 +213,10 @@ public class AirPodsRouteTrackerTest {
@@ -163,6 +165,3 @@ index dd89864..e58c123 100644
          mTracker.selectedHfp(selection);
          mTracker.finishManualSelect(selection, /* tracked= */ true);
          assertThat(mTracker.isManualOverride(A)).isTrue();
--- 
-2.47.3
-

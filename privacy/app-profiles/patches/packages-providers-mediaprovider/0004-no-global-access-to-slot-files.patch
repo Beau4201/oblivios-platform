@@ -1,8 +1,8 @@
-From a5bd662b612fe66298d104d1f88dd3b71b57ff76 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 05:44:32 +0100
-Subject: [PATCH 4/8] security: no global permission opens a separated user's
- item (AP-REV-28)
+Subject: [PATCH] security: no global permission opens a separated user's item
+ (AP-REV-28)
 
 A manager of all files, or the owner of a row, passed enforceCallingPermission before the user
 separation was asked, so openFile and the other callers reached an app profile slot's file from
@@ -22,15 +22,17 @@ appendUserSeparationQuery adds the clause; isUriPermissionGranted, checkCallingP
 and getPermissionGrantedUri keep honouring an item grant, the user's own act.
 Checked: javac of MediaProvider.java against the emulator module jar, with all patches of this
 set applied. No run of the behavior.
+
+Patch-File: privacy/app-profiles/0004-no-global-access-to-slot-files
 ---
  .../providers/media/MediaProvider.java        | 57 +++++++++++++++++--
  1 file changed, 53 insertions(+), 4 deletions(-)
 
 diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
-index 9610665..1c58c69 100644
+index a96a11f95da26ba24f535a6e2fbe89c541339a7e..0a47b7ac135ac50362190c8aed5688bc3bd20f99 100644
 --- a/src/com/android/providers/media/MediaProvider.java
 +++ b/src/com/android/providers/media/MediaProvider.java
-@@ -7327,6 +7327,36 @@ public class MediaProvider extends ContentProvider {
+@@ -7595,6 +7595,36 @@ public class MediaProvider extends ContentProvider {
          appendWhereStandalone(qb, idColumn + " IN (SELECT _id FROM files WHERE " + rows + ")");
      }
  
@@ -67,8 +69,8 @@ index 9610665..1c58c69 100644
      /** ObliviOS (PRF-004): no insert or move reaches into a separated user's storage. */
      private void assertPathUserNotSeparated(@Nullable String path) {
          if (path == null || isCallingPackageSelf() || isCallingPackageShell()) {
-@@ -11388,6 +11418,11 @@ public class MediaProvider extends ContentProvider {
-         if (match == IMAGES_MEDIA_ID || match == FILES_ID) {
+@@ -11801,6 +11831,11 @@ public class MediaProvider extends ContentProvider {
+                 || match == DOWNLOADS_ID) {
              mTripwireBait.noteRow(ContentUris.parseId(uri), Binder.getCallingUid());
          }
 +        // ObliviOS (ADR-442): the album branch picks a track as self; -1 where no separation applies.
@@ -79,7 +81,7 @@ index 9610665..1c58c69 100644
          final LocalCallingIdentity token = clearLocalCallingIdentity();
          try {
              switch (match) {
-@@ -11395,15 +11430,20 @@ public class MediaProvider extends ContentProvider {
+@@ -11808,15 +11843,20 @@ public class MediaProvider extends ContentProvider {
                      final String volumeName = MediaStore.getVolumeName(uri);
                      final Uri baseUri = MediaStore.Audio.Media.getContentUri(volumeName);
                      final long albumId = ContentUris.parseId(uri);
@@ -104,7 +106,7 @@ index 9610665..1c58c69 100644
                      }
                  }
                  case AUDIO_MEDIA_ID:
-@@ -11441,6 +11481,11 @@ public class MediaProvider extends ContentProvider {
+@@ -11854,6 +11894,11 @@ public class MediaProvider extends ContentProvider {
  
      private void checkAccessForThumbnail(Uri uri, int match, CancellationSignal signal)
              throws FileNotFoundException {
@@ -116,7 +118,7 @@ index 9610665..1c58c69 100644
          int mediaType = -1;
          if (match == DOWNLOADS_ID || match == FILES_ID) {
              mediaType = MimeUtils.resolveMediaType(queryForTypeAsSelf(uri));
-@@ -13313,6 +13358,10 @@ public class MediaProvider extends ContentProvider {
+@@ -13760,6 +13805,10 @@ public class MediaProvider extends ContentProvider {
          // Try a simple global check first before falling back to performing a
          // simple query to probe for access.
          if (checkCallingPermissionGlobal(uri, forWrite)) {
@@ -127,6 +129,3 @@ index 9610665..1c58c69 100644
              // Access allowed, yay!
              return;
          }
--- 
-2.47.3
-

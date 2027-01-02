@@ -1,4 +1,4 @@
-From cfda55c0246960162108d02a1bb830385537c97f Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 27 Dec 2026 21:25:31 +0100
 Subject: [PATCH] feat: let the owner turn SMS on for an app profile (PRF-041)
@@ -12,6 +12,8 @@ Same pattern: the other switches of this page go through change(), as this one d
 Doors: the switch writes one restriction of one slot user.
 Kept: the restriction is kept by the user manager across restarts and goes with the slot user.
 Failures: a failed write shows the toast and the page reads the state again.
+
+Patch-File: privacy/app-profiles/0043-let-owner-turn-sms-on-for-a-profile
 ---
  res/values-nl/strings_app_profiles.xml        |  5 +++
  res/values/strings_app_profiles.xml           |  5 +++
@@ -19,7 +21,7 @@ Failures: a failed write shows the toast and the page reads the state again.
  3 files changed, 53 insertions(+)
 
 diff --git a/res/values-nl/strings_app_profiles.xml b/res/values-nl/strings_app_profiles.xml
-index add9461..e3f6994 100644
+index add9461716e18266e80aca8e7b808e985df4412f..e3f69940f1f001dccb23110e3f4f15ffca9cb4af 100644
 --- a/res/values-nl/strings_app_profiles.xml
 +++ b/res/values-nl/strings_app_profiles.xml
 @@ -115,6 +115,11 @@
@@ -35,7 +37,7 @@ index add9461..e3f6994 100644
      <string name="app_profile_delete_summary">Wist deze kopie, het account en de app-gegevens</string>
      <string name="app_profile_shares_space">Het deelt één ruimte met <xliff:g id="names">%1$s</xliff:g>.</string>
 diff --git a/res/values/strings_app_profiles.xml b/res/values/strings_app_profiles.xml
-index a4063d9..5a4fd6f 100644
+index a4063d97e5f078335d09a199142ec44bf440b7c8..5a4fd6fe881f0dfca147397014c9bddc355c9734 100644
 --- a/res/values/strings_app_profiles.xml
 +++ b/res/values/strings_app_profiles.xml
 @@ -122,6 +122,11 @@
@@ -51,7 +53,7 @@ index a4063d9..5a4fd6f 100644
      <string name="app_profile_delete_summary">Erases this copy, its account and its app data</string>
      <string name="app_profile_shares_space">It shares one space with <xliff:g id="names">%1$s</xliff:g>.</string>
 diff --git a/src/com/android/settings/appprofiles/EditAppProfileActivity.java b/src/com/android/settings/appprofiles/EditAppProfileActivity.java
-index b9c143e..e523920 100644
+index b9c143e28e18eeca945d5867709f70a26e602254..ab85c04feabfc84a195af6c97d294a60b81acf10 100644
 --- a/src/com/android/settings/appprofiles/EditAppProfileActivity.java
 +++ b/src/com/android/settings/appprofiles/EditAppProfileActivity.java
 @@ -13,6 +13,7 @@ import android.content.Intent;
@@ -132,6 +134,3 @@ index b9c143e..e523920 100644
          private void save(String label, int glyph, int color) {
              final long id = mProfileId;
              change(() -> {
--- 
-2.47.3
-

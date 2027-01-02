@@ -1,21 +1,23 @@
-From bd84f76aa0ef0b065489d9eead44d694da481499 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Mon, 30 Nov 2026 02:58:05 +0100
 Subject: [PATCH] app-profiles: add USER_TYPE_PROFILE_APP_SLOT and zero-bloat
  allowlist
 
+Patch-File: privacy/app-profiles/0001-app-slot-user-type-and-allowlist
 ---
  core/api/system-current.txt                   |  2 +
- core/java/android/content/pm/UserInfo.java    | 24 +++++++++
- core/java/android/os/UserManager.java         | 46 +++++++++++++++++
- .../server/pm/UserSystemPackageInstaller.java | 50 +++++++++++++++++++
- .../android/server/pm/UserTypeFactory.java    | 48 ++++++++++++++++++
- .../pm/UserManagerServiceUserTypeTest.java    | 29 +++++++++++
- .../pm/UserSystemPackageInstallerTest.java    | 29 +++++++++++
- 7 files changed, 228 insertions(+)
+ core/java/android/content/pm/UserInfo.java    | 24 ++++++++
+ core/java/android/os/UserManager.java         | 46 ++++++++++++++
+ ...DefaultCrossProfileIntentFiltersUtils.java | 45 ++++++++++++++
+ .../server/pm/UserSystemPackageInstaller.java | 50 ++++++++++++++++
+ .../android/server/pm/UserTypeFactory.java    | 49 +++++++++++++++
+ .../pm/UserManagerServiceUserTypeTest.java    | 29 +++++++++
+ .../pm/UserSystemPackageInstallerTest.java    | 60 +++++++++++++++++++
+ 8 files changed, 305 insertions(+)
 
 diff --git a/core/api/system-current.txt b/core/api/system-current.txt
-index e6315f02f..4d88c0784 100644
+index e6315f02fea6d244e5873fddaf13cdeb428177ae..4d88c07849eaa59e447b90187f16e02d3d1023df 100644
 --- a/core/api/system-current.txt
 +++ b/core/api/system-current.txt
 @@ -14581,6 +14581,7 @@ package android.os {
@@ -35,7 +37,7 @@ index e6315f02f..4d88c0784 100644
      field public static final String USER_TYPE_SYSTEM_HEADLESS = "android.os.usertype.system.HEADLESS";
    }
 diff --git a/core/java/android/content/pm/UserInfo.java b/core/java/android/content/pm/UserInfo.java
-index 77658ba97..fde4e7fa1 100644
+index 77658ba979fdafd29741e64f9eeb7d841260075d..fde4e7fa135f0adddf8c6303f1400d5eaf2b0530 100644
 --- a/core/java/android/content/pm/UserInfo.java
 +++ b/core/java/android/content/pm/UserInfo.java
 @@ -405,6 +405,23 @@ public class UserInfo implements Parcelable {
@@ -77,7 +79,7 @@ index 77658ba97..fde4e7fa1 100644
              return false;
          }
 diff --git a/core/java/android/os/UserManager.java b/core/java/android/os/UserManager.java
-index ca405f768..9376724a0 100644
+index ca405f768ccb5797af1b7dad3385dd16415926e3..9376724a014548f6bd278db66c6b2f4ec9224bd2 100644
 --- a/core/java/android/os/UserManager.java
 +++ b/core/java/android/os/UserManager.java
 @@ -221,6 +221,15 @@ public class UserManager {
@@ -147,8 +149,64 @@ index ca405f768..9376724a0 100644
      /**
       * Checks if the context user is a private profile.
       *
+diff --git a/services/core/java/com/android/server/pm/DefaultCrossProfileIntentFiltersUtils.java b/services/core/java/com/android/server/pm/DefaultCrossProfileIntentFiltersUtils.java
+index fb282319f81ef80128e472b201b91e96aa29e8d8..ec1dc4ab042bdb97350db0185532d910e1c4114f 100644
+--- a/services/core/java/com/android/server/pm/DefaultCrossProfileIntentFiltersUtils.java
++++ b/services/core/java/com/android/server/pm/DefaultCrossProfileIntentFiltersUtils.java
+@@ -682,6 +682,51 @@ public class DefaultCrossProfileIntentFiltersUtils {
+                     .addAction(NfcAdapter.ACTION_NDEF_DISCOVERED)
+                     .build();
+ 
++    /* ObliviOS (ADR-545): a slot holds no file picker, mail app or map app, so its app uses the
++     owner's. A saved file is one the owner picked, and the app is granted that file only. */
++    private static final DefaultCrossProfileIntentFilter APP_SLOT_TO_PARENT_CREATE_DOCUMENT =
++            new DefaultCrossProfileIntentFilter.Builder(
++                    DefaultCrossProfileIntentFilter.Direction.TO_PARENT,
++                    /* flags= */ FLAG_IS_PACKAGE_FOR_FILTER | FLAG_ALLOW_CHAINED_RESOLUTION,
++                    /* letsPersonalDataIntoProfile= */ false)
++                    .addAction(Intent.ACTION_CREATE_DOCUMENT)
++                    .addDataType("*/*")
++                    .addCategory(Intent.CATEGORY_DEFAULT)
++                    .addCategory(Intent.CATEGORY_OPENABLE)
++                    .build();
++
++    private static final DefaultCrossProfileIntentFilter APP_SLOT_TO_PARENT_MAIL =
++            new DefaultCrossProfileIntentFilter.Builder(
++                    DefaultCrossProfileIntentFilter.Direction.TO_PARENT,
++                    /* flags= */ FLAG_IS_PACKAGE_FOR_FILTER | FLAG_ALLOW_CHAINED_RESOLUTION,
++                    /* letsPersonalDataIntoProfile= */ false)
++                    .addAction(Intent.ACTION_VIEW)
++                    .addAction(Intent.ACTION_SENDTO)
++                    .addCategory(Intent.CATEGORY_DEFAULT)
++                    .addCategory(Intent.CATEGORY_BROWSABLE)
++                    .addDataScheme("mailto")
++                    .build();
++
++    private static final DefaultCrossProfileIntentFilter APP_SLOT_TO_PARENT_MAP =
++            new DefaultCrossProfileIntentFilter.Builder(
++                    DefaultCrossProfileIntentFilter.Direction.TO_PARENT,
++                    /* flags= */ FLAG_IS_PACKAGE_FOR_FILTER | FLAG_ALLOW_CHAINED_RESOLUTION,
++                    /* letsPersonalDataIntoProfile= */ false)
++                    .addAction(Intent.ACTION_VIEW)
++                    .addCategory(Intent.CATEGORY_DEFAULT)
++                    .addCategory(Intent.CATEGORY_BROWSABLE)
++                    .addDataScheme("geo")
++                    .build();
++
++    /** ObliviOS (ADR-545): the clone filters, and what a slot app opens in its owner beside them. */
++    public static List<DefaultCrossProfileIntentFilter> getDefaultAppSlotProfileFilters() {
++        final List<DefaultCrossProfileIntentFilter> filters = getDefaultCloneProfileFilters();
++        filters.add(APP_SLOT_TO_PARENT_CREATE_DOCUMENT);
++        filters.add(APP_SLOT_TO_PARENT_MAIL);
++        filters.add(APP_SLOT_TO_PARENT_MAP);
++        return filters;
++    }
++
+     public static List<DefaultCrossProfileIntentFilter> getDefaultCloneProfileFilters() {
+         List<DefaultCrossProfileIntentFilter> filters = new ArrayList<>();
+         filters.addAll(
 diff --git a/services/core/java/com/android/server/pm/UserSystemPackageInstaller.java b/services/core/java/com/android/server/pm/UserSystemPackageInstaller.java
-index f1890c5d0..f2b0cc287 100644
+index f1890c5d0b7567bdec6649ea3bc12e5b53bc2cf5..f2b0cc287dfd16211151db2a970a21778a7462f9 100644
 --- a/services/core/java/com/android/server/pm/UserSystemPackageInstaller.java
 +++ b/services/core/java/com/android/server/pm/UserSystemPackageInstaller.java
 @@ -25,6 +25,8 @@ import android.content.pm.PackageManagerInternal;
@@ -224,7 +282,7 @@ index f1890c5d0..f2b0cc287 100644
          final Set<String> installablePkgs = new ArraySet<>(mAllowlistedPackagesForUserTypes.size());
          for (int i = 0; i < mAllowlistedPackagesForUserTypes.size(); i++) {
 diff --git a/services/core/java/com/android/server/pm/UserTypeFactory.java b/services/core/java/com/android/server/pm/UserTypeFactory.java
-index 6c0f83479..958b0b577 100644
+index 6c0f83479068b70e96996b6fde7927d788be4436..49010cbfd6ae9d32987fb15fec58c443a9e58ba0 100644
 --- a/services/core/java/com/android/server/pm/UserTypeFactory.java
 +++ b/services/core/java/com/android/server/pm/UserTypeFactory.java
 @@ -34,6 +34,7 @@ import static android.os.UserManager.USER_TYPE_FULL_DEDICATED_TASK;
@@ -243,7 +301,7 @@ index 6c0f83479..958b0b577 100644
          builders.put(USER_TYPE_PROFILE_COMMUNAL, getDefaultTypeProfileCommunal());
          builders.put(USER_TYPE_PROFILE_PRIVATE, getDefaultTypeProfilePrivate());
          builders.put(USER_TYPE_PROFILE_SUPERVISING, getDefaultTypeProfileSupervising());
-@@ -188,6 +190,52 @@ public final class UserTypeFactory {
+@@ -188,6 +190,53 @@ public final class UserTypeFactory {
                                  .CROSS_PROFILE_CONTENT_SHARING_DELEGATE_FROM_PARENT));
      }
  
@@ -270,7 +328,8 @@ index 6c0f83479..958b0b577 100644
 +                .setAccessibilityString(
 +                        com.android.internal.R.string.accessibility_label_clone_profile)
 +                .setDefaultRestrictions(null)
-+                .setDefaultCrossProfileIntentFilters(getDefaultCloneCrossProfileIntentFilter())
++                .setDefaultCrossProfileIntentFilters(DefaultCrossProfileIntentFiltersUtils
++                        .getDefaultAppSlotProfileFilters())
 +                .setDefaultSecureSettings(getDefaultNonManagedProfileSecureSettings())
 +                .setDefaultUserProperties(new UserProperties.Builder()
 +                        .setStartWithParent(true)
@@ -297,7 +356,7 @@ index 6c0f83479..958b0b577 100644
       * Returns the Builder for the default {@link UserManager#USER_TYPE_PROFILE_MANAGED}
       * configuration.
 diff --git a/services/tests/servicestests/src/com/android/server/pm/UserManagerServiceUserTypeTest.java b/services/tests/servicestests/src/com/android/server/pm/UserManagerServiceUserTypeTest.java
-index 7290e3aa4..23d547729 100644
+index 7290e3aa4355e167f854e4017365848232a3953d..23d54772971289c80aee74d6abe874333be4644e 100644
 --- a/services/tests/servicestests/src/com/android/server/pm/UserManagerServiceUserTypeTest.java
 +++ b/services/tests/servicestests/src/com/android/server/pm/UserManagerServiceUserTypeTest.java
 @@ -955,6 +955,35 @@ public class UserManagerServiceUserTypeTest {
@@ -337,10 +396,44 @@ index 7290e3aa4..23d547729 100644
      private UserTypeDetails.Builder getMinimalBuilder() {
          return new UserTypeDetails.Builder().setName("name").setBaseType(FLAG_FULL);
 diff --git a/services/tests/servicestests/src/com/android/server/pm/UserSystemPackageInstallerTest.java b/services/tests/servicestests/src/com/android/server/pm/UserSystemPackageInstallerTest.java
-index 0f9068a3f..79ddbf7a3 100644
+index 0f9068a3fa42cff036b946dca56b4e70ffabb34d..d20eef71723d530dbaf95626ee24726ac2073afa 100644
 --- a/services/tests/servicestests/src/com/android/server/pm/UserSystemPackageInstallerTest.java
 +++ b/services/tests/servicestests/src/com/android/server/pm/UserSystemPackageInstallerTest.java
-@@ -645,6 +645,35 @@ public class UserSystemPackageInstallerTest {
+@@ -36,11 +36,17 @@ import static org.junit.Assert.assertTrue;
+ import static org.junit.Assert.fail;
+ import static org.junit.Assume.assumeNotNull;
+ import static org.junit.Assume.assumeTrue;
++import static org.mockito.Mockito.when;
++import static org.mockito.Mockito.mock;
++import static org.mockito.Mockito.doReturn;
++import static org.mockito.Mockito.doAnswer;
++import static org.mockito.ArgumentMatchers.any;
+ 
+ import android.app.PropertyInvalidatedCache;
+ import android.content.Context;
+ import android.content.pm.PackageInfo;
+ import android.content.pm.PackageManager;
++import android.content.pm.PackageManagerInternal;
+ import android.content.pm.UserInfo;
+ import android.os.Looper;
+ import android.os.SystemProperties;
+@@ -62,6 +68,7 @@ import com.android.internal.pm.parsing.pkg.ParsedPackage;
+ import com.android.server.LocalServices;
+ import com.android.server.SystemConfig;
+ import com.android.server.pm.pkg.AndroidPackage;
++import com.android.server.pm.pkg.PackageStateInternal;
+ 
+ import org.junit.After;
+ import org.junit.Before;
+@@ -74,6 +81,7 @@ import java.util.ArrayList;
+ import java.util.Arrays;
+ import java.util.List;
+ import java.util.Set;
++import java.util.function.Consumer;
+ 
+ /**
+  * Tests for UserSystemPackageInstaller.
+@@ -645,6 +653,58 @@ public class UserSystemPackageInstallerTest {
          assertFalse(mUserSystemPackageInstaller.isIgnoreOtaMode());
      }
  
@@ -357,18 +450,41 @@ index 0f9068a3f..79ddbf7a3 100644
 +        assertTrue(allowlisted.contains("com.android.permissioncontroller"));
 +        assertTrue(allowlisted.contains("com.android.intentresolver"));
 +        assertFalse(allowlisted.contains("com.android.providers.media.module"));
-+        assertFalse(allowlisted.contains("com.android.providers.contacts"));
-+        assertFalse(allowlisted.contains("com.android.settings"));
++        // ObliviOS (ADR-545): what an app in a slot needs; only the call log of the contacts package runs
++        assertTrue(allowlisted.contains("com.android.providers.contacts"));
++        assertTrue(allowlisted.contains("com.android.providers.telephony"));
++        assertTrue(allowlisted.contains("com.android.providers.downloads"));
++        assertTrue(allowlisted.contains("app.grapheneos.gmscompat"));
++        assertTrue(allowlisted.contains("com.android.nfc"));
++        // ObliviOS (ADR-371): installed for the screens that create its context; its components are off
++        assertTrue(allowlisted.contains("com.android.settings"));
 +        assertFalse(allowlisted.contains("com.android.launcher3"));
 +        assertFalse(allowlisted.contains("com.android.inputmethod.latin"));
 +
++        // ObliviOS (ADR-371): the installable set of a slot is read from the package states
++        final PackageManagerInternal pmInt = mock(PackageManagerInternal.class);
++        doAnswer(invocation -> {
++            final Consumer<PackageStateInternal> consumer = invocation.getArgument(0);
++            for (String name : new String[] {"android", "com.android.settings",
++                    "com.android.providers.contacts"}) {
++                final PackageStateInternal state = mock(PackageStateInternal.class);
++                when(state.isSystem()).thenReturn(true);
++                doReturn(((ParsedPackage) PackageImpl.forTesting(name).hideAsParsed())
++                        .hideAsFinal()).when(state).getAndroidPackage();
++                consumer.accept(state);
++            }
++            return null;
++        }).when(pmInt).forEachPackageState(any());
++        LocalServices.removeServiceForTest(PackageManagerInternal.class);
++        LocalServices.addService(PackageManagerInternal.class, pmInt);
 +        final Set<String> installable = mUserSystemPackageInstaller
 +                .getInstallablePackagesForUserType(UserManager.USER_TYPE_PROFILE_APP_SLOT);
++        LocalServices.removeServiceForTest(PackageManagerInternal.class);
 +        assertNotNull(installable);
 +        assertTrue(installable.contains("android"));
 +        assertFalse(installable.contains("com.android.providers.media.module"));
-+        assertFalse(installable.contains("com.android.providers.contacts"));
-+        assertFalse(installable.contains("com.android.settings"));
++        assertTrue(installable.contains("com.android.providers.contacts"));
++        assertTrue(installable.contains("com.android.settings"));
 +        assertFalse(installable.contains("com.android.launcher3"));
 +        assertFalse(installable.contains("com.android.inputmethod.latin"));
 +    }
@@ -376,6 +492,3 @@ index 0f9068a3f..79ddbf7a3 100644
      /** Sets the allowlist mode to the desired value via adb's setprop. */
      private void setUserTypePackageAllowlistMode(int mode) {
          UiDevice uiDevice = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation());
--- 
-2.47.3
-

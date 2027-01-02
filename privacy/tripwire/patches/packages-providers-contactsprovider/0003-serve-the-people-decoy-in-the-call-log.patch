@@ -1,4 +1,4 @@
-From ed9cb610d1554871e42a21344581d3230bdc4272 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 17 Dec 2026 15:34:14 +0100
 Subject: [PATCH] serve the people decoy in the call log
@@ -7,15 +7,16 @@ Tripwire (ADR-470): a chosen app reads the decoy calls for calls, one call
 and the number filter, and an empty cursor for every other URI, call
 locations included. Its writes change nothing (ADR-474) and it reads no
 call picture.
+
+Patch-File: privacy/tripwire/0003-serve-the-people-decoy-in-the-call-log
 ---
  .../CallComposerLocationProvider.java         | 14 +++++
  .../providers/contacts/CallLogProvider.java   | 52 ++++++++++++++++++-
  .../providers/contacts/TripwireCallLog.java   | 48 +++++++++++++++++
  3 files changed, 113 insertions(+), 1 deletion(-)
- create mode 100644 src/com/android/providers/contacts/TripwireCallLog.java
 
 diff --git a/src/com/android/providers/contacts/CallComposerLocationProvider.java b/src/com/android/providers/contacts/CallComposerLocationProvider.java
-index 4ef6a73..c39f176 100644
+index 4ef6a73c4fb4f19ba2fc225a7f9fb5362d139483..c39f176bb984396d3b350cde41c1dc7e7573627c 100644
 --- a/src/com/android/providers/contacts/CallComposerLocationProvider.java
 +++ b/src/com/android/providers/contacts/CallComposerLocationProvider.java
 @@ -18,6 +18,7 @@ package com.android.providers.contacts;
@@ -68,7 +69,7 @@ index 4ef6a73..c39f176 100644
          switch (match) {
              case LOCATION_ID:
 diff --git a/src/com/android/providers/contacts/CallLogProvider.java b/src/com/android/providers/contacts/CallLogProvider.java
-index 2668675..3fa9b4a 100644
+index c035a23c66bc37b0eb752e18465cacc2b002551d..5c28d975a74e2873b48da848ad4cc1e9182966a0 100644
 --- a/src/com/android/providers/contacts/CallLogProvider.java
 +++ b/src/com/android/providers/contacts/CallLogProvider.java
 @@ -21,6 +21,7 @@ import static com.android.providers.contacts.util.DbQueryUtils.getEqualityClause
@@ -109,7 +110,7 @@ index 2668675..3fa9b4a 100644
  
  /**
   * Call log content provider.
-@@ -464,6 +470,9 @@ public class CallLogProvider extends ContentProvider {
+@@ -465,6 +471,9 @@ public class CallLogProvider extends ContentProvider {
          mStats.incrementBatchStats(callingUid);
          mApplyingBatch.set(true);
          try {
@@ -119,7 +120,7 @@ index 2668675..3fa9b4a 100644
              return super.bulkInsert(uri, values);
          } finally {
              mApplyingBatch.set(false);
-@@ -479,12 +488,34 @@ public class CallLogProvider extends ContentProvider {
+@@ -480,12 +489,34 @@ public class CallLogProvider extends ContentProvider {
  
          mStats.incrementQueryStats(callingUid);
          try {
@@ -155,7 +156,7 @@ index 2668675..3fa9b4a 100644
      private Cursor queryInternal(Uri uri, String[] projection, String selection,
              String[] selectionArgs, String sortOrder, int uid) {
          if (VERBOSE_LOGGING) {
-@@ -739,6 +770,9 @@ public class CallLogProvider extends ContentProvider {
+@@ -740,6 +771,9 @@ public class CallLogProvider extends ContentProvider {
  
          mStats.incrementInsertStats(callingUid, applyingBatch());
          try {
@@ -165,7 +166,7 @@ index 2668675..3fa9b4a 100644
              return insertInternal(uri, values);
          } finally {
              mStats.finishOperation(callingUid);
-@@ -752,6 +786,9 @@ public class CallLogProvider extends ContentProvider {
+@@ -753,6 +787,9 @@ public class CallLogProvider extends ContentProvider {
  
          mStats.incrementUpdateStats(callingUid, applyingBatch());
          try {
@@ -175,7 +176,7 @@ index 2668675..3fa9b4a 100644
              return updateInternal(uri, values, selection, selectionArgs);
          } finally {
              mStats.finishOperation(callingUid);
-@@ -765,6 +802,9 @@ public class CallLogProvider extends ContentProvider {
+@@ -766,6 +803,9 @@ public class CallLogProvider extends ContentProvider {
  
          mStats.incrementDeleteStats(callingUid, applyingBatch());
          try {
@@ -185,7 +186,7 @@ index 2668675..3fa9b4a 100644
              return deleteInternal(uri, selection, selectionArgs);
          } finally {
              mStats.finishOperation(callingUid);
-@@ -852,6 +892,16 @@ public class CallLogProvider extends ContentProvider {
+@@ -853,6 +893,16 @@ public class CallLogProvider extends ContentProvider {
                          + " a call composer picture with mode " + mode);
          }
  
@@ -204,7 +205,7 @@ index 2668675..3fa9b4a 100644
              Path pictureFile = callComposerDir.resolve(uri.getLastPathSegment());
 diff --git a/src/com/android/providers/contacts/TripwireCallLog.java b/src/com/android/providers/contacts/TripwireCallLog.java
 new file mode 100644
-index 0000000..26f8481
+index 0000000000000000000000000000000000000000..26f8481983cb0055cb0b968c3e89469d3b20f4ce
 --- /dev/null
 +++ b/src/com/android/providers/contacts/TripwireCallLog.java
 @@ -0,0 +1,48 @@
@@ -256,6 +257,3 @@ index 0000000..26f8481
 +        return ContentUris.withAppendedId(uri, sWritten.incrementAndGet());
 +    }
 +}
--- 
-2.47.3
-

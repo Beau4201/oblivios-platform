@@ -51,3 +51,12 @@ Every `isCloneProfile`, `USER_TYPE_PROFILE_CLONE`, `isMediaSharedWithParent`, an
 ```bash
 git -C packages/modules/Permission am privacy/app-profiles/patches/packages-modules-permission/000*.patch
 ```
+
+## Folded patches
+
+Folded by the conversion to git branches on 2026122600 (ADR-575); `-`: a later patch took all of it back, so neither
+is left. A number above that is listed here names a file that is gone; `retired-patches.tsv` holds the whole list.
+
+| Gone | Now in |
+|---|---|
+| `patches/packages-modules-permission/0002-keep-photo-picker-on-slot-user.patch` | `patches/packages-modules-permission/0001-permission-controller-clone-checks.patch` |

@@ -1,4 +1,4 @@
-From aade2045a2addcd4d3b7491399440014362e42d1 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Mon, 2 Nov 2026 16:10:49 +0100
 Subject: [PATCH] resolver: never cache or serve an answer for a name of the
@@ -18,17 +18,17 @@ by the new ExitMaskList, which matches by the rules of the service: the row of
 the longest domain that the name is, or is below, decides, and a protected row
 (company 0) shields. A file that is missing or is not a list leaves the list
 empty, so the cache stays as it is.
+
+Patch-File: privacy/exit/0001-never-cache-mask-list-names
 ---
  Android.bp       |   1 +
  ExitMaskList.cpp | 170 +++++++++++++++++++++++++++++++++++++++++++++++
  ExitMaskList.h   |  66 ++++++++++++++++++
  res_cache.cpp    |  28 ++++++++
  4 files changed, 265 insertions(+)
- create mode 100644 ExitMaskList.cpp
- create mode 100644 ExitMaskList.h
 
 diff --git a/Android.bp b/Android.bp
-index 81be9b4..3c1c993 100644
+index 81be9b4c3fe4ed402f625259eac8304a975ebb77..3c1c993dfe59c19157ad2b41d15f45ea6bcc9fa0 100644
 --- a/Android.bp
 +++ b/Android.bp
 @@ -314,6 +314,7 @@ cc_library {
@@ -41,7 +41,7 @@ index 81be9b4..3c1c993 100644
          "ResolverEventReporter.cpp",
 diff --git a/ExitMaskList.cpp b/ExitMaskList.cpp
 new file mode 100644
-index 0000000..47c22e0
+index 0000000000000000000000000000000000000000..6c449695059dfecd55a6b4d571e288a70f4fe3cd
 --- /dev/null
 +++ b/ExitMaskList.cpp
 @@ -0,0 +1,170 @@
@@ -82,16 +82,16 @@ index 0000000..47c22e0
 +    }
 +}
 +
-+// A company id: digits only, at most 65535.
-+bool parseCompany(std::string_view s, uint16_t* out) {
++// A company id: digits only, at most 4294967295 (32 bits, ADR-223). The sum is 64 bits wide so that no digit string wraps.
++bool parseCompany(std::string_view s, uint32_t* out) {
 +    if (s.empty()) return false;
-+    uint32_t v = 0;
++    uint64_t v = 0;
 +    for (char c : s) {
 +        if (c < '0' || c > '9') return false;
-+        v = v * 10 + static_cast<uint32_t>(c - '0');
-+        if (v > 65535) return false;
++        v = v * 10 + static_cast<uint64_t>(c - '0');
++        if (v > 0xffffffffULL) return false;
 +    }
-+    *out = static_cast<uint16_t>(v);
++    *out = static_cast<uint32_t>(v);
 +    return true;
 +}
 +
@@ -109,7 +109,7 @@ index 0000000..47c22e0
 +    if (text.substr(0, pos) != kHeader) return fail("not a mask list (header)");
 +    pos = pos == std::string_view::npos ? text.size() : pos + 1;
 +
-+    std::vector<std::pair<std::string_view, uint16_t>> rows;
++    std::vector<std::pair<std::string_view, uint32_t>> rows;
 +    while (pos < text.size()) {
 +        size_t end = text.find('\n', pos);
 +        if (end == std::string_view::npos) end = text.size();
@@ -122,7 +122,7 @@ index 0000000..47c22e0
 +        const std::string_view domain = line.substr(0, tab);
 +        std::string_view id = line.substr(tab + 1);
 +        id = id.substr(0, id.find('\t'));  // the company name that follows is not read
-+        uint16_t company;
++        uint32_t company;
 +        if (!isValidDomain(domain)) return fail("a row with a domain that is not valid");
 +        if (!parseCompany(id, &company)) return fail("a row with a company id that is not valid");
 +        if (rows.size() >= kMaxRows) return fail("too many rows");
@@ -217,7 +217,7 @@ index 0000000..47c22e0
 +}  // namespace android::net
 diff --git a/ExitMaskList.h b/ExitMaskList.h
 new file mode 100644
-index 0000000..3f68719
+index 0000000000000000000000000000000000000000..30504b82f146290a215840ecb06dbc0e94dc456e
 --- /dev/null
 +++ b/ExitMaskList.h
 @@ -0,0 +1,66 @@
@@ -248,10 +248,10 @@ index 0000000..3f68719
 +
 +class ExitMaskList {
 +  public:
-+    static constexpr const char* kPath = "/system/etc/freeholdos/exit-mask-list.tsv";
++    static constexpr const char* kPath = "/system/etc/oblivios/exit-mask-list.tsv";
 +    // The limits of the daemon's reader (`masklist.rs`): rows and bytes of the file.
-+    static constexpr size_t kMaxRows = 8192;
-+    static constexpr size_t kMaxFile = 4 * 1024 * 1024;
++    static constexpr size_t kMaxRows = 262144;
++    static constexpr size_t kMaxFile = 16 * 1024 * 1024;
 +
 +    // Parses the text of a list file. On success the list holds its rows; on failure it is empty and `error` (when not
 +    // null) says why. Every file that the daemon accepts is accepted; the name field of a row is not read.
@@ -274,7 +274,7 @@ index 0000000..3f68719
 +    struct Row {
 +        uint32_t offset;  // of the domain in mDomains
 +        uint16_t length;
-+        uint16_t company;  // 0: protected
++        uint32_t company;  // 0: protected
 +    };
 +
 +    std::string_view domainOf(const Row& row) const {
@@ -288,7 +288,7 @@ index 0000000..3f68719
 +
 +}  // namespace android::net
 diff --git a/res_cache.cpp b/res_cache.cpp
-index 0d3c402..bcad926 100644
+index 0d3c4022fe5e4d3eaa3a5f0bae40271b13a621a4..bcad926b215f2f0b87abd8cb8c5877346a3ea54d 100644
 --- a/res_cache.cpp
 +++ b/res_cache.cpp
 @@ -61,6 +61,7 @@
@@ -347,6 +347,3 @@ index 0d3c402..bcad926 100644
      std::lock_guard guard(cache_mutex);
  
      cache = find_named_cache_locked(netid, configId);
--- 
-2.47.3
-

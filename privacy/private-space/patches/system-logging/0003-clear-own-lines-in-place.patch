@@ -1,4 +1,4 @@
-From cfd8efd7f54b9a7906663fc88b92042a704e3f43 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 27 Dec 2026 17:46:23 +0100
 Subject: [PATCH] security: an app that clears its own log lines finds no trace
@@ -20,6 +20,8 @@ Kept: no new field. The service_status in LogReader.cpp of the commit before is
 Failures: none; nothing here can fail halfway, all of it runs under logd_lock.
 States: an app that clears no longer makes room in the log; its lines count
  until the chunk is pruned.
+
+Patch-File: privacy/private-space/0003-clear-own-lines-in-place
 ---
  logd/ClearUidsTest.cpp       | 29 +++++++++++++++++++++++++++++
  logd/SerializedLogBuffer.cpp | 21 +++++++++++++++------
@@ -27,7 +29,7 @@ States: an app that clears no longer makes room in the log; its lines count
  3 files changed, 46 insertions(+), 6 deletions(-)
 
 diff --git a/logd/ClearUidsTest.cpp b/logd/ClearUidsTest.cpp
-index e1fa628..a8af157 100644
+index e1fa628371fdf2779b179a83957bdef2fec59b1a..a8af15722fd9bce177f8b9cddc57d26d596caaca 100644
 --- a/logd/ClearUidsTest.cpp
 +++ b/logd/ClearUidsTest.cpp
 @@ -143,6 +143,35 @@ TEST(ClearUids, AnAppCannotTellFromTheAgeOfItsLinesOrTheSize) {
@@ -67,7 +69,7 @@ index e1fa628..a8af157 100644
  TEST(ClearUids, AReaderGoesOnBehindAnEmptiedChunk) {
      Phone phone;
 diff --git a/logd/SerializedLogBuffer.cpp b/logd/SerializedLogBuffer.cpp
-index e5e7c34..1798a51 100644
+index e5e7c34aec6929ff23045737cdf445b1e08a2e8b..1798a513a65111a7d4561dfd4ec01457b6adedc8 100644
 --- a/logd/SerializedLogBuffer.cpp
 +++ b/logd/SerializedLogBuffer.cpp
 @@ -240,7 +240,20 @@ void SerializedLogBuffer::UidClear(log_id_t log_id, uid_t uid) {
@@ -106,7 +108,7 @@ index e5e7c34..1798a51 100644
      return true;
  }
 diff --git a/logd/SerializedLogBuffer.h b/logd/SerializedLogBuffer.h
-index c809d15..674a217 100644
+index c809d15ff7ca4cb42e7e7bf389f2135641e9d052..674a217038d559eda016d63f9fe4231b29f4a0d2 100644
 --- a/logd/SerializedLogBuffer.h
 +++ b/logd/SerializedLogBuffer.h
 @@ -63,6 +63,8 @@ class SerializedLogBuffer final : public LogBuffer {

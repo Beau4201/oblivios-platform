@@ -1,4 +1,4 @@
-From 7e9a1335ce2c0cfb6f39618d8ddf2b4ad7e4507d Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 17:15:55 +0100
 Subject: [PATCH] tripwire: tell no app the type of a contact row that it may
@@ -29,16 +29,18 @@ overridden and answers null. A query of a served app went to the decoy already.
 States: Tripwire off, or an app with a grant for the one row: the real type.
 Failures: a decoy that cannot be built or read throws, and no real type is told.
 Tests: PeopleTwinTest in the package decoy-provider, on the real provider.
+
+Patch-File: privacy/tripwire/0011-tell-no-type-of-a-hidden-row
 ---
  .../providers/contacts/ContactsProvider2.java | 25 +++++++++++++++++++
  .../providers/contacts/LegacyApiSupport.java  |  6 +++++
  2 files changed, 31 insertions(+)
 
 diff --git a/src/com/android/providers/contacts/ContactsProvider2.java b/src/com/android/providers/contacts/ContactsProvider2.java
-index 6f0393f..a572d53 100644
+index 74375a19e126f9aa35093048d095367f3d39d008..c4d5aec3f472e7a5c38eb3f239d0d8adfc35c228 100644
 --- a/src/com/android/providers/contacts/ContactsProvider2.java
 +++ b/src/com/android/providers/contacts/ContactsProvider2.java
-@@ -10558,6 +10558,16 @@ public class ContactsProvider2 extends AbstractContactsProvider
+@@ -10971,6 +10971,16 @@ public class ContactsProvider2 extends AbstractContactsProvider
                  waitForAccess(mReadAccessLatch);
  
                  long id = ContentUris.parseId(uri);
@@ -55,7 +57,7 @@ index 6f0393f..a572d53 100644
                  if (ContactsContract.isProfileId(id)) {
                      return mProfileHelper.getDataMimeType(id);
                  } else {
-@@ -10611,10 +10621,25 @@ public class ContactsProvider2 extends AbstractContactsProvider
+@@ -11024,10 +11034,25 @@ public class ContactsProvider2 extends AbstractContactsProvider
                  return ProviderStatus.CONTENT_TYPE;
              default:
                  waitForAccess(mReadAccessLatch);
@@ -82,7 +84,7 @@ index 6f0393f..a572d53 100644
          final int match = sUriMatcher.match(uri);
          switch (match) {
 diff --git a/src/com/android/providers/contacts/LegacyApiSupport.java b/src/com/android/providers/contacts/LegacyApiSupport.java
-index 3120fae..be2e73b 100644
+index 3120fae218c264b9c4159c1dde4b27d0ab97ef9a..be2e73ba9d9bab6ef4dd80aa8457a7d5fe32efad 100644
 --- a/src/com/android/providers/contacts/LegacyApiSupport.java
 +++ b/src/com/android/providers/contacts/LegacyApiSupport.java
 @@ -2016,6 +2016,12 @@ public class LegacyApiSupport {
@@ -98,6 +100,3 @@ index 3120fae..be2e73b 100644
      private String getContactMethodType(Uri url) {
          String mime = null;
  
--- 
-2.47.3
-

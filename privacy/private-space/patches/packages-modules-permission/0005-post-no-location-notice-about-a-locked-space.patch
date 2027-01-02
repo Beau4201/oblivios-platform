@@ -1,4 +1,4 @@
-From a1dbe9d312951f6ea475dbf2acc0c133b257e0e2 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 27 Dec 2026 14:25:43 +0100
 Subject: [PATCH] security: post no location notice about an app of a locked
@@ -21,15 +21,17 @@ user of the space, and the notification manager takes it away.
 States: open: as before; locked: passed over; a work profile that is
 paused: as before.
 Tests: none. The check needs the app ops of a running system; read only.
+
+Patch-File: privacy/private-space/0005-post-no-location-notice-about-a-locked-space
 ---
  .../permission/service/LocationAccessCheck.java                 | 2 ++
  1 file changed, 2 insertions(+)
 
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/service/LocationAccessCheck.java b/PermissionController/src/com/android/permissioncontroller/permission/service/LocationAccessCheck.java
-index 02fb83c..9934f6a 100644
+index 8e92f63bb1905213b647f90b1f7e4360748d08fc..da346521d29d3d81eaa50d61692c4bc97328b80f 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/service/LocationAccessCheck.java
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/service/LocationAccessCheck.java
-@@ -460,6 +460,8 @@ public class LocationAccessCheck {
+@@ -461,6 +461,8 @@ public class LocationAccessCheck {
                  sendToSafetyCenter(packages, safetyEvent, alreadyNotifiedPackages, null);
              }
              filterAlreadyNotifiedPackagesLocked(packages, alreadyNotifiedPackages);
@@ -38,6 +40,3 @@ index 02fb83c..9934f6a 100644
  
              // Get a random package and resolve package info
              PackageInfo pkgInfo = null;
--- 
-2.47.3
-

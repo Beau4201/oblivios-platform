@@ -1,4 +1,4 @@
-From 2d6d3276aee0ad9030133eada3b9d51fb9b173eb Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 23 Dec 2026 04:42:40 +0100
 Subject: [PATCH] security: keep an app's media and volume keys from a Private
@@ -8,15 +8,17 @@ A key that an app of the main user sends still went to the session of a space wh
 
 Consumers: all six callers of dispatchMediaKeyEventLocked pass the sender's uid; hardware keys arrive as the system.
 Same pattern: the dispatched-key listeners are filtered already (PS-REV-82).
+
+Patch-File: privacy/private-space/0085-keep-app-media-keys-from-space-player
 ---
  .../server/media/MediaSessionService.java     | 19 +++++++++++++++++++
  1 file changed, 19 insertions(+)
 
 diff --git a/services/core/java/com/android/server/media/MediaSessionService.java b/services/core/java/com/android/server/media/MediaSessionService.java
-index 4b17766..53f40ac 100644
+index a852ef0361e758547c98afc0721adabbaea4d1d4..a9416fd91d4700814730c813e63c79d929546eec 100644
 --- a/services/core/java/com/android/server/media/MediaSessionService.java
 +++ b/services/core/java/com/android/server/media/MediaSessionService.java
-@@ -1276,6 +1276,16 @@ public class MediaSessionService extends SystemService implements Monitor {
+@@ -1265,6 +1265,16 @@ public class MediaSessionService extends SystemService implements Monitor {
                  == UserProperties.PROFILE_API_VISIBILITY_HIDDEN;
      }
  
@@ -33,7 +35,7 @@ index 4b17766..53f40ac 100644
      /**
       * Whether the session of {@code sessionUserId} is left out for a listener that was registered by
       * {@code uid}.
-@@ -2881,6 +2891,10 @@ public class MediaSessionService extends SystemService implements Monitor {
+@@ -2956,6 +2966,10 @@ public class MediaSessionService extends SystemService implements Monitor {
                  boolean musicOnly) {
              MediaSessionRecordImpl session = isGlobalPriorityActiveLocked() ? mGlobalPrioritySession
                      : mCurrentFullUserRecord.mPriorityStack.getDefaultVolumeSession();
@@ -44,7 +46,7 @@ index 4b17766..53f40ac 100644
  
              boolean preferSuggestedStream =
                      isValidLocalStreamType(suggestedStream)
-@@ -2989,6 +3003,11 @@ public class MediaSessionService extends SystemService implements Monitor {
+@@ -3062,6 +3076,11 @@ public class MediaSessionService extends SystemService implements Monitor {
  
              if (session == null && mediaButtonReceiverHolder == null) {
                  session = (MediaSessionRecord) mCurrentFullUserRecord.getMediaButtonSessionLocked();
@@ -56,6 +58,3 @@ index 4b17766..53f40ac 100644
  
                  if (session == null) {
                      mediaButtonReceiverHolder =
--- 
-2.47.3
-

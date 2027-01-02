@@ -1,4 +1,4 @@
-From 5f4d00cfe4970f21717477bf12ec47c89c1c5734 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 03:31:35 +0100
 Subject: [PATCH] app-profiles: decide a removal by what is installed, and
@@ -16,21 +16,23 @@ Kept: mOwnRemovals is in memory only.
 Failures: a package that cannot be read counts as present and is closed
 again; one that cannot be closed is disabled and left to the next boot.
 Same pattern: none.
+
+Patch-File: privacy/app-profiles/0036-decide-removal-by-what-is-installed
 ---
  .../appprofiles/AppProfilesController.java    | 52 +++++++++++++------
- .../appprofiles/AppProfilesService.java       | 13 +++++
+ .../appprofiles/AppProfilesService.java       | 12 +++++
  .../AppProfilesControllerTest.java            | 37 ++++++++++---
- 3 files changed, 79 insertions(+), 23 deletions(-)
+ 3 files changed, 78 insertions(+), 23 deletions(-)
 
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
-index 6847495..1ee9f80 100644
+index 6847495e4decd72e0eec91eca4634aa2f9c94bb6..b19cbf38b35763ccde834bf8f1cef4770b7fb5e6 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
 @@ -59,6 +59,8 @@ public final class AppProfilesController {
          void applyInitialCompartmentsPolicy(String packageName, int slotUserId, int compartmentsProfile);
          void removeCompartmentsPolicy(String packageName, int slotUserId);
          void setPackageEnabledInSlot(String packageName, int slotUserId, boolean enabled);
-+        /** True also when it cannot be read: nothing is dropped on a guess. */
++        /** Throws when it cannot be read: nothing is changed on a guess. */
 +        boolean isPackageInstalledInSlot(String packageName, int slotUserId);
          void persistStore(byte[] encoded);
          byte[] loadStore();
@@ -111,10 +113,10 @@ index 6847495..1ee9f80 100644
          AppProfilesStore next = mStore.withoutProfile(rec.profileId);
          if (next.profilesInSlot(slotUserId).isEmpty()
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
-index d0d1588..3c0ee44 100644
+index d0d158831ac8f603b5fbf665afbbe63b9cc03491..b3f1c863fad4de4402e521bfa0fcdbf41cf4d32f 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
-@@ -686,6 +686,19 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+@@ -686,6 +686,18 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
              }
          }
  
@@ -124,10 +126,9 @@ index d0d1588..3c0ee44 100644
 +                return AppGlobals.getPackageManager().getPackageInfo(packageName,
 +                        PackageManager.MATCH_DIRECT_BOOT_AWARE | PackageManager.MATCH_DIRECT_BOOT_UNAWARE,
 +                        slotUserId) != null;
-+            } catch (RemoteException | RuntimeException e) {
-+                // Not known: keep the profile and its policies.
-+                Slog.w(TAG, "Failed to read " + packageName + "@" + slotUserId, e);
-+                return true;
++            } catch (RemoteException e) {
++                // AP-AUD-16: not known. No answer is given, so the caller changes nothing.
++                throw new IllegalStateException(e);
 +            }
 +        }
 +
@@ -135,7 +136,7 @@ index d0d1588..3c0ee44 100644
          public boolean uninstallPackageFromSlot(String packageName, int slotUserId) {
              final IPackageManager ipm = AppGlobals.getPackageManager();
 diff --git a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
-index 1abf13d..280cef0 100644
+index 1abf13d9121b3618769230f5f71e94f185a29843..280cef0a994ebd5dc3c7036231e8a98422146d7b 100644
 --- a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
 +++ b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
 @@ -160,6 +160,11 @@ public final class AppProfilesControllerTest {
@@ -213,6 +214,3 @@ index 1abf13d..280cef0 100644
              check(ctrl.onPackageRemovedFromSlot(11, "org.signal"), "last external uninstall removes slot");
              check(!ctrl.isAppSlotUser(11) && ctrl.listProfiles(0).isEmpty(), "empty slot removed on external uninstall");
          }
--- 
-2.47.3
-

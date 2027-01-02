@@ -1,4 +1,4 @@
-From 17ea59f98ae52df4848c09f39d70eeee6c5a1742 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 23 Dec 2026 04:06:58 +0100
 Subject: [PATCH] security: report no op mode change of a Private Space to
@@ -8,15 +8,17 @@ PS-REV-81. startWatchingMode needs no permission and had no user test, so a watc
 
 Consumers: every mode notification goes through notifyOpChanged for one listener, from the message handler or outside the service lock. System services register their watchers with the system uid; native watchers have a core uid; both keep every event.
 Same pattern: the active, started and noted watchers are limited to the caller's own uid without WATCH_APPOPS; async noted ops are of the caller's own package.
+
+Patch-File: privacy/private-space/0066-report-no-op-change-of-a-space
 ---
  .../core/java/com/android/server/appop/AppOpsService.java | 8 ++++++++
  1 file changed, 8 insertions(+)
 
 diff --git a/services/core/java/com/android/server/appop/AppOpsService.java b/services/core/java/com/android/server/appop/AppOpsService.java
-index 33d1712..55d1077 100644
+index b9b27eb52471dcfb9f23710912cdac1f963bb248..94c661bd3e008d56d1fb026ff72c0a6097e12be7 100644
 --- a/services/core/java/com/android/server/appop/AppOpsService.java
 +++ b/services/core/java/com/android/server/appop/AppOpsService.java
-@@ -2581,6 +2581,14 @@ public class AppOpsService extends IAppOpsService.Stub {
+@@ -2584,6 +2584,14 @@ public class AppOpsService extends IAppOpsService.Stub {
              return;
          }
  
@@ -31,6 +33,3 @@ index 33d1712..55d1077 100644
          // See CALL_BACK_ON_CHANGED_LISTENER_WITH_SWITCHED_OP_CHANGE
          int[] switchedCodes;
          if (onModeChangedListener.getWatchedOpCode() == ALL_OPS) {
--- 
-2.47.3
-

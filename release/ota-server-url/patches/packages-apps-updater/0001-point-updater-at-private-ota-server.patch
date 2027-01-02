@@ -1,13 +1,15 @@
-From 7a0d44da85a709329f4c803ea911e4213be1b6b4 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Mon, 24 Aug 2026 01:19:54 +0200
 Subject: [PATCH] oblivios: point Updater at the private lynx OTA server
 
+Patch-File: release/ota-server-url/0001-point-updater-at-private-ota-server
 ---
  res/values/config.xml | 2 +-
  1 file changed, 1 insertion(+), 1 deletion(-)
 
 diff --git a/res/values/config.xml b/res/values/config.xml
+index b3804bbeb82f3f6abda53f6401f8d1119dd5416d..7ed871243f0256420ec7da93d360918892de7b90 100644
 --- a/res/values/config.xml
 +++ b/res/values/config.xml
 @@ -1,6 +1,6 @@
@@ -18,6 +20,3 @@ diff --git a/res/values/config.xml b/res/values/config.xml
      <string name="channel_default" translatable="false">stable</string>
      <string name="network_type_default" translatable="false">1</string>
      <string name="battery_not_low_default" translatable="false">true</string>
--- 
-2.39.5
-

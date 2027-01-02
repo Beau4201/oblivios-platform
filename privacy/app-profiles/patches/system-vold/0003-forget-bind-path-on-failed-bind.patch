@@ -1,4 +1,4 @@
-From 1588f86ea066bd1823818d3403ea4eb4de283289 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 03:29:15 +0100
 Subject: [PATCH] app-profiles: forget the bind path when the reverse bind
@@ -12,12 +12,14 @@ Consumers: unbindSharedStorageMountPath takes the one entry of this user;
 the entries of other slots stay.
 Same pattern: the other failures in mountFuseBindMounts come before a map
 entry is made.
+
+Patch-File: privacy/app-profiles/0003-forget-bind-path-on-failed-bind
 ---
  model/EmulatedVolume.cpp | 2 ++
  1 file changed, 2 insertions(+)
 
 diff --git a/model/EmulatedVolume.cpp b/model/EmulatedVolume.cpp
-index 73b0ec5..fa18d63 100644
+index 73b0ec50dffe5d9343c16c83e2fa7de78dc0b05f..fa18d630147a8048b95b3c9de4c9660b4aedde73 100644
 --- a/model/EmulatedVolume.cpp
 +++ b/model/EmulatedVolume.cpp
 @@ -247,6 +247,8 @@ status_t EmulatedVolume::mountFuseBindMounts() {
@@ -29,6 +31,3 @@ index 73b0ec5..fa18d63 100644
              return status;
          }
      }
--- 
-2.47.3
-

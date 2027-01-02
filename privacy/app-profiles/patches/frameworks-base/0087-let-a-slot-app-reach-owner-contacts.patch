@@ -1,4 +1,4 @@
-From bfd38af19f5ea3d8cabcbc2c56dead66e3fec077 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 27 Dec 2026 21:16:49 +0100
 Subject: [PATCH] fix: let a slot app reach the owner's contacts (PRF-034,
@@ -12,16 +12,18 @@ Consumers: providesContacts is read by isContentRedirectionAllowedForUser only, 
 Same pattern: the media authority takes the same two paths and gains the unpublished case.
 Doors: every call of the contacts and contact-scopes providers passes checkUser; insert, update, delete, bulkInsert, call and a writing openAssetFile are refused by areContactWritesEnabled.
 Failures: no parent or no user record answers false.
+
+Patch-File: privacy/app-profiles/0087-let-a-slot-app-reach-owner-contacts
 ---
  core/java/android/content/ContentProvider.java    | 15 +++++++++++++++
  .../android/server/am/ContentProviderHelper.java  | 15 +++++++++++++--
  2 files changed, 28 insertions(+), 2 deletions(-)
 
 diff --git a/core/java/android/content/ContentProvider.java b/core/java/android/content/ContentProvider.java
-index c27ba34..9b5d85b 100644
+index a5b2ac70e36daed1a08c262bafd18690133dd33b..0c173d99bd961e45574ee54643e2fdbee2b5e49f 100644
 --- a/core/java/android/content/ContentProvider.java
 +++ b/core/java/android/content/ContentProvider.java
-@@ -960,9 +960,24 @@ public abstract class ContentProvider implements ContentInterface, ComponentCall
+@@ -959,9 +959,24 @@ public abstract class ContentProvider implements ContentInterface, ComponentCall
              mUsersRedirectedToOwnerForMedia.put(incomingUserId, false);
              return false;
          }
@@ -47,10 +49,10 @@ index c27ba34..9b5d85b 100644
       * Verify that calling app holds both the given permission and any app-op
       * associated with that permission.
 diff --git a/services/core/java/com/android/server/am/ContentProviderHelper.java b/services/core/java/com/android/server/am/ContentProviderHelper.java
-index 3d38733..e6f1d61 100644
+index a5f599c5a4ceafc670c35718b8c786cb2df1a55f..ebd300ef6a707faa31de04f8a714e9b8bb13193d 100644
 --- a/services/core/java/com/android/server/am/ContentProviderHelper.java
 +++ b/services/core/java/com/android/server/am/ContentProviderHelper.java
-@@ -264,6 +264,17 @@ public class ContentProviderHelper {
+@@ -278,6 +278,17 @@ public class ContentProviderHelper {
                      }
                  }
              }
@@ -68,7 +70,7 @@ index 3d38733..e6f1d61 100644
  
              ProcessRecord dyingProc = null;
              if (cpr != null && cpr.mProc != null) {
-@@ -417,8 +428,8 @@ public class ContentProviderHelper {
+@@ -448,8 +459,8 @@ public class ContentProviderHelper {
                  cpi.applicationInfo = mService.getAppInfoForUser(cpi.applicationInfo, userId);
                  checkTime(startTime, "getContentProviderImpl: got app info for user");
  
@@ -79,6 +81,3 @@ index 3d38733..e6f1d61 100644
  
                  if (!mService.mProcessesReady && !cpi.processName.equals("system")) {
                      // If this content provider does not run in the system
--- 
-2.47.3
-

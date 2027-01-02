@@ -1,17 +1,19 @@
-From 65172d9ba8d38c1db77beeb64e8f559658af82a4 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 17 Dec 2026 18:10:20 +0100
 Subject: [PATCH] app-profiles: no contacts flag in the initial contacts policy
  (AP-REV-20)
 
 applyInitialContactsPolicy took allowContacts and ignored it: every profile starts with empty Contact Scopes, and the owner picks contacts in Step 4 of the Settings flow, which reads the flag itself. The parameter leaves the Ports interface and the service method; it stays a parameter of the AIDL createProfile, with a comment that says so.
+
+Patch-File: privacy/app-profiles/0023-no-contacts-flag-in-the-initial-contacts-policy
 ---
  .../android/server/appprofiles/AppProfilesController.java | 8 ++++++--
  .../android/server/appprofiles/AppProfilesService.java    | 7 +++----
  2 files changed, 9 insertions(+), 6 deletions(-)
 
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
-index 3bd345d..24b8fa4 100644
+index 3bd345d2e975389cfe54530b56500d1b8768c05f..24b8fa43587c8aa55883f149a7719fd7dd923b09 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
 @@ -53,7 +53,7 @@ public final class AppProfilesController {
@@ -44,7 +46,7 @@ index 3bd345d..24b8fa4 100644
  
              long profileId = nextUniqueId();
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
-index 16a6888..a3b4aed 100644
+index 16a6888f53fd14ac2b8f6757bcb8b754441f9101..a3b4aed389c536cd4356afeed1b51019524c4009 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 @@ -710,8 +710,7 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
@@ -68,6 +70,3 @@ index 16a6888..a3b4aed 100644
              final boolean ok = GosPackageState.edit(packageName, slotUserId)
                      .setFlagState(GosPackageStateFlag.CONTACT_SCOPES_ENABLED, true)
                      .setContactScopes(null)
--- 
-2.47.3
-

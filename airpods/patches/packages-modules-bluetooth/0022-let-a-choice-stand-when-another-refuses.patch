@@ -1,4 +1,4 @@
-From 3705c60c0e2030e95d08515018440d804e02a9b4 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: rebase <rebase@invalid>
 Date: Tue, 29 Dec 2026 17:23:26 +0100
 Subject: [PATCH] fix: let a choice of the AirPods stand when an LE Audio
@@ -18,15 +18,17 @@ Failures: a refusal keeps the older choice.
 States: chosen before and refused, activated, no device; both forms of the profile calls
 (adm_use_set_active_device_helpers) and of LE Audio (adm_centralize_active_device_handling).
 Tests: DeviceManagerWalk of the package with a hearing aid that refuses. LE Audio is read only.
+
+Patch-File: airpods/0022-let-a-choice-stand-when-another-refuses
 ---
  .../btservice/ActiveDeviceManager.java        | 28 ++++++++-----------
  1 file changed, 11 insertions(+), 17 deletions(-)
 
 diff --git a/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java b/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
-index c6b653d..6bbc353 100644
+index 8b1284a154033c51671d34ceb85260c2e3e59893..3c85f033430c30a63f09bb63a2ea4d8a348c8547 100644
 --- a/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
 +++ b/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
-@@ -261,22 +261,13 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -262,22 +262,13 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
                                          == CONNECTION_POLICY_ALLOWED);
          final var hearingAid = mAdapterService.getProfileManager().getHearingAid();
          // ObliviOS (ADR-372): a selection ends an earlier one and an ear-gate hold only when it has
@@ -51,7 +53,7 @@ index c6b653d..6bbc353 100644
              if (device != null) {
                  String address = device.getAddress();
                  cancelAirPodsConnectGateTimeoutLocked(address);
-@@ -305,7 +296,7 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -306,7 +297,7 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
                          setA2dpActiveDevice(null, /* stopAudio= */ false);
                          setHearingAidActiveDevice(null, /* stopAudio= */ false);
                          setHfpActiveDevice(null);
@@ -60,7 +62,7 @@ index c6b653d..6bbc353 100644
                      } else {
                          /* We want to deactivate other profiles, to avoid potential races in
                           * the controller. However, HFP cannot be cleared here yet, because
-@@ -322,7 +313,7 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -323,7 +314,7 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
                                          || hearingAid.get().getActiveDevices().get(1) != null)) {
                              hearingAid.get().removeActiveDevice(false);
                          }
@@ -69,7 +71,7 @@ index c6b653d..6bbc353 100644
                      }
                  }
              } else {
-@@ -339,13 +330,13 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -340,13 +331,13 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
                  } else {
                      if (Flags.admUseSetActiveDeviceHelpers()) {
                          setA2dpActiveDevice(null, /* stopAudio= */ false);
@@ -85,7 +87,7 @@ index c6b653d..6bbc353 100644
                      }
                  }
              }
-@@ -435,7 +426,7 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -436,7 +427,7 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
                      || hearingAid.get().getConnectionPolicy(device) == CONNECTION_POLICY_ALLOWED) {
                  Log.i(TAG, "setActiveDevice: Setting active Hearing Aid " + device);
                  if (Flags.admUseSetActiveDeviceHelpers()) {
@@ -94,7 +96,7 @@ index c6b653d..6bbc353 100644
                      if (device != null) {
                          setLeAudioActiveDevice(null, /* stopAudio= */ false);
                          setA2dpActiveDevice(null, /* stopAudio= */ false);
-@@ -445,11 +436,14 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -446,11 +437,14 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
                      if (device == null) {
                          hearingAid.get().removeActiveDevice(false);
                      } else {
@@ -110,6 +112,3 @@ index c6b653d..6bbc353 100644
  
          return true;
      }
--- 
-2.47.3
-

@@ -1,19 +1,21 @@
-From 5ea72fb875bd88adf8bfad3cbf9efd0d7f2dd681 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Mon, 30 Nov 2026 02:43:50 +0100
 Subject: [PATCH] airpods: add stack-side ear gate with 4 s fallback and manual
  override
 
 Hold auto-connecting A2DP/HFP profiles for bonded AirPods candidates off active audio when USER_SYSTEM is foreground until AirPodsApp reports ear placement or a 4 s fallback timeout expires (AIR-205/AIR-206). Suppress cross-profile auto-activation while held or routed away. Explicit manual selection via ActiveDeviceManager.setActiveDevice sets a manual override so auto-route-away does not undo manual Output Switcher selection until a pod enters an ear, another device is selected, or the profiles disconnect.
+
+Patch-File: airpods/0007-stack-side-ear-gate
 ---
- .../btservice/ActiveDeviceManager.java        | 175 ++++++++++++++++--
- .../bluetooth/btservice/AdapterService.java   |  28 +++
+ .../btservice/ActiveDeviceManager.java        | 179 ++++++++++++++++--
+ .../bluetooth/btservice/AdapterService.java   |  30 +++
  .../btservice/AirPodsRouteTracker.java        | 152 ++++++++++++++-
  .../btservice/AirPodsRouteTrackerTest.java    |  65 +++++++
- 4 files changed, 399 insertions(+), 21 deletions(-)
+ 4 files changed, 405 insertions(+), 21 deletions(-)
 
 diff --git a/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java b/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
-index ee0e843..9e5b1c7 100644
+index e68533940f75195c43711154fd958e75a03c3f93..60c86734a86c11298bc3a3048726e998af0ccbbf 100644
 --- a/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
 +++ b/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
 @@ -50,7 +50,9 @@ import com.android.internal.annotations.VisibleForTesting;
@@ -45,7 +47,7 @@ index ee0e843..9e5b1c7 100644
      // ObliviOS ADR-127: the music volume lowered while the owner speaks. The lock serialises
      // lower and restore (a fade takes up to about 0.8 s) and is never taken while holding mLock.
      private static final long AIRPODS_FADE_STEP_MS = 40;
-@@ -246,10 +252,21 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -246,10 +252,25 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
                                  || leAudio.get().getConnectionPolicy(device)
                                          == CONNECTION_POLICY_ALLOWED);
          final var hearingAid = mAdapterService.getProfileManager().getHearingAid();
@@ -59,7 +61,11 @@ index ee0e843..9e5b1c7 100644
 +                String address = device.getAddress();
 +                cancelAirPodsConnectGateTimeoutLocked(address);
 +                mAirPodsRoute.clearManualOverrideExcept(address);
-+                mAirPodsRoute.onManualSelect(address);
++                // Only A2DP and headset disconnects forget an address again.
++                if (mA2dpConnectedDevices.contains(device)
++                        || mHfpConnectedDevices.contains(device)) {
++                    mAirPodsRoute.onManualSelect(address);
++                }
 +            } else {
 +                mAirPodsRoute.clearManualOverrideExcept(null);
 +            }
@@ -69,7 +75,7 @@ index ee0e843..9e5b1c7 100644
          }
  
          if (leAudioSupported) {
-@@ -481,6 +498,7 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -481,6 +502,7 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
       * @param device is the device that was connected to A2DP
       */
      private void handleA2dpConnected(BluetoothDevice device) {
@@ -77,7 +83,7 @@ index ee0e843..9e5b1c7 100644
          synchronized (mLock) {
              Log.i(TAG, "handleA2dpConnected: " + device);
              if (mA2dpConnectedDevices.contains(device)) {
-@@ -500,6 +518,9 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -500,6 +522,9 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
              }
  
              if (!isAnyHearingAidDeviceActive()) {
@@ -87,7 +93,7 @@ index ee0e843..9e5b1c7 100644
                  // New connected device: select it as active
                  // Activate HFP and A2DP at the same time if both profile already connected.
                  if (mHfpConnectedDevices.contains(device)) {
-@@ -548,6 +569,7 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -548,6 +573,7 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
       * @param device is the device that was connected to A2DP
       */
      private void handleHfpConnected(BluetoothDevice device) {
@@ -95,7 +101,7 @@ index ee0e843..9e5b1c7 100644
          synchronized (mLock) {
              Log.i(TAG, "handleHfpConnected: " + device);
              if (mHfpConnectedDevices.contains(device)) {
-@@ -567,6 +589,9 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -567,6 +593,9 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
              }
  
              if (!isAnyHearingAidDeviceActive()) {
@@ -105,7 +111,7 @@ index ee0e843..9e5b1c7 100644
                  // New connected device: select it as active
                  // Activate HFP and A2DP at the same time once both profile connected.
                  if (mA2dpConnectedDevices.contains(device)) {
-@@ -708,8 +733,13 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -708,8 +737,13 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
                              + ", mA2dpActiveDevice="
                              + mA2dpActiveDevice);
              mA2dpConnectedDevices.remove(device);
@@ -121,7 +127,7 @@ index ee0e843..9e5b1c7 100644
              ducked = mAirPodsDuck.pop(address);
  
              if (Flags.admSuspendFallbackDuringChange()) {
-@@ -741,8 +771,13 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -741,8 +775,13 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
                      TAG,
                      "handleHfpDisconnected: " + device + ", mHfpActiveDevice=" + mHfpActiveDevice);
              mHfpConnectedDevices.remove(device);
@@ -137,7 +143,7 @@ index ee0e843..9e5b1c7 100644
  
              if (Flags.admSuspendFallbackDuringChange()) {
                  if (Objects.equals(mPendingActiveDevice, device)) {
-@@ -940,6 +975,7 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -940,6 +979,7 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
                  }
                  if (!Objects.equals(mHfpActiveDevice, device)
                          && mHfpConnectedDevices.contains(device)
@@ -145,7 +151,7 @@ index ee0e843..9e5b1c7 100644
                          && mAdapterService.getProfileConnectionPolicy(
                                          device, BluetoothProfile.HEADSET)
                                  == CONNECTION_POLICY_ALLOWED) {
-@@ -1038,6 +1074,7 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -1038,6 +1078,7 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
                  }
                  if (!Objects.equals(mA2dpActiveDevice, device)
                          && mA2dpConnectedDevices.contains(device)
@@ -153,7 +159,7 @@ index ee0e843..9e5b1c7 100644
                          && mAdapterService.getProfileConnectionPolicy(device, BluetoothProfile.A2DP)
                                  == CONNECTION_POLICY_ALLOWED) {
                      mClassicDeviceToBeActivated = device;
-@@ -1837,6 +1874,7 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -1837,6 +1878,7 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
  
      private void resetState() {
          synchronized (mLock) {
@@ -161,7 +167,7 @@ index ee0e843..9e5b1c7 100644
              mA2dpConnectedDevices.clear();
              mAirPodsRoute.clear();
              mAirPodsDuck.clear();
-@@ -1862,11 +1900,107 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -1862,11 +1904,107 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
       *
       * @return true when everything that had to be removed was removed (also when nothing had to be)
       */
@@ -269,7 +275,7 @@ index ee0e843..9e5b1c7 100644
              removeA2dp = Objects.equals(mA2dpActiveDevice, device);
              removeHfp = Objects.equals(mHfpActiveDevice, device);
          }
-@@ -1880,29 +2014,37 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -1880,29 +2018,37 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
          }
          boolean removedA2dp = removeA2dp && a2dpOk;
          boolean removedHfp = removeHfp && hfpOk;
@@ -313,7 +319,7 @@ index ee0e843..9e5b1c7 100644
              boolean othersIdle = mLeAudioActiveDevice == null && !isAnyHearingAidDeviceActive();
              boolean pendingOther =
                      Flags.admSuspendFallbackDuringChange()
-@@ -1939,6 +2081,7 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -1939,6 +2085,7 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
  
      void forgetAirPodsRoute(String address) {
          synchronized (mLock) {
@@ -321,7 +327,7 @@ index ee0e843..9e5b1c7 100644
              mAirPodsRoute.forget(address);
          }
          mAirPodsDuck.forget(address);
-@@ -1946,7 +2089,7 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -1946,7 +2093,7 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
  
      boolean isAirPodsRouted(String address) {
          synchronized (mLock) {
@@ -331,7 +337,7 @@ index ee0e843..9e5b1c7 100644
      }
  
 diff --git a/android/app/src/com/android/bluetooth/btservice/AdapterService.java b/android/app/src/com/android/bluetooth/btservice/AdapterService.java
-index e28e8c1..5c74537 100644
+index 4ce99bed25721bb62aa343aab9e43abb5e8d2cf4..2e59a7807fea7bfa3c13e83144fc4d9d4c6032ae 100644
 --- a/android/app/src/com/android/bluetooth/btservice/AdapterService.java
 +++ b/android/app/src/com/android/bluetooth/btservice/AdapterService.java
 @@ -296,6 +296,8 @@ public class AdapterService extends Service {
@@ -343,17 +349,19 @@ index e28e8c1..5c74537 100644
      private final AirPodsIdentityTracker mAirPodsIdentity = new AirPodsIdentityTracker();
  
      // ObliviOS ADR-125/ADR-127: per-key binder death watches for AirPods route and duck holds,
-@@ -2237,6 +2239,32 @@ public class AdapterService extends Service {
+@@ -2262,6 +2264,34 @@ public class AdapterService extends Service {
          mAirPodsDeathWatch.clear();
      }
  
 +    /**
 +     * ObliviOS AIR-205/AIR-206: true when an incoming A2DP/HFP connection should be held at
-+     * connect until AirPodsApp reports ear state or the fallback timer expires. Gated strictly on
-+     * USER_SYSTEM being foreground so the Duress decoy user is never affected.
++     * connect until AirPodsApp reports ear state or the fallback timer expires. AirPodsApp runs for
++     * the system user only, so no other user's Bluetooth service holds anything.
 +     */
 +    boolean shouldGateAirPodsConnect(BluetoothDevice device) {
-+        if (mUserManager == null || !mUserManager.isUserForeground()) {
++        // ObliviOS (ADR-372): the service runs as the active user, and every user is "foreground" to itself.
++        if (!android.os.Process.myUserHandle().isSystem()
++                || mUserManager == null || !mUserManager.isUserForeground()) {
 +            return false;
 +        }
 +        if (getBondState(device) != BOND_BONDED) {
@@ -377,7 +385,7 @@ index e28e8c1..5c74537 100644
       * Sets the alias of a bonded device that the AirPods app has registered (ADR-135). The caller
       * (AdapterServiceBinder) has already enforced org.oblivios.permission.MANAGE_AIRPODS_IDENTITY.
 diff --git a/android/app/src/com/android/bluetooth/btservice/AirPodsRouteTracker.java b/android/app/src/com/android/bluetooth/btservice/AirPodsRouteTracker.java
-index e1aa4c8..021d13b 100644
+index e1aa4c8da28eff7e83a57e04098de85d2a96092e..021d13b8f1a960938ca9d5f8b475e349436d3c4b 100644
 --- a/android/app/src/com/android/bluetooth/btservice/AirPodsRouteTracker.java
 +++ b/android/app/src/com/android/bluetooth/btservice/AirPodsRouteTracker.java
 @@ -19,14 +19,15 @@ package com.android.bluetooth.btservice;
@@ -577,7 +585,7 @@ index e1aa4c8..021d13b 100644
      }
  
 diff --git a/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsRouteTrackerTest.java b/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsRouteTrackerTest.java
-index abccb98..d4937e1 100644
+index abccb98af14bc46148677ac7a4f30223fa785c92..d4937e1e361d5ebce45f308ae7dc7c06d8a7d534 100644
 --- a/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsRouteTrackerTest.java
 +++ b/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsRouteTrackerTest.java
 @@ -162,4 +162,69 @@ public class AirPodsRouteTrackerTest {
@@ -650,6 +658,3 @@ index abccb98..d4937e1 100644
 +        assertThat(mTracker.isManualOverride(A)).isFalse();
 +    }
  }
--- 
-2.47.3
-

@@ -1,4 +1,4 @@
-From ed6b0c7105a3c13c95bdf8f9da9db6b2ebc4528a Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 06:17:31 +0100
 Subject: [PATCH] app-profiles: keep an app that was in the slot on a rollback
@@ -24,13 +24,15 @@ States: app there or not, uninstall that fails, app switched off before.
 Kept: nothing new is stored; the next boot gives the app its policies.
 Failures: an install state that cannot be read ends the creation before the
 install; a switch-off that fails is logged by the port.
+
+Patch-File: privacy/app-profiles/0043-keep-an-app-that-was-there-on-rollback
 ---
  .../appprofiles/AppProfilesController.java    | 29 +++++++++++++------
  .../AppProfilesControllerTest.java            | 29 +++++++++++++++++++
  2 files changed, 49 insertions(+), 9 deletions(-)
 
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
-index 5720e5e..1f3f34a 100644
+index 5720e5e364ffd83dfbf00da6650d4a37dc1b181f..1f3f34ad32f35f87ad507f23dcb6d6558ede42e6 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
 @@ -152,15 +152,19 @@ public final class AppProfilesController {
@@ -109,7 +111,7 @@ index 5720e5e..1f3f34a 100644
              try {
                  mPorts.stopAndRemoveSlotUser(slotUserId);
 diff --git a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
-index e3bbeda..7f774b1 100644
+index e3bbedaab739c31593e10e6a5d27c05169412e75..7f774b18f3cbd01dea5c622571394ac4659f654b 100644
 --- a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
 +++ b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
 @@ -618,7 +618,36 @@ public final class AppProfilesControllerTest {
@@ -149,6 +151,3 @@ index e3bbeda..7f774b1 100644
          aSlotWithALeftOutPackageIsKept();
          aProfileForALeftOutPackageStartsIt();
          bootClosesAPackageThatCreationLeftOpen();
--- 
-2.47.3
-

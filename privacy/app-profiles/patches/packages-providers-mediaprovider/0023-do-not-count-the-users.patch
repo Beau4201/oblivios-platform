@@ -1,4 +1,4 @@
-From bc5d7457cb83640d4342e28e7965bb4da8c875b1 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 06:41:57 +0100
 Subject: [PATCH] app-profiles: do not count the users in a link count
@@ -27,15 +27,17 @@ Failures: none added.
 This is the stock behaviour of AOSP. Syntax-checked with the module's own
 clang command and a planted error. Not run after the change: that needs a
 module build.
+
+Patch-File: privacy/app-profiles/0023-do-not-count-the-users
 ---
  jni/FuseDaemon.cpp | 6 ++++++
  1 file changed, 6 insertions(+)
 
 diff --git a/jni/FuseDaemon.cpp b/jni/FuseDaemon.cpp
-index 4f41a6f..ec8d185 100644
+index cce18fa30f38a0e2d605335c1d3d20524e1b30f8..eec1208f4d20ed0082832726f7803c7ec90c769b 100644
 --- a/jni/FuseDaemon.cpp
 +++ b/jni/FuseDaemon.cpp
-@@ -1148,6 +1148,12 @@ static void pf_getattr(fuse_req_t req,
+@@ -1151,6 +1151,12 @@ static void pf_getattr(fuse_req_t req,
          fuse_reply_err(req, errno);
          logger.setLogMetric(false);
      } else {
@@ -48,6 +50,3 @@ index 4f41a6f..ec8d185 100644
          fuse_reply_attr(req, &s,
                          fuse->ShouldNotCache(path) ? 0 : std::numeric_limits<double>::max());
      }
--- 
-2.47.3
-

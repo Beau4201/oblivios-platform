@@ -1,4 +1,4 @@
-From 9edd0d3193347074dd25592cbe7581dfec4e5742 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Thu, 24 Dec 2026 05:15:37 +0100
 Subject: [PATCH] airpods: keep gated pods out of the profile fallbacks
@@ -16,6 +16,8 @@ The new AdapterService.isAirPodsGated has these two services as callers.
 Same pattern: none; the pods are no LE Audio or hearing aid device, and
 the connect timeouts of ActiveDeviceManager already ask the tracker.
 States: gated, released by ear report, manual selection, forgotten.
+
+Patch-File: airpods/0018-keep-gated-pods-out-of-fallbacks
 ---
  .../android/bluetooth/a2dp/A2dpService.java   |  5 ++++-
  .../btservice/ActiveDeviceManager.java        | 19 ++++++++-----------
@@ -24,10 +26,10 @@ States: gated, released by ear report, manual selection, forgotten.
  4 files changed, 20 insertions(+), 12 deletions(-)
 
 diff --git a/android/app/src/com/android/bluetooth/a2dp/A2dpService.java b/android/app/src/com/android/bluetooth/a2dp/A2dpService.java
-index 480fc35..657e3a8 100644
+index 72295fdd888b8ff3866561be88310b6f16632a2d..c07e3e8a73f65f9e32b50d8def1d818db9915f55 100644
 --- a/android/app/src/com/android/bluetooth/a2dp/A2dpService.java
 +++ b/android/app/src/com/android/bluetooth/a2dp/A2dpService.java
-@@ -1307,7 +1307,10 @@ public class A2dpService extends ConnectableProfile {
+@@ -1394,7 +1394,10 @@ public class A2dpService extends ConnectableProfile {
  
      /** Retrieves the most recently connected device in the A2DP connected devices list. */
      public BluetoothDevice getFallbackDevice() {
@@ -40,10 +42,10 @@ index 480fc35..657e3a8 100644
  
      @Override
 diff --git a/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java b/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
-index dbdf19d..bccf955 100644
+index c3bff0008a5cd45437138d17f6ba4839c4b88bd9..036e7e13e618aed4a55d877c1e49c753c363718f 100644
 --- a/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
 +++ b/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
-@@ -1762,13 +1762,6 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -1720,13 +1720,6 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
              headsetFallbackDevice = headset.get().getFallbackDevice();
              Log.d(TAG, "headsetFallbackDevice: " + headsetFallbackDevice);
          }
@@ -57,7 +59,7 @@ index dbdf19d..bccf955 100644
  
          List<BluetoothDevice> connectedDevices = new ArrayList<>();
          if (leAudio.isPresent()) {
-@@ -1965,10 +1958,6 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -1919,10 +1912,6 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
       *
       * @return true when everything that had to be removed was removed (also when nothing had to be)
       */
@@ -68,7 +70,7 @@ index dbdf19d..bccf955 100644
      @GuardedBy("mLock")
      private boolean maybeGateAirPodsConnectLocked(
              BluetoothDevice device, boolean a2dp, boolean airPodsCandidate) {
-@@ -2213,6 +2202,14 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -2167,6 +2156,14 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
          }
      }
  
@@ -84,10 +86,10 @@ index dbdf19d..bccf955 100644
          return mAirPodsRoute.isManualOverride(address);
      }
 diff --git a/android/app/src/com/android/bluetooth/btservice/AdapterService.java b/android/app/src/com/android/bluetooth/btservice/AdapterService.java
-index 4bb03b9..f76ccc9 100644
+index 6b1b4dd5c83c30034776e23f45952e1b4e23d7cf..63977a7ec806b4f1553a02d1d7c67c0420a37ff0 100644
 --- a/android/app/src/com/android/bluetooth/btservice/AdapterService.java
 +++ b/android/app/src/com/android/bluetooth/btservice/AdapterService.java
-@@ -2473,6 +2473,12 @@ public class AdapterService extends Service {
+@@ -2193,6 +2193,12 @@ public class AdapterService extends Service {
          return keepAirPodsHold(device) && ok;
      }
  
@@ -101,10 +103,10 @@ index 4bb03b9..f76ccc9 100644
       * ObliviOS (ADR-117): the route and duck calls run without the identity lock, so an unbond or
       * an unregister can pass while they do. Each of those drops the registration first and the
 diff --git a/android/app/src/com/android/bluetooth/hfp/HeadsetService.java b/android/app/src/com/android/bluetooth/hfp/HeadsetService.java
-index 6543d02..b9c1a30 100644
+index 209b08b385ec61be2a881997ea2b50ddf7f520b3..666316ac422805b9aef7e0f9dbc4cf3a11a9d97b 100644
 --- a/android/app/src/com/android/bluetooth/hfp/HeadsetService.java
 +++ b/android/app/src/com/android/bluetooth/hfp/HeadsetService.java
-@@ -2695,6 +2695,8 @@ public class HeadsetService extends ConnectableProfile {
+@@ -2748,6 +2748,8 @@ public class HeadsetService extends ConnectableProfile {
          for (BluetoothDevice device : uninterestedCandidates) {
              fallbackCandidates.remove(device);
          }
@@ -113,6 +115,3 @@ index 6543d02..b9c1a30 100644
          return fallbackCandidates;
      }
  
--- 
-2.47.3
-

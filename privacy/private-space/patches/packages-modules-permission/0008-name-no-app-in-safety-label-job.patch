@@ -1,4 +1,4 @@
-From c071641966b3d32f8da4b4350e22788d18ebcbad Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 27 Dec 2026 15:25:13 +0100
 Subject: [PATCH] security: name no app in the job of the safety labels
@@ -22,12 +22,14 @@ log is cleared after it (PS-REV-134).
 Kept: the file of the labels stays as it was, private to this app.
 Tests: jobOfTheSafetyLabelsNamesNoApp in NamesOfTheLockedSpaceTest. No run
 reaches the line of an app that is not found.
+
+Patch-File: privacy/private-space/0008-name-no-app-in-safety-label-job
 ---
  .../permission/service/v34/SafetyLabelChangesJobService.kt | 7 ++++---
  1 file changed, 4 insertions(+), 3 deletions(-)
 
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/service/v34/SafetyLabelChangesJobService.kt b/PermissionController/src/com/android/permissioncontroller/permission/service/v34/SafetyLabelChangesJobService.kt
-index 5a6042c..fd74862 100644
+index 5a6042c247cea3780a6fca755d7f32ce79fa4017..fd74862ecb30807dedc835c22e214deef5331879 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/service/v34/SafetyLabelChangesJobService.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/service/v34/SafetyLabelChangesJobService.kt
 @@ -261,12 +261,13 @@ class SafetyLabelChangesJobService : JobService() {
@@ -55,6 +57,3 @@ index 5a6042c..fd74862 100644
                  return null
              }
          val appMetadataSafetyLabel: AppMetadataSafetyLabel =
--- 
-2.47.3
-

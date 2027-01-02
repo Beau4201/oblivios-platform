@@ -1,10 +1,12 @@
-From 9dbd847b7dce4fdacc4cf2214e8a59ee5cc12535 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Sun, 13 Dec 2026 20:35:46 +0100
-Subject: [PATCH 3/3] tripwire: add write-only hooks in ComputerEngine,
+Subject: [PATCH] tripwire: add write-only hooks in ComputerEngine,
  Accessibility and Clipboard (ADR-449)
 
 Includes TW-01 (Clipboard background + metadata hooks), TW-02 (Accessibility node/focus hooks), TW-07 (ComputerEngine broad-enumeration filter + Binder UID check), and TW-13 (AppProfilesService slot uninstall cleanup).
+
+Patch-File: privacy/tripwire/0003-write-only-hooks
 ---
  ...bstractAccessibilityServiceConnection.java | 30 +++++++++
  .../appprofiles/AppProfilesService.java       |  5 ++
@@ -13,7 +15,7 @@ Includes TW-01 (Clipboard background + metadata hooks), TW-02 (Accessibility nod
  4 files changed, 124 insertions(+), 12 deletions(-)
 
 diff --git a/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java b/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
-index 4ec47b2cc..d255975c6 100644
+index 4ec47b2cc4372814dc623b45f0772046e333a671..d255975c660eabcbe9a82e1db29e4eb79c54834a 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
 @@ -534,6 +534,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
@@ -115,7 +117,7 @@ index 4ec47b2cc..d255975c6 100644
 +    }
  }
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
-index 42b53a55d..d679bedb0 100644
+index fc3fa08f49f6465b9395d81ac47639d527d5ec0a..0911964dac5d0041365b916294412580ba44cc3d 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 @@ -472,6 +472,11 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
@@ -131,7 +133,7 @@ index 42b53a55d..d679bedb0 100644
              } catch (RemoteException e) {
                  return false;
 diff --git a/services/core/java/com/android/server/clipboard/ClipboardService.java b/services/core/java/com/android/server/clipboard/ClipboardService.java
-index a68a95c35..8ec5c569d 100644
+index a68a95c35ef10e99432d1a7197e8d8950a222c38..8ec5c569dc6018cf9b5699721588ac40e4f498c0 100644
 --- a/services/core/java/com/android/server/clipboard/ClipboardService.java
 +++ b/services/core/java/com/android/server/clipboard/ClipboardService.java
 @@ -792,7 +792,7 @@ public class ClipboardService extends SystemService {
@@ -275,7 +277,7 @@ index a68a95c35..8ec5c569d 100644
 +    }
  }
 diff --git a/services/core/java/com/android/server/pm/ComputerEngine.java b/services/core/java/com/android/server/pm/ComputerEngine.java
-index d8f06d4a3..ff51ded53 100644
+index d8f06d4a396448ac2c935207f3115dde0714fe47..ff51ded5343175f48ae6cea31e9782a2cc8d9bd3 100644
 --- a/services/core/java/com/android/server/pm/ComputerEngine.java
 +++ b/services/core/java/com/android/server/pm/ComputerEngine.java
 @@ -562,6 +562,13 @@ public class ComputerEngine implements Computer {
@@ -342,6 +344,3 @@ index d8f06d4a3..ff51ded53 100644
 +        }
 +    }
  }
--- 
-2.47.3
-

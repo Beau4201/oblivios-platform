@@ -11,12 +11,14 @@ Consumers: the callers of TripwireMessages.served are unchanged and a call from
 another uid gets the same answer.
 Same pattern: the calendar, contacts and call log wrappers, each committed in
 its provider.
+
+Patch-File: privacy/tripwire/0003-serve-no-decoy-to-own-calls
 ---
  src/com/android/providers/telephony/TripwireMessages.java | 3 ++-
  1 file changed, 2 insertions(+), 1 deletion(-)
 
 diff --git a/src/com/android/providers/telephony/TripwireMessages.java b/src/com/android/providers/telephony/TripwireMessages.java
-index c957fc0..4011f6d 100644
+index c957fc0d90645749f6990e819e7e658345ac12a9..4011f6dfaeb35ea0b9e50a219471aaf04bbc9e26 100644
 --- a/src/com/android/providers/telephony/TripwireMessages.java
 +++ b/src/com/android/providers/telephony/TripwireMessages.java
 @@ -49,7 +49,8 @@ final class TripwireMessages {

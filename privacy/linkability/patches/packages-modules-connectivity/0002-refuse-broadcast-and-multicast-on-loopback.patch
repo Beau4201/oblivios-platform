@@ -1,4 +1,4 @@
-From dc7cc31a37f44449331d8c316c3b3df7f3ac1ecf Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 18 Oct 2026 23:28:20 +0200
 Subject: [PATCH] bpf: refuse broadcast and multicast datagrams between apps on
@@ -13,12 +13,14 @@ passed the egress check at all. A non-unicast destination on the loopback
 interface is now judged by the sender alone, and an app without a loopback
 permission does not receive a looped-back multicast or broadcast datagram.
 oblivios_loopback_open switches both checks off as before.
+
+Patch-File: privacy/linkability/0002-refuse-broadcast-and-multicast-on-loopback
 ---
  bpf/progs/netd.c | 41 +++++++++++++++++++++++++++++++++++++++++
  1 file changed, 41 insertions(+)
 
 diff --git a/bpf/progs/netd.c b/bpf/progs/netd.c
-index 9863be6..0c3b4eb 100644
+index 9863be61c7d513518cae804366142cae31e614ab..0c3b4eb2df5830cbccbabbbed066c1c5fd023f2c 100644
 --- a/bpf/progs/netd.c
 +++ b/bpf/progs/netd.c
 @@ -689,6 +689,27 @@ function bool uids_have_loopback_permissions(const uint32_t sender_uid,
@@ -83,6 +85,3 @@ index 9863be6..0c3b4eb 100644
      if (API_IS_AT_LEAST(lvl, 26Q2) && parsed && (match != DROP) && !dns) {
          if (should_block_local_network_packets(&packet_data, skb, sock_uid,
                                                 skb->ifindex, egress)) {
--- 
-2.47.3
-

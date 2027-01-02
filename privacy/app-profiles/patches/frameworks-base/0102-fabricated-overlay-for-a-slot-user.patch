@@ -1,4 +1,4 @@
-From 7739d56793d6ae77c6b155db755c9797852262d5 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sat, 2 Jan 2027 02:24:03 +0100
 Subject: [PATCH] fix: register a fabricated overlay for a user without
@@ -11,13 +11,15 @@ with it. The service now also counts the users it was started for.
 Consumers: registerFabricatedOverlay is called by OverlayManagerService for a transaction and adds the targets of each user as before; updateOverlaysForUser is called by initIfNeeded, onStartUser and the user receiver, onUserRemoved by the user receiver, all under the lock of the service.
 Same pattern: the other loops over getUsers() in this class remove or update rows that exist, so a user without rows needs nothing there.
 Kept: mKnownUsers is filled again from the users at each boot, is not stored, loses a user in onUserRemoved, and is read and written under the lock of the service.
+
+Patch-File: privacy/app-profiles/0102-fabricated-overlay-for-a-slot-user
 ---
  .../server/om/OverlayManagerServiceImpl.java  | 14 ++++++++
  .../om/OverlayManagerServiceImplTests.java    | 36 +++++++++++++++++++
  2 files changed, 50 insertions(+)
 
 diff --git a/services/core/java/com/android/server/om/OverlayManagerServiceImpl.java b/services/core/java/com/android/server/om/OverlayManagerServiceImpl.java
-index 9e5b2a3..f4319cf 100644
+index 9e5b2a36ec7df6aef92461042d9cc2454d57fd26..f4319cf21b654528f38942867bab4920fd94853f 100644
 --- a/services/core/java/com/android/server/om/OverlayManagerServiceImpl.java
 +++ b/services/core/java/com/android/server/om/OverlayManagerServiceImpl.java
 @@ -90,6 +90,12 @@ final class OverlayManagerServiceImpl {
@@ -64,7 +66,7 @@ index 9e5b2a3..f4319cf 100644
          }
          return updatedTargets;
 diff --git a/services/tests/servicestests/src/com/android/server/om/OverlayManagerServiceImplTests.java b/services/tests/servicestests/src/com/android/server/om/OverlayManagerServiceImplTests.java
-index c1ae4ff..4faea63 100644
+index c1ae4ff992e33b693245c4cd2c65e3b35a9dc535..4faea63309fc2e570a6be827b2e7fd469c7a3f64 100644
 --- a/services/tests/servicestests/src/com/android/server/om/OverlayManagerServiceImplTests.java
 +++ b/services/tests/servicestests/src/com/android/server/om/OverlayManagerServiceImplTests.java
 @@ -391,6 +391,42 @@ public class OverlayManagerServiceImplTests extends OverlayManagerServiceImplTes
@@ -110,6 +112,3 @@ index c1ae4ff..4faea63 100644
      private void testSetEnabledAtVariousConditions(final List<OverlayConstraint> constraints)
              throws Exception {
          final OverlayManagerServiceImpl impl = getImpl();
--- 
-2.47.3
-

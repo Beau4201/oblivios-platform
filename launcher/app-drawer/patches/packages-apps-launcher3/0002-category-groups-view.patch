@@ -1,7 +1,7 @@
-From 5230f0e65817e2a19399bffc30679aad426472e1 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Tue, 6 Oct 2026 17:47:24 +0200
-Subject: [PATCH 2/2] launcher: show the app drawer as category groups
+Subject: [PATCH] launcher: show the app drawer as category groups
 
 The main list of the phone launcher becomes one container per category (two per row) with the first four apps as themed icons. A tap opens the group as a frosted card in the middle of the display over a blurred, dimmed drawer, with the stock folder timing. Search, the work tab, the taskbar and Private Space are unchanged. New code lives in allapps/category/; resources in their own file.
 
@@ -44,28 +44,109 @@ launcher: close the opened drawer group when an icon is dragged out
 The card stayed open over the home screen after a drag started from one of
 its icons. It now listens for the start of a drag and closes, as the stock
 icon menu does, and its view is removed when the drag ends.
+
+Patch-File: launcher/app-drawer/0002-category-groups-view
 ---
  res/layout/category_group_icon.xml            |   8 +
- res/values/oblivios_app_drawer.xml            |  36 ++
+ res/values-af/oblivios_app_drawer.xml         |  15 +
+ res/values-am/oblivios_app_drawer.xml         |  15 +
+ res/values-ar/oblivios_app_drawer.xml         |  15 +
+ res/values-as/oblivios_app_drawer.xml         |  15 +
+ res/values-az/oblivios_app_drawer.xml         |  15 +
+ res/values-b+sr+Latn/oblivios_app_drawer.xml  |  15 +
+ res/values-be/oblivios_app_drawer.xml         |  15 +
+ res/values-bg/oblivios_app_drawer.xml         |  15 +
+ res/values-bn/oblivios_app_drawer.xml         |  15 +
+ res/values-bs/oblivios_app_drawer.xml         |  15 +
+ res/values-ca/oblivios_app_drawer.xml         |  15 +
+ res/values-cs/oblivios_app_drawer.xml         |  15 +
+ res/values-da/oblivios_app_drawer.xml         |  15 +
+ res/values-de/oblivios_app_drawer.xml         |  15 +
+ res/values-el/oblivios_app_drawer.xml         |  15 +
+ res/values-en-rAU/oblivios_app_drawer.xml     |  15 +
+ res/values-en-rCA/oblivios_app_drawer.xml     |  15 +
+ res/values-en-rGB/oblivios_app_drawer.xml     |  15 +
+ res/values-en-rIN/oblivios_app_drawer.xml     |  15 +
+ res/values-en-rXC/oblivios_app_drawer.xml     |  15 +
+ res/values-es-rUS/oblivios_app_drawer.xml     |  15 +
+ res/values-es/oblivios_app_drawer.xml         |  15 +
+ res/values-et/oblivios_app_drawer.xml         |  15 +
+ res/values-eu/oblivios_app_drawer.xml         |  15 +
+ res/values-fa/oblivios_app_drawer.xml         |  15 +
+ res/values-fi/oblivios_app_drawer.xml         |  15 +
+ res/values-fr-rCA/oblivios_app_drawer.xml     |  15 +
+ res/values-fr/oblivios_app_drawer.xml         |  15 +
+ res/values-gl/oblivios_app_drawer.xml         |  15 +
+ res/values-gu/oblivios_app_drawer.xml         |  15 +
+ res/values-hi/oblivios_app_drawer.xml         |  15 +
+ res/values-hr/oblivios_app_drawer.xml         |  15 +
+ res/values-hu/oblivios_app_drawer.xml         |  15 +
+ res/values-hy/oblivios_app_drawer.xml         |  15 +
+ res/values-in/oblivios_app_drawer.xml         |  15 +
+ res/values-is/oblivios_app_drawer.xml         |  15 +
+ res/values-it/oblivios_app_drawer.xml         |  15 +
+ res/values-iw/oblivios_app_drawer.xml         |  15 +
+ res/values-ja/oblivios_app_drawer.xml         |  15 +
+ res/values-ka/oblivios_app_drawer.xml         |  15 +
+ res/values-kk/oblivios_app_drawer.xml         |  15 +
+ res/values-km/oblivios_app_drawer.xml         |  15 +
+ res/values-kn/oblivios_app_drawer.xml         |  15 +
+ res/values-ko/oblivios_app_drawer.xml         |  15 +
+ res/values-ky/oblivios_app_drawer.xml         |  15 +
+ res/values-lo/oblivios_app_drawer.xml         |  15 +
+ res/values-lt/oblivios_app_drawer.xml         |  15 +
+ res/values-lv/oblivios_app_drawer.xml         |  15 +
+ res/values-mk/oblivios_app_drawer.xml         |  15 +
+ res/values-ml/oblivios_app_drawer.xml         |  15 +
+ res/values-mn/oblivios_app_drawer.xml         |  15 +
+ res/values-mr/oblivios_app_drawer.xml         |  15 +
+ res/values-ms/oblivios_app_drawer.xml         |  15 +
+ res/values-my/oblivios_app_drawer.xml         |  15 +
+ res/values-nb/oblivios_app_drawer.xml         |  15 +
+ res/values-ne/oblivios_app_drawer.xml         |  15 +
+ res/values-nl/oblivios_app_drawer.xml         |  15 +
+ res/values-or/oblivios_app_drawer.xml         |  15 +
+ res/values-pa/oblivios_app_drawer.xml         |  15 +
+ res/values-pl/oblivios_app_drawer.xml         |  15 +
+ res/values-pt-rPT/oblivios_app_drawer.xml     |  15 +
+ res/values-pt/oblivios_app_drawer.xml         |  15 +
+ res/values-ro/oblivios_app_drawer.xml         |  15 +
+ res/values-ru/oblivios_app_drawer.xml         |  15 +
+ res/values-si/oblivios_app_drawer.xml         |  15 +
+ res/values-sk/oblivios_app_drawer.xml         |  15 +
+ res/values-sl/oblivios_app_drawer.xml         |  15 +
+ res/values-sq/oblivios_app_drawer.xml         |  15 +
+ res/values-sr/oblivios_app_drawer.xml         |  15 +
+ res/values-sv/oblivios_app_drawer.xml         |  15 +
+ res/values-sw/oblivios_app_drawer.xml         |  15 +
+ res/values-ta/oblivios_app_drawer.xml         |  15 +
+ res/values-te/oblivios_app_drawer.xml         |  15 +
+ res/values-th/oblivios_app_drawer.xml         |  15 +
+ res/values-tl/oblivios_app_drawer.xml         |  15 +
+ res/values-tr/oblivios_app_drawer.xml         |  15 +
+ res/values-uk/oblivios_app_drawer.xml         |  15 +
+ res/values-ur/oblivios_app_drawer.xml         |  15 +
+ res/values-uz/oblivios_app_drawer.xml         |  15 +
+ res/values-vi/oblivios_app_drawer.xml         |  15 +
+ res/values-zh-rCN/oblivios_app_drawer.xml     |  15 +
+ res/values-zh-rHK/oblivios_app_drawer.xml     |  15 +
+ res/values-zh-rTW/oblivios_app_drawer.xml     |  15 +
+ res/values-zu/oblivios_app_drawer.xml         |  15 +
+ res/values/oblivios_app_drawer.xml            |  56 +++
  .../launcher3/AbstractFloatingView.java       |   5 +-
- .../launcher3/allapps/AllAppsGridAdapter.java |  16 +-
+ .../launcher3/allapps/AllAppsGridAdapter.java |  20 +-
  .../allapps/AlphabeticalAppsList.java         |  58 ++-
  .../launcher3/allapps/BaseAllAppsAdapter.java |  18 +-
  .../launcher3/allapps/category/AppGrouper.kt  |  34 +-
  .../allapps/category/CategoryGroupSheet.kt    | 343 ++++++++++++++++++
- .../allapps/category/CategoryGroupView.kt     | 178 +++++++++
- .../allapps/category/CategoryGroups.kt        |  81 +++++
+ .../allapps/category/CategoryGroupView.kt     | 186 ++++++++++
+ .../allapps/category/CategoryGroups.kt        |  90 +++++
  .../allapps/category/AppGrouperTest.kt        |  57 ++-
- 11 files changed, 796 insertions(+), 38 deletions(-)
- create mode 100644 res/layout/category_group_icon.xml
- create mode 100644 res/values/oblivios_app_drawer.xml
- create mode 100644 src/com/android/launcher3/allapps/category/CategoryGroupSheet.kt
- create mode 100644 src/com/android/launcher3/allapps/category/CategoryGroupView.kt
- create mode 100644 src/com/android/launcher3/allapps/category/CategoryGroups.kt
+ 95 files changed, 2097 insertions(+), 38 deletions(-)
 
 diff --git a/res/layout/category_group_icon.xml b/res/layout/category_group_icon.xml
 new file mode 100644
-index 0000000..3136877
+index 0000000000000000000000000000000000000000..313687711fa0a4e468cb650a8ee704827ab6d7b9
 --- /dev/null
 +++ b/res/layout/category_group_icon.xml
 @@ -0,0 +1,8 @@
@@ -77,12 +158,1776 @@ index 0000000..3136877
 +    android:id="@+id/icon"
 +    launcher:iconDisplay="all_apps"
 +    launcher:iconSizeOverride="@dimen/app_group_sheet_icon_size" />
+diff --git a/res/values-af/oblivios_app_drawer.xml b/res/values-af/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..075d48722a3a8a1c2ac8e93001caec5aff318fe1
+--- /dev/null
++++ b/res/values-af/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Media"</string>
++    <string name="app_group_system">"Stelsel"</string>
++    <string name="app_group_games">"Speletjies"</string>
++    <string name="app_group_social">"Sosiaal"</string>
++    <string name="app_group_news">"Nuus"</string>
++    <string name="app_group_productivity">"Produktiwiteit"</string>
++    <string name="app_group_accessibility">"Toeganklikheid"</string>
++    <string name="app_group_other">"Ander"</string>
++</resources>
+diff --git a/res/values-am/oblivios_app_drawer.xml b/res/values-am/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..edbc081c2ed2b9a71c0b66b0b1393dd673876a8b
+--- /dev/null
++++ b/res/values-am/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"ሚዲያ"</string>
++    <string name="app_group_system">"ስርዓት"</string>
++    <string name="app_group_games">"ጨዋታዎች"</string>
++    <string name="app_group_social">"ማህበራዊ"</string>
++    <string name="app_group_news">"ዜና"</string>
++    <string name="app_group_productivity">"ውጤታማነት"</string>
++    <string name="app_group_accessibility">"ተደራሽነት"</string>
++    <string name="app_group_other">"ሌላ"</string>
++</resources>
+diff --git a/res/values-ar/oblivios_app_drawer.xml b/res/values-ar/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..df55b2b91764aa0ffd52b7425f42bdc4e3f45c0f
+--- /dev/null
++++ b/res/values-ar/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"الوسائط"</string>
++    <string name="app_group_system">"النظام"</string>
++    <string name="app_group_games">"الألعاب"</string>
++    <string name="app_group_social">"التواصل الاجتماعي"</string>
++    <string name="app_group_news">"الأخبار"</string>
++    <string name="app_group_productivity">"الإنتاجية"</string>
++    <string name="app_group_accessibility">"أدوات تسهيل الاستخدام"</string>
++    <string name="app_group_other">"غير ذلك"</string>
++</resources>
+diff --git a/res/values-as/oblivios_app_drawer.xml b/res/values-as/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..b13bf417f14b03af3b816fd55493dac54a8a2e28
+--- /dev/null
++++ b/res/values-as/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"মিডিয়া"</string>
++    <string name="app_group_system">"ছিষ্টেম"</string>
++    <string name="app_group_games">"গেম"</string>
++    <string name="app_group_social">"সামাজিক"</string>
++    <string name="app_group_news">"বাতৰি"</string>
++    <string name="app_group_productivity">"উৎপাদনশীলতা"</string>
++    <string name="app_group_accessibility">"সাধ্য সুবিধা"</string>
++    <string name="app_group_other">"অন্য"</string>
++</resources>
+diff --git a/res/values-az/oblivios_app_drawer.xml b/res/values-az/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..a30cca66da145080e64f0750b081de58355a9c25
+--- /dev/null
++++ b/res/values-az/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Media"</string>
++    <string name="app_group_system">"Sistem"</string>
++    <string name="app_group_games">"Oyunlar"</string>
++    <string name="app_group_social">"Sosial"</string>
++    <string name="app_group_news">"Xəbərlər"</string>
++    <string name="app_group_productivity">"Məhsuldarlıq"</string>
++    <string name="app_group_accessibility">"Əlçatımlılıq"</string>
++    <string name="app_group_other">"Digər"</string>
++</resources>
+diff --git a/res/values-b+sr+Latn/oblivios_app_drawer.xml b/res/values-b+sr+Latn/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..f52e9d22dd95c954f4d831f5c6a7443506abe132
+--- /dev/null
++++ b/res/values-b+sr+Latn/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Mediji"</string>
++    <string name="app_group_system">"Sistem"</string>
++    <string name="app_group_games">"Igre"</string>
++    <string name="app_group_social">"Društvene mreže"</string>
++    <string name="app_group_news">"Vesti"</string>
++    <string name="app_group_productivity">"Produktivnost"</string>
++    <string name="app_group_accessibility">"Pristupačnost"</string>
++    <string name="app_group_other">"Drugo"</string>
++</resources>
+diff --git a/res/values-be/oblivios_app_drawer.xml b/res/values-be/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..5716516fd47b1c90ac71d4acad86b11a676bb870
+--- /dev/null
++++ b/res/values-be/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Мультымедыя"</string>
++    <string name="app_group_system">"Сістэма"</string>
++    <string name="app_group_games">"Гульні"</string>
++    <string name="app_group_social">"Сацыяльныя сеткі"</string>
++    <string name="app_group_news">"Навіны"</string>
++    <string name="app_group_productivity">"Прадукцыйнасць"</string>
++    <string name="app_group_accessibility">"Спецыяльныя магчымасці"</string>
++    <string name="app_group_other">"Іншае"</string>
++</resources>
+diff --git a/res/values-bg/oblivios_app_drawer.xml b/res/values-bg/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..d83ad80af319b0241aa1a28612a6a5cfb868cc21
+--- /dev/null
++++ b/res/values-bg/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Мултимедия"</string>
++    <string name="app_group_system">"Системни"</string>
++    <string name="app_group_games">"Игри"</string>
++    <string name="app_group_social">"Социални мрежи"</string>
++    <string name="app_group_news">"Новини"</string>
++    <string name="app_group_productivity">"Производителност"</string>
++    <string name="app_group_accessibility">"Достъпност"</string>
++    <string name="app_group_other">"Друго"</string>
++</resources>
+diff --git a/res/values-bn/oblivios_app_drawer.xml b/res/values-bn/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..f00757c45a0d6d7e2fb5cdc66b01b6ab5e43d87a
+--- /dev/null
++++ b/res/values-bn/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"মিডিয়া"</string>
++    <string name="app_group_system">"সিস্টেম"</string>
++    <string name="app_group_games">"গেম"</string>
++    <string name="app_group_social">"সোশ্যাল"</string>
++    <string name="app_group_news">"খবর"</string>
++    <string name="app_group_productivity">"উৎপাদনশীলতা"</string>
++    <string name="app_group_accessibility">"অ্যাক্সেসিবিলিটি"</string>
++    <string name="app_group_other">"অন্য"</string>
++</resources>
+diff --git a/res/values-bs/oblivios_app_drawer.xml b/res/values-bs/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..a6976fc71b35b4d6ccf7c4fbe37fa05678c3bb27
+--- /dev/null
++++ b/res/values-bs/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Mediji"</string>
++    <string name="app_group_system">"Sistem"</string>
++    <string name="app_group_games">"Igre"</string>
++    <string name="app_group_social">"Društveni mediji"</string>
++    <string name="app_group_news">"Vijesti"</string>
++    <string name="app_group_productivity">"Produktivnost"</string>
++    <string name="app_group_accessibility">"Pristupačnost"</string>
++    <string name="app_group_other">"Drugo"</string>
++</resources>
+diff --git a/res/values-ca/oblivios_app_drawer.xml b/res/values-ca/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..57c89b57f07b71be1a78158b449ef68eb9256527
+--- /dev/null
++++ b/res/values-ca/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Multimèdia"</string>
++    <string name="app_group_system">"Sistema"</string>
++    <string name="app_group_games">"Jocs"</string>
++    <string name="app_group_social">"Social"</string>
++    <string name="app_group_news">"Notícies"</string>
++    <string name="app_group_productivity">"Productivitat"</string>
++    <string name="app_group_accessibility">"Accessibilitat"</string>
++    <string name="app_group_other">"Altres"</string>
++</resources>
+diff --git a/res/values-cs/oblivios_app_drawer.xml b/res/values-cs/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..ed8fa2b4eb1900e1941ab5d7c34921622950b05a
+--- /dev/null
++++ b/res/values-cs/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Média"</string>
++    <string name="app_group_system">"Systém"</string>
++    <string name="app_group_games">"Hry"</string>
++    <string name="app_group_social">"Sociální sítě"</string>
++    <string name="app_group_news">"Zprávy"</string>
++    <string name="app_group_productivity">"Produktivita"</string>
++    <string name="app_group_accessibility">"Přístupnost"</string>
++    <string name="app_group_other">"Jiné"</string>
++</resources>
+diff --git a/res/values-da/oblivios_app_drawer.xml b/res/values-da/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..610d8b2f16ec953badfb770c8ab7e5ab2478d019
+--- /dev/null
++++ b/res/values-da/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Medie"</string>
++    <string name="app_group_system">"System"</string>
++    <string name="app_group_games">"Spil"</string>
++    <string name="app_group_social">"Socialt"</string>
++    <string name="app_group_news">"Nyheder"</string>
++    <string name="app_group_productivity">"Produktivitet"</string>
++    <string name="app_group_accessibility">"Hjælpefunktioner"</string>
++    <string name="app_group_other">"Andet"</string>
++</resources>
+diff --git a/res/values-de/oblivios_app_drawer.xml b/res/values-de/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..eb8a0d4fdb48b526f427ce0b754fcf5df222b170
+--- /dev/null
++++ b/res/values-de/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Medien"</string>
++    <string name="app_group_system">"System"</string>
++    <string name="app_group_games">"Spiele"</string>
++    <string name="app_group_social">"Soziale Netzwerke"</string>
++    <string name="app_group_news">"Aktuelles"</string>
++    <string name="app_group_productivity">"Effizienz"</string>
++    <string name="app_group_accessibility">"Bedienungshilfen"</string>
++    <string name="app_group_other">"Sonstiges"</string>
++</resources>
+diff --git a/res/values-el/oblivios_app_drawer.xml b/res/values-el/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..85a2445fd1476a822dda8bb6f6ef1705f43350e0
+--- /dev/null
++++ b/res/values-el/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Μέσα"</string>
++    <string name="app_group_system">"Σύστημα"</string>
++    <string name="app_group_games">"Παιχνίδια"</string>
++    <string name="app_group_social">"Κοινωνικά δίκτυα"</string>
++    <string name="app_group_news">"Ειδήσεις"</string>
++    <string name="app_group_productivity">"Παραγωγικότητα"</string>
++    <string name="app_group_accessibility">"Προσβασιμότητα"</string>
++    <string name="app_group_other">"Άλλο"</string>
++</resources>
+diff --git a/res/values-en-rAU/oblivios_app_drawer.xml b/res/values-en-rAU/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..c23a373c18e1eedf3e2bc0430044f7264e6e68fc
+--- /dev/null
++++ b/res/values-en-rAU/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Media"</string>
++    <string name="app_group_system">"System"</string>
++    <string name="app_group_games">"Games"</string>
++    <string name="app_group_social">"Social"</string>
++    <string name="app_group_news">"News"</string>
++    <string name="app_group_productivity">"Productivity"</string>
++    <string name="app_group_accessibility">"Accessibility"</string>
++    <string name="app_group_other">"Other"</string>
++</resources>
+diff --git a/res/values-en-rCA/oblivios_app_drawer.xml b/res/values-en-rCA/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..c23a373c18e1eedf3e2bc0430044f7264e6e68fc
+--- /dev/null
++++ b/res/values-en-rCA/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Media"</string>
++    <string name="app_group_system">"System"</string>
++    <string name="app_group_games">"Games"</string>
++    <string name="app_group_social">"Social"</string>
++    <string name="app_group_news">"News"</string>
++    <string name="app_group_productivity">"Productivity"</string>
++    <string name="app_group_accessibility">"Accessibility"</string>
++    <string name="app_group_other">"Other"</string>
++</resources>
+diff --git a/res/values-en-rGB/oblivios_app_drawer.xml b/res/values-en-rGB/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..c23a373c18e1eedf3e2bc0430044f7264e6e68fc
+--- /dev/null
++++ b/res/values-en-rGB/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Media"</string>
++    <string name="app_group_system">"System"</string>
++    <string name="app_group_games">"Games"</string>
++    <string name="app_group_social">"Social"</string>
++    <string name="app_group_news">"News"</string>
++    <string name="app_group_productivity">"Productivity"</string>
++    <string name="app_group_accessibility">"Accessibility"</string>
++    <string name="app_group_other">"Other"</string>
++</resources>
+diff --git a/res/values-en-rIN/oblivios_app_drawer.xml b/res/values-en-rIN/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..c23a373c18e1eedf3e2bc0430044f7264e6e68fc
+--- /dev/null
++++ b/res/values-en-rIN/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Media"</string>
++    <string name="app_group_system">"System"</string>
++    <string name="app_group_games">"Games"</string>
++    <string name="app_group_social">"Social"</string>
++    <string name="app_group_news">"News"</string>
++    <string name="app_group_productivity">"Productivity"</string>
++    <string name="app_group_accessibility">"Accessibility"</string>
++    <string name="app_group_other">"Other"</string>
++</resources>
+diff --git a/res/values-en-rXC/oblivios_app_drawer.xml b/res/values-en-rXC/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..1cf9880cd4838099cbc94227bdada91e8053a41b
+--- /dev/null
++++ b/res/values-en-rXC/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"‎‏‎‎‎‎‎‏‎‏‏‏‎‎‎‎‎‎‏‎‎‏‎‎‎‎‏‏‏‏‏‎‏‏‏‎‎‎‎‎‏‏‏‏‏‎‎‏‏‎‎‏‏‏‎‏‎‎‏‏‎‎‏‏‎‎‎‎‏‏‏‎‎‏‎‏‏‎‏‎‎‎‎‏‎‏‎‎‎‎‎‏‎‏‎Media‎‏‎‎‏‎"</string>
++    <string name="app_group_system">"‎‏‎‎‎‎‎‏‎‏‏‏‎‎‎‎‎‎‏‎‎‏‎‎‎‏‎‏‏‏‏‎‏‏‎‏‏‏‎‎‎‏‏‏‎‏‎‎‎‏‏‎‏‎‎‏‎‎‏‎‏‏‎‎‎‎‏‏‎‏‎‏‎‏‎‎‎‏‎‏‏‎‎‏‎‏‎‎‏‏‎‎‏‎‎System‎‏‎‎‏‎"</string>
++    <string name="app_group_games">"‎‏‎‎‎‎‎‏‎‏‏‏‎‎‎‎‎‎‏‎‎‏‎‎‎‎‏‏‏‏‏‏‎‏‏‏‏‏‎‏‏‏‎‏‏‎‎‏‏‎‎‎‏‎‏‎‏‏‏‏‏‏‏‎‎‏‎‏‏‏‏‏‏‏‎‎‏‎‎‎‎‎‏‏‏‏‏‏‎‏‏‎‏‏‎‎Games‎‏‎‎‏‎"</string>
++    <string name="app_group_social">"‎‏‎‎‎‎‎‏‎‏‏‏‎‎‎‎‎‎‏‎‎‏‎‎‎‎‏‏‏‏‎‎‏‏‎‏‏‏‏‎‏‎‎‏‏‎‏‏‏‏‏‎‎‏‏‏‏‎‎‏‎‏‏‎‏‏‏‏‎‎‏‎‎‎‏‎‏‎‎‏‎‎‏‏‏‎‏‎‎‏‎Social‎‏‎‎‏‎"</string>
++    <string name="app_group_news">"‎‏‎‎‎‎‎‏‎‏‏‏‎‎‎‎‎‎‏‎‎‏‎‎‎‎‏‏‏‏‏‏‎‏‏‏‎‏‏‏‎‏‎‏‏‎‎‎‏‏‏‎‎‏‎‎‏‎‏‎‏‎‏‎‏‏‎‎‎‎‎‎‏‏‏‎‎‏‎‎‏‏‏‏‏‎‎‎‎‏‎‏‏‏‏‎News‎‏‎‎‏‎"</string>
++    <string name="app_group_productivity">"‎‏‎‎‎‎‎‏‎‏‏‏‎‎‎‎‎‎‏‎‎‏‎‎‎‎‏‏‏‏‏‎‏‏‏‎‎‏‏‎‎‏‏‎‎‎‏‎‏‏‎‏‎‎‏‎‏‎‏‏‎‏‎‎‎‏‏‏‎‏‏‎‏‏‏‏‏‎‎‎‎‏‏‎‏‎‎‏‏‏‏‎‏‏‎Productivity‎‏‎‎‏‎"</string>
++    <string name="app_group_accessibility">"‎‏‎‎‎‎‎‏‎‏‏‏‎‎‎‎‎‎‏‎‎‏‎‎‎‎‏‏‏‏‏‏‏‏‎‏‏‏‎‎‎‎‏‏‎‎‏‎‏‎‎‎‎‏‏‏‏‎‏‏‎‏‎‎‎‎‎‏‎‏‎‏‎‏‏‏‎‎‎‏‏‏‎‏‎‏‎‏‎‏‏‎‎‎‏‏‎Accessibility‎‏‎‎‏‎"</string>
++    <string name="app_group_other">"‎‏‎‎‎‎‎‏‎‏‏‏‎‎‎‎‎‎‏‎‎‏‎‎‎‎‏‏‏‏‏‏‎‏‏‎‎‏‏‎‏‏‏‏‏‎‏‏‏‏‏‎‏‏‏‏‏‎‏‎‎‎‏‏‎‎‎‏‏‎‏‏‏‎‏‏‎‎‏‏‎‏‎‏‏‏‏‏‏‎‎‎‎‎‏‎Other‎‏‎‎‏‎"</string>
++</resources>
+diff --git a/res/values-es-rUS/oblivios_app_drawer.xml b/res/values-es-rUS/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..22962a1803b9b58a72edd91b5accc7c48ab2185b
+--- /dev/null
++++ b/res/values-es-rUS/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Contenido multimedia"</string>
++    <string name="app_group_system">"Sistema"</string>
++    <string name="app_group_games">"Juegos"</string>
++    <string name="app_group_social">"Redes sociales"</string>
++    <string name="app_group_news">"Noticias"</string>
++    <string name="app_group_productivity">"Productividad"</string>
++    <string name="app_group_accessibility">"Accesibilidad"</string>
++    <string name="app_group_other">"Otro"</string>
++</resources>
+diff --git a/res/values-es/oblivios_app_drawer.xml b/res/values-es/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..bb3073e5d0cc146e8ed3fafc69739c13a8d15261
+--- /dev/null
++++ b/res/values-es/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Multimedia"</string>
++    <string name="app_group_system">"Sistema"</string>
++    <string name="app_group_games">"Juegos"</string>
++    <string name="app_group_social">"Social"</string>
++    <string name="app_group_news">"Noticias"</string>
++    <string name="app_group_productivity">"Productividad"</string>
++    <string name="app_group_accessibility">"Accesibilidad"</string>
++    <string name="app_group_other">"Otro"</string>
++</resources>
+diff --git a/res/values-et/oblivios_app_drawer.xml b/res/values-et/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..d44cc92543a4d983654c0c78805bf52747d5d812
+--- /dev/null
++++ b/res/values-et/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Meedia"</string>
++    <string name="app_group_system">"Süsteem"</string>
++    <string name="app_group_games">"Mängud"</string>
++    <string name="app_group_social">"Suhtlus"</string>
++    <string name="app_group_news">"Uudised"</string>
++    <string name="app_group_productivity">"Produktiivsus"</string>
++    <string name="app_group_accessibility">"Juurdepääsetavus"</string>
++    <string name="app_group_other">"Muu"</string>
++</resources>
+diff --git a/res/values-eu/oblivios_app_drawer.xml b/res/values-eu/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..3f1c9285b204bd0001c37b4563e310c43b436e9c
+--- /dev/null
++++ b/res/values-eu/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Multimedia-edukia"</string>
++    <string name="app_group_system">"Sistema"</string>
++    <string name="app_group_games">"Jokoak"</string>
++    <string name="app_group_social">"Sare sozialak"</string>
++    <string name="app_group_news">"Albisteak"</string>
++    <string name="app_group_productivity">"Produktibitatea"</string>
++    <string name="app_group_accessibility">"Erabilerraztasuna"</string>
++    <string name="app_group_other">"Beste bat"</string>
++</resources>
+diff --git a/res/values-fa/oblivios_app_drawer.xml b/res/values-fa/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..ea91464b6e85998ebd081e55358c113d47e30e88
+--- /dev/null
++++ b/res/values-fa/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"رسانه"</string>
++    <string name="app_group_system">"سیستم"</string>
++    <string name="app_group_games">"بازی"</string>
++    <string name="app_group_social">"اجتماعی"</string>
++    <string name="app_group_news">"اخبار"</string>
++    <string name="app_group_productivity">"بهره‌وری"</string>
++    <string name="app_group_accessibility">"دسترس‌پذیری"</string>
++    <string name="app_group_other">"غیره"</string>
++</resources>
+diff --git a/res/values-fi/oblivios_app_drawer.xml b/res/values-fi/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..83cbe049d335988f6d48e336eea7d263e8ea21d6
+--- /dev/null
++++ b/res/values-fi/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Media"</string>
++    <string name="app_group_system">"Järjestelmä"</string>
++    <string name="app_group_games">"Pelit"</string>
++    <string name="app_group_social">"Some"</string>
++    <string name="app_group_news">"Uutiset"</string>
++    <string name="app_group_productivity">"Tuottavuus"</string>
++    <string name="app_group_accessibility">"Esteettömyys"</string>
++    <string name="app_group_other">"Muu"</string>
++</resources>
+diff --git a/res/values-fr-rCA/oblivios_app_drawer.xml b/res/values-fr-rCA/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..bb97e6b17527214cfeeebd1684e6de3d624a6543
+--- /dev/null
++++ b/res/values-fr-rCA/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Commandes multimédias"</string>
++    <string name="app_group_system">"Système"</string>
++    <string name="app_group_games">"Jeux"</string>
++    <string name="app_group_social">"Médias sociaux"</string>
++    <string name="app_group_news">"Actualités"</string>
++    <string name="app_group_productivity">"Productivité"</string>
++    <string name="app_group_accessibility">"Accessibilité"</string>
++    <string name="app_group_other">"Autre"</string>
++</resources>
+diff --git a/res/values-fr/oblivios_app_drawer.xml b/res/values-fr/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..6e85e93988baeb9f7e3df16755b15b97dda07983
+--- /dev/null
++++ b/res/values-fr/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Multimédia"</string>
++    <string name="app_group_system">"Système"</string>
++    <string name="app_group_games">"Jeux"</string>
++    <string name="app_group_social">"Réseaux sociaux"</string>
++    <string name="app_group_news">"Actualités"</string>
++    <string name="app_group_productivity">"Productivité"</string>
++    <string name="app_group_accessibility">"Accessibilité"</string>
++    <string name="app_group_other">"Autre"</string>
++</resources>
+diff --git a/res/values-gl/oblivios_app_drawer.xml b/res/values-gl/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..e6cb07622f9ba3a9227b595d0201158ede246ce6
+--- /dev/null
++++ b/res/values-gl/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Multimedia"</string>
++    <string name="app_group_system">"Sistema"</string>
++    <string name="app_group_games">"Xogos"</string>
++    <string name="app_group_social">"Social"</string>
++    <string name="app_group_news">"Novidades"</string>
++    <string name="app_group_productivity">"Produtividade"</string>
++    <string name="app_group_accessibility">"Accesibilidade"</string>
++    <string name="app_group_other">"Outro"</string>
++</resources>
+diff --git a/res/values-gu/oblivios_app_drawer.xml b/res/values-gu/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..1680b37e5c022905c928fd1797ea6ab939ad4da2
+--- /dev/null
++++ b/res/values-gu/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"મીડિયા"</string>
++    <string name="app_group_system">"સિસ્ટમ"</string>
++    <string name="app_group_games">"રમતો"</string>
++    <string name="app_group_social">"સામાજિક"</string>
++    <string name="app_group_news">"ન્યૂઝ"</string>
++    <string name="app_group_productivity">"ઉત્પાદકતા"</string>
++    <string name="app_group_accessibility">"ઍક્સેસિબિલિટી"</string>
++    <string name="app_group_other">"અન્ય"</string>
++</resources>
+diff --git a/res/values-hi/oblivios_app_drawer.xml b/res/values-hi/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..47f5f41578d71f5b0ff3d7f18b04948931d131c6
+--- /dev/null
++++ b/res/values-hi/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"मीडिया"</string>
++    <string name="app_group_system">"सिस्‍टम"</string>
++    <string name="app_group_games">"गेम"</string>
++    <string name="app_group_social">"सोशल"</string>
++    <string name="app_group_news">"खबरें"</string>
++    <string name="app_group_productivity">"उत्पादकता"</string>
++    <string name="app_group_accessibility">"सुलभता"</string>
++    <string name="app_group_other">"दूसरी अनुमतियां"</string>
++</resources>
+diff --git a/res/values-hr/oblivios_app_drawer.xml b/res/values-hr/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..495a3e9a1f11ffeed2837a6550e52acec6a504af
+--- /dev/null
++++ b/res/values-hr/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Mediji"</string>
++    <string name="app_group_system">"Sustav"</string>
++    <string name="app_group_games">"Igre"</string>
++    <string name="app_group_social">"Društvene mreže"</string>
++    <string name="app_group_news">"Vijesti"</string>
++    <string name="app_group_productivity">"Produktivnost"</string>
++    <string name="app_group_accessibility">"Pristupačnost"</string>
++    <string name="app_group_other">"Drugo"</string>
++</resources>
+diff --git a/res/values-hu/oblivios_app_drawer.xml b/res/values-hu/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..6b0d7a8c72bb31285de061fdfc2027ef7fe1ef43
+--- /dev/null
++++ b/res/values-hu/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Média"</string>
++    <string name="app_group_system">"Rendszer"</string>
++    <string name="app_group_games">"Játékok"</string>
++    <string name="app_group_social">"Közösségi"</string>
++    <string name="app_group_news">"Hírek"</string>
++    <string name="app_group_productivity">"Irodai alkalmazások"</string>
++    <string name="app_group_accessibility">"Kisegítő alkalmazások"</string>
++    <string name="app_group_other">"Egyéb"</string>
++</resources>
+diff --git a/res/values-hy/oblivios_app_drawer.xml b/res/values-hy/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..d541d72b094b7596a892fe40dec046fb1656a0dc
+--- /dev/null
++++ b/res/values-hy/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Մեդիա"</string>
++    <string name="app_group_system">"Համակարգ"</string>
++    <string name="app_group_games">"Խաղեր"</string>
++    <string name="app_group_social">"Սոցցանցեր"</string>
++    <string name="app_group_news">"Նորություններ"</string>
++    <string name="app_group_productivity">"Արդյունավետություն"</string>
++    <string name="app_group_accessibility">"Հատուկ գործառույթներ"</string>
++    <string name="app_group_other">"Այլ"</string>
++</resources>
+diff --git a/res/values-in/oblivios_app_drawer.xml b/res/values-in/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..b7b357798a64fc88cdc098d8817088352fe62369
+--- /dev/null
++++ b/res/values-in/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Media"</string>
++    <string name="app_group_system">"Sistem"</string>
++    <string name="app_group_games">"Game"</string>
++    <string name="app_group_social">"Sosial"</string>
++    <string name="app_group_news">"Berita"</string>
++    <string name="app_group_productivity">"Produktivitas"</string>
++    <string name="app_group_accessibility">"Aksesibilitas"</string>
++    <string name="app_group_other">"Lainnya"</string>
++</resources>
+diff --git a/res/values-is/oblivios_app_drawer.xml b/res/values-is/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..6c0fc0d30777ef1ee55a865bd8b91d8d051bc61b
+--- /dev/null
++++ b/res/values-is/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Margmiðlunarefni"</string>
++    <string name="app_group_system">"Kerfi"</string>
++    <string name="app_group_games">"Leikir"</string>
++    <string name="app_group_social">"Samfélag"</string>
++    <string name="app_group_news">"Fréttir"</string>
++    <string name="app_group_productivity">"Aðstoð"</string>
++    <string name="app_group_accessibility">"Aðgengi"</string>
++    <string name="app_group_other">"Annað"</string>
++</resources>
+diff --git a/res/values-it/oblivios_app_drawer.xml b/res/values-it/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..fd0c764b68c66c3a0c807190dd916a8252b0419c
+--- /dev/null
++++ b/res/values-it/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Contenuti multimediali"</string>
++    <string name="app_group_system">"Sistema"</string>
++    <string name="app_group_games">"Giochi"</string>
++    <string name="app_group_social">"Social"</string>
++    <string name="app_group_news">"Novità"</string>
++    <string name="app_group_productivity">"Produttività"</string>
++    <string name="app_group_accessibility">"Accessibilità"</string>
++    <string name="app_group_other">"Altro"</string>
++</resources>
+diff --git a/res/values-iw/oblivios_app_drawer.xml b/res/values-iw/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..b1d45f4431031b6035b9e4b71f618e3e86bda0d5
+--- /dev/null
++++ b/res/values-iw/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"מדיה"</string>
++    <string name="app_group_system">"מערכת"</string>
++    <string name="app_group_games">"משחקים"</string>
++    <string name="app_group_social">"רשתות חברתיות"</string>
++    <string name="app_group_news">"חדשות"</string>
++    <string name="app_group_productivity">"פרודוקטיביות"</string>
++    <string name="app_group_accessibility">"נגישות"</string>
++    <string name="app_group_other">"אחר"</string>
++</resources>
+diff --git a/res/values-ja/oblivios_app_drawer.xml b/res/values-ja/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..f6fe47fe50942f500a648a720cb894e0be181121
+--- /dev/null
++++ b/res/values-ja/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"メディア"</string>
++    <string name="app_group_system">"システム"</string>
++    <string name="app_group_games">"ゲーム"</string>
++    <string name="app_group_social">"ソーシャル"</string>
++    <string name="app_group_news">"ニュース"</string>
++    <string name="app_group_productivity">"仕事効率化"</string>
++    <string name="app_group_accessibility">"ユーザー補助"</string>
++    <string name="app_group_other">"その他"</string>
++</resources>
+diff --git a/res/values-ka/oblivios_app_drawer.xml b/res/values-ka/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..4ddc70d95f47a81c41f3a5f196d9f7fb9182fbe4
+--- /dev/null
++++ b/res/values-ka/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"მედია"</string>
++    <string name="app_group_system">"სისტემა"</string>
++    <string name="app_group_games">"თამაშები"</string>
++    <string name="app_group_social">"სოციალური ქსელები"</string>
++    <string name="app_group_news">"ახალი ამბები"</string>
++    <string name="app_group_productivity">"პროდუქტიულობა"</string>
++    <string name="app_group_accessibility">"მარტივი წვდომა"</string>
++    <string name="app_group_other">"სხვა"</string>
++</resources>
+diff --git a/res/values-kk/oblivios_app_drawer.xml b/res/values-kk/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..00ddfcb79283c25956b2ae9dbc4ac6db882186ab
+--- /dev/null
++++ b/res/values-kk/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Мультимедиа"</string>
++    <string name="app_group_system">"Жүйе"</string>
++    <string name="app_group_games">"Ойындар"</string>
++    <string name="app_group_social">"Әлеуметтік желі"</string>
++    <string name="app_group_news">"Жаңалықтар"</string>
++    <string name="app_group_productivity">"Өнімділік"</string>
++    <string name="app_group_accessibility">"Арнайы мүмкіндіктер"</string>
++    <string name="app_group_other">"Басқа"</string>
++</resources>
+diff --git a/res/values-km/oblivios_app_drawer.xml b/res/values-km/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..ddff2484b99883e92f72b804e142f94e728aa2e3
+--- /dev/null
++++ b/res/values-km/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"មេឌៀ"</string>
++    <string name="app_group_system">"ប្រព័ន្ធ"</string>
++    <string name="app_group_games">"ហ្គេម"</string>
++    <string name="app_group_social">"សង្គម"</string>
++    <string name="app_group_news">"ព័ត៌មាន"</string>
++    <string name="app_group_productivity">"ផលិត​ភាព"</string>
++    <string name="app_group_accessibility">"ភាពងាយស្រួល"</string>
++    <string name="app_group_other">"ផ្សេងៗ"</string>
++</resources>
+diff --git a/res/values-kn/oblivios_app_drawer.xml b/res/values-kn/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..27643493867e34c5a8c48f7ceabdfb0fb8604b89
+--- /dev/null
++++ b/res/values-kn/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"ಮಾಧ್ಯಮ"</string>
++    <string name="app_group_system">"ಸಿಸ್ಟಂ"</string>
++    <string name="app_group_games">"ಗೇಮ್‌ಗಳು"</string>
++    <string name="app_group_social">"ಸಾಮಾಜಿಕ"</string>
++    <string name="app_group_news">"ಸುದ್ದಿ"</string>
++    <string name="app_group_productivity">"ಉತ್ಪಾದಕತೆ"</string>
++    <string name="app_group_accessibility">"ಆ್ಯಕ್ಸೆಸಿಬಿಲಿಟಿ"</string>
++    <string name="app_group_other">"ಇತರ"</string>
++</resources>
+diff --git a/res/values-ko/oblivios_app_drawer.xml b/res/values-ko/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..704279a3128328f2255731fb671e6cf61eb98990
+--- /dev/null
++++ b/res/values-ko/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"미디어"</string>
++    <string name="app_group_system">"시스템"</string>
++    <string name="app_group_games">"게임"</string>
++    <string name="app_group_social">"소셜"</string>
++    <string name="app_group_news">"뉴스"</string>
++    <string name="app_group_productivity">"생산성"</string>
++    <string name="app_group_accessibility">"접근성"</string>
++    <string name="app_group_other">"기타"</string>
++</resources>
+diff --git a/res/values-ky/oblivios_app_drawer.xml b/res/values-ky/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..156155040358b6bce65a5b8ac16bfd167bc84cf4
+--- /dev/null
++++ b/res/values-ky/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Медиа"</string>
++    <string name="app_group_system">"Система"</string>
++    <string name="app_group_games">"Оюндар"</string>
++    <string name="app_group_social">"Коомдук тармактар"</string>
++    <string name="app_group_news">"Жаңылыктар"</string>
++    <string name="app_group_productivity">"Майнаптуулук"</string>
++    <string name="app_group_accessibility">"Атайын мүмкүнчүлүктөр"</string>
++    <string name="app_group_other">"Башка"</string>
++</resources>
+diff --git a/res/values-lo/oblivios_app_drawer.xml b/res/values-lo/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..465584640f41e684346334ccde980362764806ee
+--- /dev/null
++++ b/res/values-lo/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"ມີເດຍ"</string>
++    <string name="app_group_system">"ລະບົບ"</string>
++    <string name="app_group_games">"ເກມ"</string>
++    <string name="app_group_social">"ສັງຄົມ"</string>
++    <string name="app_group_news">"ຂ່າວ"</string>
++    <string name="app_group_productivity">"ຜະລິດຕະພາບ"</string>
++    <string name="app_group_accessibility">"ການຊ່ວຍເຂົ້າເຖິງ"</string>
++    <string name="app_group_other">"ອື່ນໆ"</string>
++</resources>
+diff --git a/res/values-lt/oblivios_app_drawer.xml b/res/values-lt/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..3930b01d50b4f3adfb2b2bd4f92c9fb9f56b4825
+--- /dev/null
++++ b/res/values-lt/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Medija"</string>
++    <string name="app_group_system">"Sistema"</string>
++    <string name="app_group_games">"Žaidimai"</string>
++    <string name="app_group_social">"Socialiniai tinklai"</string>
++    <string name="app_group_news">"Naujienos"</string>
++    <string name="app_group_productivity">"Produktyvumas"</string>
++    <string name="app_group_accessibility">"Pritaikomumas"</string>
++    <string name="app_group_other">"Kita"</string>
++</resources>
+diff --git a/res/values-lv/oblivios_app_drawer.xml b/res/values-lv/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..635fa0c07bc0484787cdd31d601d3c98bede5042
+--- /dev/null
++++ b/res/values-lv/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Multivide"</string>
++    <string name="app_group_system">"Sistēma"</string>
++    <string name="app_group_games">"Spēles"</string>
++    <string name="app_group_social">"Sociālie tīkli"</string>
++    <string name="app_group_news">"Ziņas"</string>
++    <string name="app_group_productivity">"Produktivitāte"</string>
++    <string name="app_group_accessibility">"Pieejamība"</string>
++    <string name="app_group_other">"Cita"</string>
++</resources>
+diff --git a/res/values-mk/oblivios_app_drawer.xml b/res/values-mk/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..2cda2c20bc76d7777a1126f3dbdfddff3fb55d79
+--- /dev/null
++++ b/res/values-mk/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Аудиовизуелни содржини"</string>
++    <string name="app_group_system">"Систем"</string>
++    <string name="app_group_games">"Игри"</string>
++    <string name="app_group_social">"Друштвени"</string>
++    <string name="app_group_news">"Вести"</string>
++    <string name="app_group_productivity">"Продуктивност"</string>
++    <string name="app_group_accessibility">"Пристапност"</string>
++    <string name="app_group_other">"Друго"</string>
++</resources>
+diff --git a/res/values-ml/oblivios_app_drawer.xml b/res/values-ml/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..7a57c10449498bcacaf3ca72280329cd47dc4073
+--- /dev/null
++++ b/res/values-ml/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"മീഡിയ"</string>
++    <string name="app_group_system">"സിസ്റ്റം"</string>
++    <string name="app_group_games">"ഗെയിമുകള്‍"</string>
++    <string name="app_group_social">"സാമൂഹികം"</string>
++    <string name="app_group_news">"വാർത്തകൾ"</string>
++    <string name="app_group_productivity">"ഉല്‍‌പ്പാദനക്ഷമത"</string>
++    <string name="app_group_accessibility">"ഉപയോഗസഹായി"</string>
++    <string name="app_group_other">"മറ്റുള്ളവ"</string>
++</resources>
+diff --git a/res/values-mn/oblivios_app_drawer.xml b/res/values-mn/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..8ce7e0d2fc5f2d54815d8e48d25c6b218d609788
+--- /dev/null
++++ b/res/values-mn/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Медиа"</string>
++    <string name="app_group_system">"Систем"</string>
++    <string name="app_group_games">"Тоглоом"</string>
++    <string name="app_group_social">"Сошиал"</string>
++    <string name="app_group_news">"Мэдээ"</string>
++    <string name="app_group_productivity">"Бүтээмж"</string>
++    <string name="app_group_accessibility">"Хүртээмж"</string>
++    <string name="app_group_other">"Бусад"</string>
++</resources>
+diff --git a/res/values-mr/oblivios_app_drawer.xml b/res/values-mr/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..ac3d3e1c76b53ec1ab3d732fbc1c12c424f0f748
+--- /dev/null
++++ b/res/values-mr/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"मीडिया"</string>
++    <string name="app_group_system">"सिस्टीम"</string>
++    <string name="app_group_games">"गेम"</string>
++    <string name="app_group_social">"सोशल"</string>
++    <string name="app_group_news">"बातम्या"</string>
++    <string name="app_group_productivity">"उत्पादनक्षमता"</string>
++    <string name="app_group_accessibility">"अ‍ॅक्सेसिबिलिटी"</string>
++    <string name="app_group_other">"इतर"</string>
++</resources>
+diff --git a/res/values-ms/oblivios_app_drawer.xml b/res/values-ms/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..cb7a04403e7e18829383c27297fa8e68677cff39
+--- /dev/null
++++ b/res/values-ms/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Media"</string>
++    <string name="app_group_system">"Sistem"</string>
++    <string name="app_group_games">"Permainan"</string>
++    <string name="app_group_social">"Sosial"</string>
++    <string name="app_group_news">"Berita"</string>
++    <string name="app_group_productivity">"Produktiviti"</string>
++    <string name="app_group_accessibility">"Kebolehaksesan"</string>
++    <string name="app_group_other">"Lain-lain"</string>
++</resources>
+diff --git a/res/values-my/oblivios_app_drawer.xml b/res/values-my/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..77874d72681f3e10cae912cdc4fa49f27e5a1276
+--- /dev/null
++++ b/res/values-my/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"မီဒီယာ"</string>
++    <string name="app_group_system">"စနစ်"</string>
++    <string name="app_group_games">"ဂိမ်းများ"</string>
++    <string name="app_group_social">"လူမှုရေး"</string>
++    <string name="app_group_news">"သတင်း"</string>
++    <string name="app_group_productivity">"ထုတ်လုပ်နိုင်မှု"</string>
++    <string name="app_group_accessibility">"အများသုံးနိုင်မှု"</string>
++    <string name="app_group_other">"အခြား"</string>
++</resources>
+diff --git a/res/values-nb/oblivios_app_drawer.xml b/res/values-nb/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..c335fe53f0a566270a3a89b5fdc9821604b33c49
+--- /dev/null
++++ b/res/values-nb/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Medier"</string>
++    <string name="app_group_system">"System"</string>
++    <string name="app_group_games">"Spill"</string>
++    <string name="app_group_social">"Sosialt"</string>
++    <string name="app_group_news">"Nyheter"</string>
++    <string name="app_group_productivity">"Produktivitet"</string>
++    <string name="app_group_accessibility">"Tilgjengelighet"</string>
++    <string name="app_group_other">"Annet"</string>
++</resources>
+diff --git a/res/values-ne/oblivios_app_drawer.xml b/res/values-ne/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..34a9411b9e94cca9ce169528c4262c518f78fcf9
+--- /dev/null
++++ b/res/values-ne/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"मिडिया"</string>
++    <string name="app_group_system">"सिस्टम"</string>
++    <string name="app_group_games">"खेलहरू"</string>
++    <string name="app_group_social">"सोसल मिडिया"</string>
++    <string name="app_group_news">"समाचार"</string>
++    <string name="app_group_productivity">"उत्पादकत्व"</string>
++    <string name="app_group_accessibility">"एक्सेसिबिलिटी"</string>
++    <string name="app_group_other">"अन्य"</string>
++</resources>
+diff --git a/res/values-nl/oblivios_app_drawer.xml b/res/values-nl/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..50facd378cde6006bae614fc47ef10493515b36e
+--- /dev/null
++++ b/res/values-nl/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Media"</string>
++    <string name="app_group_system">"Systeem"</string>
++    <string name="app_group_games">"Games"</string>
++    <string name="app_group_social">"Sociaal"</string>
++    <string name="app_group_news">"Nieuws"</string>
++    <string name="app_group_productivity">"Productiviteit"</string>
++    <string name="app_group_accessibility">"Toe­gankelijk­heid"</string>
++    <string name="app_group_other">"Overig"</string>
++</resources>
+diff --git a/res/values-or/oblivios_app_drawer.xml b/res/values-or/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..2d8f4a46990bde2b84d3ccb0a528e7a1059fac09
+--- /dev/null
++++ b/res/values-or/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"ମିଡିଆ"</string>
++    <string name="app_group_system">"ସିଷ୍ଟମ"</string>
++    <string name="app_group_games">"ଗେମ୍‌"</string>
++    <string name="app_group_social">"ସୋସିଆଲ"</string>
++    <string name="app_group_news">"ନ୍ୟୁଜ"</string>
++    <string name="app_group_productivity">"ଉତ୍ପାଦକତା"</string>
++    <string name="app_group_accessibility">"ଆକ୍ସେସିବିଲିଟୀ"</string>
++    <string name="app_group_other">"ଅନ୍ୟ"</string>
++</resources>
+diff --git a/res/values-pa/oblivios_app_drawer.xml b/res/values-pa/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..56594b661813501d42c9dbb1e7756cd3a067b894
+--- /dev/null
++++ b/res/values-pa/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"ਮੀਡੀਆ"</string>
++    <string name="app_group_system">"ਸਿਸਟਮ"</string>
++    <string name="app_group_games">"ਗੇਮਾਂ"</string>
++    <string name="app_group_social">"ਸੋਸ਼ਲ ਐਪਾਂ"</string>
++    <string name="app_group_news">"ਖਬਰਾਂ"</string>
++    <string name="app_group_productivity">"ਉਤਪਾਦਕਤਾ"</string>
++    <string name="app_group_accessibility">"ਪਹੁੰਚਯੋਗਤਾ"</string>
++    <string name="app_group_other">"ਹੋਰ"</string>
++</resources>
+diff --git a/res/values-pl/oblivios_app_drawer.xml b/res/values-pl/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..b2acb6308a088c5acf9f382548ae6b3b4b9d07fe
+--- /dev/null
++++ b/res/values-pl/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Multimedia"</string>
++    <string name="app_group_system">"System"</string>
++    <string name="app_group_games">"Gry"</string>
++    <string name="app_group_social">"Społecznościowe"</string>
++    <string name="app_group_news">"Wiadomości"</string>
++    <string name="app_group_productivity">"Produktywność"</string>
++    <string name="app_group_accessibility">"Ułatwienia dostępu"</string>
++    <string name="app_group_other">"Inne"</string>
++</resources>
+diff --git a/res/values-pt-rPT/oblivios_app_drawer.xml b/res/values-pt-rPT/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..2a1f95f252a39e4fee36f3b32917edd2c9caa139
+--- /dev/null
++++ b/res/values-pt-rPT/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Multimédia"</string>
++    <string name="app_group_system">"Sistema"</string>
++    <string name="app_group_games">"Jogos"</string>
++    <string name="app_group_social">"Redes sociais"</string>
++    <string name="app_group_news">"Notícias"</string>
++    <string name="app_group_productivity">"Produtividade"</string>
++    <string name="app_group_accessibility">"Acessibilidade"</string>
++    <string name="app_group_other">"Outra"</string>
++</resources>
+diff --git a/res/values-pt/oblivios_app_drawer.xml b/res/values-pt/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..113bc4d57c72fb28e773325ea8f1e9ca5a2def83
+--- /dev/null
++++ b/res/values-pt/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Mídia"</string>
++    <string name="app_group_system">"Sistema"</string>
++    <string name="app_group_games">"Jogos"</string>
++    <string name="app_group_social">"Social"</string>
++    <string name="app_group_news">"Notícias"</string>
++    <string name="app_group_productivity">"Produtividade"</string>
++    <string name="app_group_accessibility">"Acessibilidade"</string>
++    <string name="app_group_other">"Outras"</string>
++</resources>
+diff --git a/res/values-ro/oblivios_app_drawer.xml b/res/values-ro/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..7aa16db36b13ae47bd4b5f8b4c51df1666ce82ac
+--- /dev/null
++++ b/res/values-ro/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Media"</string>
++    <string name="app_group_system">"Sistem"</string>
++    <string name="app_group_games">"Jocuri"</string>
++    <string name="app_group_social">"Rețele sociale"</string>
++    <string name="app_group_news">"Știri"</string>
++    <string name="app_group_productivity">"Productivitate"</string>
++    <string name="app_group_accessibility">"Accesibilitate"</string>
++    <string name="app_group_other">"Altele"</string>
++</resources>
+diff --git a/res/values-ru/oblivios_app_drawer.xml b/res/values-ru/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..260f0bf49f0b21d99843fa6a19dd37d68c6b1250
+--- /dev/null
++++ b/res/values-ru/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Мультимедиа"</string>
++    <string name="app_group_system">"Система"</string>
++    <string name="app_group_games">"Игры"</string>
++    <string name="app_group_social">"Общение"</string>
++    <string name="app_group_news">"Новости"</string>
++    <string name="app_group_productivity">"Работа"</string>
++    <string name="app_group_accessibility">"Специальные возможности"</string>
++    <string name="app_group_other">"Другое"</string>
++</resources>
+diff --git a/res/values-si/oblivios_app_drawer.xml b/res/values-si/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..6e359e831401baa0dd204742011e25bf09913132
+--- /dev/null
++++ b/res/values-si/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"මාධ්‍ය"</string>
++    <string name="app_group_system">"පද්ධතිය"</string>
++    <string name="app_group_games">"ක්‍රීඩා"</string>
++    <string name="app_group_social">"සමාජයීය"</string>
++    <string name="app_group_news">"පුවත්"</string>
++    <string name="app_group_productivity">"ඵලදායිතාව"</string>
++    <string name="app_group_accessibility">"ප්‍රවේශ්‍යතාව"</string>
++    <string name="app_group_other">"වෙනත්"</string>
++</resources>
+diff --git a/res/values-sk/oblivios_app_drawer.xml b/res/values-sk/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..f058b366bc9aa77925d4c81eef6829febce7df50
+--- /dev/null
++++ b/res/values-sk/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Médiá"</string>
++    <string name="app_group_system">"Systém"</string>
++    <string name="app_group_games">"Hry"</string>
++    <string name="app_group_social">"Sociálne siete"</string>
++    <string name="app_group_news">"Správy"</string>
++    <string name="app_group_productivity">"Kancelárske"</string>
++    <string name="app_group_accessibility">"Dostupnosť"</string>
++    <string name="app_group_other">"Iné"</string>
++</resources>
+diff --git a/res/values-sl/oblivios_app_drawer.xml b/res/values-sl/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..8276889374847a11b991d9d4a0680bf5e7c182c7
+--- /dev/null
++++ b/res/values-sl/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Predstavnost"</string>
++    <string name="app_group_system">"Sistem"</string>
++    <string name="app_group_games">"Igre"</string>
++    <string name="app_group_social">"Družbeno"</string>
++    <string name="app_group_news">"Novice"</string>
++    <string name="app_group_productivity">"Storilnost"</string>
++    <string name="app_group_accessibility">"Dostopnost"</string>
++    <string name="app_group_other">"Drugo"</string>
++</resources>
+diff --git a/res/values-sq/oblivios_app_drawer.xml b/res/values-sq/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..f759dca060b3b32814f296f950ba57b057c9b2fe
+--- /dev/null
++++ b/res/values-sq/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Media"</string>
++    <string name="app_group_system">"Sistemi"</string>
++    <string name="app_group_games">"Lojëra"</string>
++    <string name="app_group_social">"Sociale"</string>
++    <string name="app_group_news">"Lajme"</string>
++    <string name="app_group_productivity">"Produktivitet"</string>
++    <string name="app_group_accessibility">"Qasshmëria"</string>
++    <string name="app_group_other">"Tjetër"</string>
++</resources>
+diff --git a/res/values-sr/oblivios_app_drawer.xml b/res/values-sr/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..48aa80cfdfeef8217401f03031cb368581a12c1d
+--- /dev/null
++++ b/res/values-sr/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Медији"</string>
++    <string name="app_group_system">"Систем"</string>
++    <string name="app_group_games">"Игре"</string>
++    <string name="app_group_social">"Друштвене мреже"</string>
++    <string name="app_group_news">"Вести"</string>
++    <string name="app_group_productivity">"Продуктивност"</string>
++    <string name="app_group_accessibility">"Приступачност"</string>
++    <string name="app_group_other">"Друго"</string>
++</resources>
+diff --git a/res/values-sv/oblivios_app_drawer.xml b/res/values-sv/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..fcb12f9f77255c60de13babaac4aa0efe75780e8
+--- /dev/null
++++ b/res/values-sv/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Media"</string>
++    <string name="app_group_system">"System"</string>
++    <string name="app_group_games">"Spel"</string>
++    <string name="app_group_social">"Socialt"</string>
++    <string name="app_group_news">"Nyheter"</string>
++    <string name="app_group_productivity">"Produktivitet"</string>
++    <string name="app_group_accessibility">"Tillgänglighet"</string>
++    <string name="app_group_other">"Annat"</string>
++</resources>
+diff --git a/res/values-sw/oblivios_app_drawer.xml b/res/values-sw/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..c5b30fda7870fb0484f60a7f6c870db794a4e269
+--- /dev/null
++++ b/res/values-sw/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Maudhui"</string>
++    <string name="app_group_system">"Mfumo"</string>
++    <string name="app_group_games">"Michezo"</string>
++    <string name="app_group_social">"Mitandao ya Kijamii"</string>
++    <string name="app_group_news">"Habari"</string>
++    <string name="app_group_productivity">"Tija"</string>
++    <string name="app_group_accessibility">"Ufikivu"</string>
++    <string name="app_group_other">"Nyingine"</string>
++</resources>
+diff --git a/res/values-ta/oblivios_app_drawer.xml b/res/values-ta/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..6588a23e3e96d3f692b8eef0d2d840858a5c3c58
+--- /dev/null
++++ b/res/values-ta/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"மீடியா"</string>
++    <string name="app_group_system">"சிஸ்டம்"</string>
++    <string name="app_group_games">"கேம்ஸ்"</string>
++    <string name="app_group_social">"சமூகம்"</string>
++    <string name="app_group_news">"செய்திகள்"</string>
++    <string name="app_group_productivity">"உற்பத்தித்திறன்"</string>
++    <string name="app_group_accessibility">"மாற்றுத்திறன் வசதி"</string>
++    <string name="app_group_other">"மற்றவை"</string>
++</resources>
+diff --git a/res/values-te/oblivios_app_drawer.xml b/res/values-te/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..b1a9625b797bcc3d9b74da3c0bcd41ad0a07f676
+--- /dev/null
++++ b/res/values-te/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"మీడియా"</string>
++    <string name="app_group_system">"సిస్టమ్"</string>
++    <string name="app_group_games">"గేమ్‌లు"</string>
++    <string name="app_group_social">"సోషల్ మీడియా"</string>
++    <string name="app_group_news">"వార్తలు"</string>
++    <string name="app_group_productivity">"ఉత్పాదకత"</string>
++    <string name="app_group_accessibility">"యాక్సెసిబిలిటీ"</string>
++    <string name="app_group_other">"ఇతరం"</string>
++</resources>
+diff --git a/res/values-th/oblivios_app_drawer.xml b/res/values-th/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..0a6d994c5ddf7e6a0b6ce2efbacff1f5d8ee9c93
+--- /dev/null
++++ b/res/values-th/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"สื่อ"</string>
++    <string name="app_group_system">"ระบบ"</string>
++    <string name="app_group_games">"เกม"</string>
++    <string name="app_group_social">"โซเชียล"</string>
++    <string name="app_group_news">"ข่าว"</string>
++    <string name="app_group_productivity">"ประสิทธิภาพการทำงาน"</string>
++    <string name="app_group_accessibility">"การช่วยเหลือพิเศษ"</string>
++    <string name="app_group_other">"อื่นๆ"</string>
++</resources>
+diff --git a/res/values-tl/oblivios_app_drawer.xml b/res/values-tl/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..3e3c810c603b1fed682dc3b1d6a84018083678ba
+--- /dev/null
++++ b/res/values-tl/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Media"</string>
++    <string name="app_group_system">"System"</string>
++    <string name="app_group_games">"Mga Laro"</string>
++    <string name="app_group_social">"Social"</string>
++    <string name="app_group_news">"Balita"</string>
++    <string name="app_group_productivity">"Productivity"</string>
++    <string name="app_group_accessibility">"Pagiging Accessible"</string>
++    <string name="app_group_other">"Iba pa"</string>
++</resources>
+diff --git a/res/values-tr/oblivios_app_drawer.xml b/res/values-tr/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..5a98a38dddbdf0e373bb239a9970364d369a0f28
+--- /dev/null
++++ b/res/values-tr/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Medya"</string>
++    <string name="app_group_system">"Sistem"</string>
++    <string name="app_group_games">"Oyunlar"</string>
++    <string name="app_group_social">"Sosyal"</string>
++    <string name="app_group_news">"Haberler"</string>
++    <string name="app_group_productivity">"Verimlilik"</string>
++    <string name="app_group_accessibility">"Erişilebilirlik"</string>
++    <string name="app_group_other">"Diğer"</string>
++</resources>
+diff --git a/res/values-uk/oblivios_app_drawer.xml b/res/values-uk/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..4d445d1d03c71b2cba3cc48b221df2ee99840cc9
+--- /dev/null
++++ b/res/values-uk/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Медіа"</string>
++    <string name="app_group_system">"Система"</string>
++    <string name="app_group_games">"Ігри"</string>
++    <string name="app_group_social">"Соцмережі"</string>
++    <string name="app_group_news">"Новини"</string>
++    <string name="app_group_productivity">"Продуктивність"</string>
++    <string name="app_group_accessibility">"Доступність"</string>
++    <string name="app_group_other">"Інше"</string>
++</resources>
+diff --git a/res/values-ur/oblivios_app_drawer.xml b/res/values-ur/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..bab55b8286362ac0b4890d8149ff7e10ab9ced94
+--- /dev/null
++++ b/res/values-ur/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"میڈیا"</string>
++    <string name="app_group_system">"سسٹم"</string>
++    <string name="app_group_games">"گیمز"</string>
++    <string name="app_group_social">"سوشل"</string>
++    <string name="app_group_news">"خبریں"</string>
++    <string name="app_group_productivity">"پروڈکٹیوٹی"</string>
++    <string name="app_group_accessibility">"ایکسیسبیلٹی"</string>
++    <string name="app_group_other">"دیگر"</string>
++</resources>
+diff --git a/res/values-uz/oblivios_app_drawer.xml b/res/values-uz/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..36fc9b44afdcb1ca1daa44f2e9589ee9f463b394
+--- /dev/null
++++ b/res/values-uz/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Media"</string>
++    <string name="app_group_system">"Tizim"</string>
++    <string name="app_group_games">"O‘yinlar"</string>
++    <string name="app_group_social">"Ijtimoiy"</string>
++    <string name="app_group_news">"Yangiliklar"</string>
++    <string name="app_group_productivity">"Ish va unumdorlik"</string>
++    <string name="app_group_accessibility">"Qulayliklar"</string>
++    <string name="app_group_other">"Boshqa"</string>
++</resources>
+diff --git a/res/values-vi/oblivios_app_drawer.xml b/res/values-vi/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..7721ce063449f86241d0c4d8b6a2d5891957f51d
+--- /dev/null
++++ b/res/values-vi/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Nội dung nghe nhìn"</string>
++    <string name="app_group_system">"Hệ thống"</string>
++    <string name="app_group_games">"Trò chơi"</string>
++    <string name="app_group_social">"Mạng xã hội"</string>
++    <string name="app_group_news">"Tin tức"</string>
++    <string name="app_group_productivity">"Sản xuất"</string>
++    <string name="app_group_accessibility">"Hỗ trợ tiếp cận"</string>
++    <string name="app_group_other">"Khác"</string>
++</resources>
+diff --git a/res/values-zh-rCN/oblivios_app_drawer.xml b/res/values-zh-rCN/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..3cb2c1b273d54ea764471aa29241adeaeac5710e
+--- /dev/null
++++ b/res/values-zh-rCN/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"媒体"</string>
++    <string name="app_group_system">"系统"</string>
++    <string name="app_group_games">"游戏"</string>
++    <string name="app_group_social">"社交"</string>
++    <string name="app_group_news">"资讯"</string>
++    <string name="app_group_productivity">"办公"</string>
++    <string name="app_group_accessibility">"无障碍"</string>
++    <string name="app_group_other">"其他"</string>
++</resources>
+diff --git a/res/values-zh-rHK/oblivios_app_drawer.xml b/res/values-zh-rHK/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..5d9d14778c3bb5ab043d83d4e1c85d17311c8525
+--- /dev/null
++++ b/res/values-zh-rHK/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"媒體"</string>
++    <string name="app_group_system">"系統"</string>
++    <string name="app_group_games">"遊戲"</string>
++    <string name="app_group_social">"社交"</string>
++    <string name="app_group_news">"新聞"</string>
++    <string name="app_group_productivity">"生產力應用程式"</string>
++    <string name="app_group_accessibility">"無障礙功能"</string>
++    <string name="app_group_other">"其他"</string>
++</resources>
+diff --git a/res/values-zh-rTW/oblivios_app_drawer.xml b/res/values-zh-rTW/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..9394844f3ed913a4fe609902a70ca9f0e796d4c5
+--- /dev/null
++++ b/res/values-zh-rTW/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"媒體"</string>
++    <string name="app_group_system">"系統"</string>
++    <string name="app_group_games">"遊戲"</string>
++    <string name="app_group_social">"社群"</string>
++    <string name="app_group_news">"新聞"</string>
++    <string name="app_group_productivity">"工作效率"</string>
++    <string name="app_group_accessibility">"無障礙工具"</string>
++    <string name="app_group_other">"其他"</string>
++</resources>
+diff --git a/res/values-zu/oblivios_app_drawer.xml b/res/values-zu/oblivios_app_drawer.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..5f1b9215a435e7c8c143fe14096f2aa92a8da1f5
+--- /dev/null
++++ b/res/values-zu/oblivios_app_drawer.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Drawer group names, copied from AOSP's translations of SystemUI controls_media_title and
++     Settings header_category_system; the other
++     names from AOSP core res and PermissionController strings with the same English text. -->
++<resources>
++    <string name="app_group_media">"Imidiya"</string>
++    <string name="app_group_system">"Isistimu"</string>
++    <string name="app_group_games">"Amageyimu"</string>
++    <string name="app_group_social">"Imithombo yezokuxhumana"</string>
++    <string name="app_group_news">"Izindaba"</string>
++    <string name="app_group_productivity">"Ukukhiqiza"</string>
++    <string name="app_group_accessibility">"Ukufinyeleleka"</string>
++    <string name="app_group_other">"Okunye"</string>
++</resources>
 diff --git a/res/values/oblivios_app_drawer.xml b/res/values/oblivios_app_drawer.xml
 new file mode 100644
-index 0000000..098b3fd
+index 0000000000000000000000000000000000000000..384cce2943acab45a86dbdc139740ad94d3da7af
 --- /dev/null
 +++ b/res/values/oblivios_app_drawer.xml
-@@ -0,0 +1,36 @@
+@@ -0,0 +1,56 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
 +     Resources of the app drawer groups, in their own file so upstream resource files stay untouched. -->
@@ -92,6 +1937,26 @@ index 0000000..098b3fd
 +
 +    <!-- Name of the group that holds every preinstalled app. -->
 +    <string name="app_group_system">System</string>
++
++    <!-- Name of the group of games apps. -->
++    <string name="app_group_games">Games</string>
++
++    <!-- Name of the group of social apps. -->
++    <string name="app_group_social">Social</string>
++
++    <!-- Name of the group of news apps. -->
++    <string name="app_group_news">News</string>
++
++    <!-- Name of the group of maps apps. -->
++
++    <!-- Name of the group of productivity apps. -->
++    <string name="app_group_productivity">Productivity</string>
++
++    <!-- Name of the group of accessibility apps. -->
++    <string name="app_group_accessibility">Accessibility</string>
++
++    <!-- Name of the group of apps of no other group. -->
++    <string name="app_group_other">Other</string>
 +
 +    <!-- Id of the opened group card, so a device check can read its bounds. -->
 +    <item type="id" name="category_group_card" />
@@ -120,7 +1985,7 @@ index 0000000..098b3fd
 +    <dimen name="app_group_sheet_blur">22dp</dimen>
 +</resources>
 diff --git a/src/com/android/launcher3/AbstractFloatingView.java b/src/com/android/launcher3/AbstractFloatingView.java
-index ff46002..f5324e0 100644
+index ff46002473ad7a87dc9c522f5032682174f1b8a4..f5324e02b1e1c30fa80117478e92c0d3fa1b943b 100644
 --- a/src/com/android/launcher3/AbstractFloatingView.java
 +++ b/src/com/android/launcher3/AbstractFloatingView.java
 @@ -68,6 +68,7 @@ public abstract class AbstractFloatingView extends LinearLayout implements Touch
@@ -150,7 +2015,7 @@ index ff46002..f5324e0 100644
      // Type of popups which should be kept open during launcher rebind
      public static final int TYPE_REBIND_SAFE = TYPE_WIDGETS_BOTTOM_SHEET
 diff --git a/src/com/android/launcher3/allapps/AllAppsGridAdapter.java b/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
-index 705b1fb..67ed22b 100644
+index 705b1fb5b59bf3b22aeff54d1e8c26652468f924..92afe90509a7fa8f96abf1cb9f4b3077389c57e1 100644
 --- a/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
 +++ b/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
 @@ -151,6 +151,12 @@ public class AllAppsGridAdapter extends BaseAllAppsAdapter {
@@ -187,7 +2052,18 @@ index 705b1fb..67ed22b 100644
                      ? heightUntilLastPos
                      : (heightUntilLastPos + mCachedSizes.get(item.viewType));
          }
-@@ -238,6 +247,9 @@ public class AllAppsGridAdapter extends BaseAllAppsAdapter {
+@@ -217,6 +226,10 @@ public class AllAppsGridAdapter extends BaseAllAppsAdapter {
+                 totalSpans *= itemPerRow;
+             }
+         }
++        // oblivios (DRW-013): two category groups fill a row also with an odd column count.
++        if (totalSpans % CATEGORY_GROUPS_PER_ROW != 0) {
++            totalSpans *= CATEGORY_GROUPS_PER_ROW;
++        }
+         mGridLayoutMgr.setSpanCount(totalSpans);
+     }
+ 
+@@ -238,6 +251,9 @@ public class AllAppsGridAdapter extends BaseAllAppsAdapter {
                  return totalSpans;
              }
              int viewType = items.get(position).viewType;
@@ -198,7 +2074,7 @@ index 705b1fb..67ed22b 100644
                  return totalSpans / mAppsPerRow;
              } else {
 diff --git a/src/com/android/launcher3/allapps/AlphabeticalAppsList.java b/src/com/android/launcher3/allapps/AlphabeticalAppsList.java
-index 3d1963c..c8beb78 100644
+index 3d1963ca796aeedeaad2a9ec3a910b75acef1054..c8beb78dce3ad666388c1c09bbeedd6e3341f4d7 100644
 --- a/src/com/android/launcher3/allapps/AlphabeticalAppsList.java
 +++ b/src/com/android/launcher3/allapps/AlphabeticalAppsList.java
 @@ -27,6 +27,9 @@ import static com.android.launcher3.logging.StatsLogManager.LauncherEvent.LAUNCH
@@ -311,7 +2187,7 @@ index 3d1963c..c8beb78 100644
          String lastSectionName = null;
          boolean hasPrivateApps = false;
 diff --git a/src/com/android/launcher3/allapps/BaseAllAppsAdapter.java b/src/com/android/launcher3/allapps/BaseAllAppsAdapter.java
-index 53c0f36..e77c1f1 100644
+index 53c0f36aa41e346b41533a973c4f2a9d7597d224..e77c1f1cb0705c35070cba96294e7060d29394b6 100644
 --- a/src/com/android/launcher3/allapps/BaseAllAppsAdapter.java
 +++ b/src/com/android/launcher3/allapps/BaseAllAppsAdapter.java
 @@ -42,6 +42,8 @@ import com.android.launcher3.BubbleTextView;
@@ -361,7 +2237,7 @@ index 53c0f36..e77c1f1 100644
                  AppInfo info = mApps.getAdapterItems().get(position).itemInfo;
                  if (info != null) {
 diff --git a/src/com/android/launcher3/allapps/category/AppGrouper.kt b/src/com/android/launcher3/allapps/category/AppGrouper.kt
-index aeb21b5..e94db16 100644
+index aeb21b55dccfb22a67ff13b312e7ad9e845e1946..e94db16a8e1be116140472ddc52b022f1413112c 100644
 --- a/src/com/android/launcher3/allapps/category/AppGrouper.kt
 +++ b/src/com/android/launcher3/allapps/category/AppGrouper.kt
 @@ -28,6 +28,7 @@ enum class AppGroup {
@@ -433,7 +2309,7 @@ index aeb21b5..e94db16 100644
  }
 diff --git a/src/com/android/launcher3/allapps/category/CategoryGroupSheet.kt b/src/com/android/launcher3/allapps/category/CategoryGroupSheet.kt
 new file mode 100644
-index 0000000..cd764b2
+index 0000000000000000000000000000000000000000..cd764b2809a522d6dd22385971e3b46f93d6589d
 --- /dev/null
 +++ b/src/com/android/launcher3/allapps/category/CategoryGroupSheet.kt
 @@ -0,0 +1,343 @@
@@ -782,10 +2658,10 @@ index 0000000..cd764b2
 +}
 diff --git a/src/com/android/launcher3/allapps/category/CategoryGroupView.kt b/src/com/android/launcher3/allapps/category/CategoryGroupView.kt
 new file mode 100644
-index 0000000..8d14f60
+index 0000000000000000000000000000000000000000..235c4b24763fb66486c44b465795d3a44569b2ab
 --- /dev/null
 +++ b/src/com/android/launcher3/allapps/category/CategoryGroupView.kt
-@@ -0,0 +1,178 @@
+@@ -0,0 +1,186 @@
 +/*
 + * Copyright (C) 2026 ObliviOS
 + *
@@ -945,10 +2821,18 @@ index 0000000..8d14f60
 +            layoutIcons()
 +        }
 +
++        override fun onRtlPropertiesChanged(layoutDirection: Int) {
++            super.onRtlPropertiesChanged(layoutDirection)
++            layoutIcons()
++        }
++
 +        private fun layoutIcons() {
 +            val cell = (width - 2 * padding - gap) / 2
++            val rtl = layoutDirection == View.LAYOUT_DIRECTION_RTL
 +            icons.forEachIndexed { i, icon ->
-+                val left = padding + (i % 2) * (cell + gap)
++                // DRW-018: the block follows the layout direction, the first icon at its start.
++                val column = if (rtl) 1 - i % 2 else i % 2
++                val left = padding + column * (cell + gap)
 +                val top = padding + (i / 2) * (cell + gap)
 +                icon.setBounds(left, top, left + cell, top + cell)
 +            }
@@ -966,10 +2850,10 @@ index 0000000..8d14f60
 +}
 diff --git a/src/com/android/launcher3/allapps/category/CategoryGroups.kt b/src/com/android/launcher3/allapps/category/CategoryGroups.kt
 new file mode 100644
-index 0000000..28c2c86
+index 0000000000000000000000000000000000000000..c4bac8d8ac2c30dbfd27babcf7c8c96be5752e0a
 --- /dev/null
 +++ b/src/com/android/launcher3/allapps/category/CategoryGroups.kt
-@@ -0,0 +1,81 @@
+@@ -0,0 +1,90 @@
 +/*
 + * Copyright (C) 2026 ObliviOS
 + *
@@ -989,6 +2873,7 @@ index 0000000..28c2c86
 +package com.android.launcher3.allapps.category
 +
 +import android.content.Context
++import android.content.pm.ApplicationInfo
 +import com.android.launcher3.R
 +import com.android.launcher3.allapps.BaseAllAppsAdapter
 +import com.android.launcher3.model.data.AppInfo
@@ -1016,18 +2901,26 @@ index 0000000..28c2c86
 +/** Builds the drawer group items: grouping, localized titles, cards sorted by title, Other last. */
 +object CategoryGroups {
 +
++    /** Maps takes the platform's name of the category, "Maps & Navigation" in every language. */
 +    @JvmStatic
-+    fun titleRes(group: AppGroup): Int =
++    fun title(context: Context, group: AppGroup): String =
++        if (group == AppGroup.MAPS) {
++            ApplicationInfo.getCategoryTitle(context, ApplicationInfo.CATEGORY_MAPS).toString()
++        } else {
++            context.getString(titleRes(group))
++        }
++
++    private fun titleRes(group: AppGroup): Int =
 +        when (group) {
-+            AppGroup.GAMES -> R.string.topic_category_games
++            AppGroup.GAMES -> R.string.app_group_games
 +            AppGroup.MEDIA -> R.string.app_group_media
-+            AppGroup.SOCIAL -> R.string.topic_category_social
-+            AppGroup.NEWS -> R.string.topic_category_news
-+            AppGroup.MAPS -> R.string.topic_category_maps
-+            AppGroup.PRODUCTIVITY -> R.string.topic_category_productivity
-+            AppGroup.ACCESSIBILITY -> R.string.topic_category_accessibility
++            AppGroup.SOCIAL -> R.string.app_group_social
++            AppGroup.NEWS -> R.string.app_group_news
++            AppGroup.MAPS -> error("named by the platform")
++            AppGroup.PRODUCTIVITY -> R.string.app_group_productivity
++            AppGroup.ACCESSIBILITY -> R.string.app_group_accessibility
 +            AppGroup.SYSTEM -> R.string.app_group_system
-+            AppGroup.OTHER -> R.string.topic_category_other
++            AppGroup.OTHER -> R.string.app_group_other
 +        }
 +
 +    @JvmStatic
@@ -1040,7 +2933,7 @@ index 0000000..28c2c86
 +        return AppGrouper.group(apps, categoryOf) {
 +                (it.runtimeStatusFlags and ItemInfoWithIcon.FLAG_SYSTEM_YES) != 0
 +            }
-+            .map { CategoryGroupItem(it.group, context.getString(titleRes(it.group)), it.apps) }
++            .map { CategoryGroupItem(it.group, title(context, it.group), it.apps) }
 +            .sortedWith(
 +                compareBy<CategoryGroupItem> { it.group == AppGroup.OTHER }
 +                    .thenComparator { a, b -> collator.compare(a.title, b.title) }
@@ -1052,7 +2945,7 @@ index 0000000..28c2c86
 +    }
 +}
 diff --git a/tests/multivalentTests/src/com/android/launcher3/allapps/category/AppGrouperTest.kt b/tests/multivalentTests/src/com/android/launcher3/allapps/category/AppGrouperTest.kt
-index b0c0a11..82ab479 100644
+index b0c0a11cbc9f44e9e5ec64ff21c530fb3a17f831..82ab479e3ddb3d1cce9abc62ce25c845736a878a 100644
 --- a/tests/multivalentTests/src/com/android/launcher3/allapps/category/AppGrouperTest.kt
 +++ b/tests/multivalentTests/src/com/android/launcher3/allapps/category/AppGrouperTest.kt
 @@ -25,7 +25,7 @@ class AppGrouperTest {
@@ -1135,6 +3028,3 @@ index b0c0a11..82ab479 100644
      @Test
      fun noAppIsLostOrDuplicated() {
          val categories = intArrayOf(-1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 42)
--- 
-2.47.3
-

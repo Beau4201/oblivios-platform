@@ -1,4 +1,4 @@
-From e1978c45839da419f549152aba48b4e720ca8a9c Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 02:50:16 +0100
 Subject: [PATCH] tripwire: keep a new row of the photo out before it is told
@@ -26,6 +26,8 @@ Doors: the queries of the two filters; rowId answers as before.
 Failures: a stat that fails leaves no candidate, as before this change.
 No run: no host harness for the provider; type-checked, with a planted
 error as the control.
+
+Patch-File: privacy/tripwire/0026-leave-a-new-row-out-before-it-is-told
 ---
  .../providers/media/MediaProvider.java        |  6 ++--
  .../android/providers/media/TripwireBait.java | 30 ++++++++++++++-----
@@ -33,10 +35,10 @@ error as the control.
  3 files changed, 27 insertions(+), 10 deletions(-)
 
 diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
-index cf9b8ed..a69b52b 100644
+index 196b88009cb2ea80cc8c4787a7770e09f1e16afc..96dcf5a45c49e039e6c0dde475f55dc3c19d2631 100644
 --- a/src/com/android/providers/media/MediaProvider.java
 +++ b/src/com/android/providers/media/MediaProvider.java
-@@ -1155,8 +1155,9 @@ public class MediaProvider extends ContentProvider {
+@@ -1160,8 +1160,9 @@ public class MediaProvider extends ContentProvider {
              handleInsertedRowForFuse(helper, insertedRow);
              // ObliviOS (ADR-520): a new row may be the decoy photo under another name
              if (mTripwireBait != null && VOLUME_EXTERNAL_PRIMARY.equals(insertedRow.getVolumeName())) {
@@ -48,7 +50,7 @@ index cf9b8ed..a69b52b 100644
              }
              acceptWithExpansion(helper::notifyInsert, insertedRow.getVolumeName(),
                      insertedRow.getId(), insertedRow.getMediaType(), insertedRow.isDownload());
-@@ -7404,6 +7405,7 @@ public class MediaProvider extends ContentProvider {
+@@ -7473,6 +7474,7 @@ public class MediaProvider extends ContentProvider {
                          // known here. The internal volume counts its ids by itself.
                          if (!MediaStore.VOLUME_INTERNAL.equals(volumeName)) {
                              appendWhereStandalone(qb, FileColumns._ID + " IS NOT ?", TripwireBait.rowId());
@@ -57,7 +59,7 @@ index cf9b8ed..a69b52b 100644
                      }
                      break;
 diff --git a/src/com/android/providers/media/TripwireBait.java b/src/com/android/providers/media/TripwireBait.java
-index 6f2765f..9fd308d 100644
+index 6f2765f80ef6d78831868ef40b8b66e71933de7e..9fd308d3520d422d9b29e611222ddd43cc9e743f 100644
 --- a/src/com/android/providers/media/TripwireBait.java
 +++ b/src/com/android/providers/media/TripwireBait.java
 @@ -105,6 +105,8 @@ public final class TripwireBait {
@@ -137,7 +139,7 @@ index 6f2765f..9fd308d 100644
          });
      }
 diff --git a/src/com/android/providers/media/photopicker/data/ExternalDbFacade.java b/src/com/android/providers/media/photopicker/data/ExternalDbFacade.java
-index e48c27e..7247893 100644
+index e48c27ec0b544431168026765d28b6b670a681c5..7247893a607460383662e4b42a5a8343b93b6fde 100644
 --- a/src/com/android/providers/media/photopicker/data/ExternalDbFacade.java
 +++ b/src/com/android/providers/media/photopicker/data/ExternalDbFacade.java
 @@ -850,6 +850,7 @@ public class ExternalDbFacade {
@@ -148,6 +150,3 @@ index e48c27e..7247893 100644
          }
      }
  
--- 
-2.47.3
-

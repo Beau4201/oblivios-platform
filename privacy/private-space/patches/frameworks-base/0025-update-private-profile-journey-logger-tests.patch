@@ -1,15 +1,16 @@
-From 143396fb76ec4b30e666702a0dc767fb7d6cf7d7 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: oblivios <dev@invalid>
 Date: Thu, 17 Dec 2026 15:34:15 +0100
-Subject: [PATCH 25/25] update private profile journey logger tests for
- suppressed stats
+Subject: [PATCH] update private profile journey logger tests for suppressed
+ stats
 
+Patch-File: privacy/private-space/0025-update-private-profile-journey-logger-tests
 ---
  .../server/pm/UserJourneyLoggerTest.java      | 34 ++++++++++++++++---
  1 file changed, 30 insertions(+), 4 deletions(-)
 
 diff --git a/services/tests/servicestests/src/com/android/server/pm/UserJourneyLoggerTest.java b/services/tests/servicestests/src/com/android/server/pm/UserJourneyLoggerTest.java
-index 5e4a42c..2d6fdb8 100644
+index 48a914eddf2f2e73f5798b21519aaf00b3589eae..af22f30e4770cbe5a37f62ec991e586c44c585d5 100644
 --- a/services/tests/servicestests/src/com/android/server/pm/UserJourneyLoggerTest.java
 +++ b/services/tests/servicestests/src/com/android/server/pm/UserJourneyLoggerTest.java
 @@ -150,8 +150,21 @@ public class UserJourneyLoggerTest {
@@ -36,7 +37,7 @@ index 5e4a42c..2d6fdb8 100644
      }
  
      @Test
-@@ -235,8 +248,21 @@ public class UserJourneyLoggerTest {
+@@ -234,8 +247,21 @@ public class UserJourneyLoggerTest {
  
      @Test
      public void testRemovePrivateProfileUserJourneyWithError() {
@@ -60,5 +61,3 @@ index 5e4a42c..2d6fdb8 100644
      }
  
      @Test
--- 
-2.47.3

@@ -1,4 +1,4 @@
-From a3ca99043fb9afc4d3b3b9f552a993e5fec1798d Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: rebase <rebase@invalid>
 Date: Wed, 30 Dec 2026 21:45:23 +0100
 Subject: [PATCH] fix: keep Private Space packages out of the settings problem
@@ -7,12 +7,14 @@ Subject: [PATCH] fix: keep Private Space packages out of the settings problem
 Consumers: dumpsys package prints the file; the log line and the event stay and are cleared with the space.
 Same pattern: no other file of the package manager takes free text.
 Doors: DeletePackageHelper, AppDataHelper, UserDataPreparer, StorageEventHelper.
+
+Patch-File: privacy/private-space/0153-keep-space-packages-out-of-uiderrors
 ---
  .../com/android/server/pm/PackageManagerServiceUtils.java   | 6 ++++++
  1 file changed, 6 insertions(+)
 
 diff --git a/services/core/java/com/android/server/pm/PackageManagerServiceUtils.java b/services/core/java/com/android/server/pm/PackageManagerServiceUtils.java
-index 4248eb83d..833e5cb9a 100644
+index 4248eb83daf04844c30ed5195ae1c76ede570613..833e5cb9adaf02f0db31f46fda00c8a6537a9853 100644
 --- a/services/core/java/com/android/server/pm/PackageManagerServiceUtils.java
 +++ b/services/core/java/com/android/server/pm/PackageManagerServiceUtils.java
 @@ -74,6 +74,7 @@ import android.os.FileUtils;
@@ -35,6 +37,3 @@ index 4248eb83d..833e5cb9a 100644
          try {
              File fname = getSettingsProblemFile();
              FileOutputStream out = new FileOutputStream(fname, true);
--- 
-2.47.3
-

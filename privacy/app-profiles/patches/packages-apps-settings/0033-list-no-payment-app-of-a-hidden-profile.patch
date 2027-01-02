@@ -1,7 +1,8 @@
-From a65a784f92af8e1e96271e3cfe9be32d07018872 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sat, 26 Dec 2026 05:26:20 +0100
-Subject: [PATCH] fix(app-profiles): list no payment app of a hidden profile (AP-AUD-71)
+Subject: [PATCH] fix(app-profiles): list no payment app of a hidden profile
+ (AP-AUD-71)
 
 The NFC service answers for each user from a cache that locking a Private Space
 does not renew, so the page went on to list its payment apps.
@@ -15,12 +16,14 @@ States: locked, open; refresh runs each time the page comes to the front.
 Kept: the two fields, until the next refresh.
 Failures: no answer for a profile is no app, as before.
 Test: paymentAppsOfAHiddenProfileAreNotListed in settings-apps/test.
+
+Patch-File: privacy/app-profiles/0033-list-no-payment-app-of-a-hidden-profile
 ---
  src/com/android/settings/nfc/PaymentBackend.java | 3 +++
  1 file changed, 3 insertions(+)
 
 diff --git a/src/com/android/settings/nfc/PaymentBackend.java b/src/com/android/settings/nfc/PaymentBackend.java
-index de73308..a75e7f4 100644
+index de733081a1da07a30f08889f284daea57ced2964..a75e7f4926739dba2f84939e716f457fe4d8f162 100644
 --- a/src/com/android/settings/nfc/PaymentBackend.java
 +++ b/src/com/android/settings/nfc/PaymentBackend.java
 @@ -33,6 +33,7 @@ import android.provider.Settings;
@@ -40,6 +43,3 @@ index de73308..a75e7f4 100644
  
          PaymentInfo defaultAppName = getDefaultPaymentApp();
          PaymentAppInfo foundDefaultApp = null;
--- 
-2.47.3
-

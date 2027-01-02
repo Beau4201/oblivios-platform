@@ -1,17 +1,17 @@
-From 8999b5cf12891d578d3cd85d94ce6948222e15b2 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 16 Dec 2026 22:21:46 +0100
 Subject: [PATCH] oblivios: ask the import side for a cross-user drag
 
+Patch-File: privacy/private-space/0015-ask-the-import-side-for-a-cross-user-drag
 ---
  .../android/server/wm/CrossUserDragGate.java  | 20 +++++++++++++++++++
  .../java/com/android/server/wm/DragState.java | 17 ++++++++++++++--
  2 files changed, 35 insertions(+), 2 deletions(-)
- create mode 100644 services/core/java/com/android/server/wm/CrossUserDragGate.java
 
 diff --git a/services/core/java/com/android/server/wm/CrossUserDragGate.java b/services/core/java/com/android/server/wm/CrossUserDragGate.java
 new file mode 100644
-index 000000000..c6a02522e
+index 0000000000000000000000000000000000000000..c6a02522e97269d3ae906d7c3540c8c50fdc0c3a
 --- /dev/null
 +++ b/services/core/java/com/android/server/wm/CrossUserDragGate.java
 @@ -0,0 +1,20 @@
@@ -36,7 +36,7 @@ index 000000000..c6a02522e
 +    }
 +}
 diff --git a/services/core/java/com/android/server/wm/DragState.java b/services/core/java/com/android/server/wm/DragState.java
-index cac300ce0..2d6d7a419 100644
+index cac300ce0e8471910a652fc48f5bab94e6ed7305..2d6d7a419f5e6391bdbf4fbd78ae6bca46a858c1 100644
 --- a/services/core/java/com/android/server/wm/DragState.java
 +++ b/services/core/java/com/android/server/wm/DragState.java
 @@ -118,6 +118,7 @@ class DragState {
@@ -70,6 +70,3 @@ index cac300ce0..2d6d7a419 100644
      }
  
      boolean isWindowNotified(DragWindow dragWindow) {
--- 
-2.47.3
-

@@ -1,4 +1,4 @@
-From d7b803cc264890668451313ac4905162b975aca6 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 17 Dec 2026 21:26:21 +0100
 Subject: [PATCH] serve the messages decoy
@@ -9,6 +9,8 @@ other URI of sms, mms-sms and mms, so that no read path of the real messages
 is left open. Its writes change nothing (ADR-474), it opens no MMS part and
 its clean-up call deletes nothing. The decoy persona holds no message yet,
 so the served cursors are empty.
+
+Patch-File: privacy/tripwire/0002-serve-the-messages-decoy
 ---
  Android.bp                                    |  4 +
  .../providers/telephony/MmsProvider.java      | 28 ++++--
@@ -17,10 +19,9 @@ so the served cursors are empty.
  .../providers/telephony/TripwireMessages.java | 89 +++++++++++++++++++
  tests/Android.bp                              |  2 +
  6 files changed, 152 insertions(+), 14 deletions(-)
- create mode 100644 src/com/android/providers/telephony/TripwireMessages.java
 
 diff --git a/Android.bp b/Android.bp
-index b97e147..ce2398b 100644
+index b97e1477c71ab51f23c17cb0cab52087b802f09f..ce2398bde684e4e0aa2ff2dc678b4bf05962937c 100644
 --- a/Android.bp
 +++ b/Android.bp
 @@ -21,6 +21,8 @@ android_app {
@@ -42,7 +43,7 @@ index b97e147..ce2398b 100644
      generate_product_characteristics_rro: true,
      overrides: ["TelephonyProvider"],
 diff --git a/src/com/android/providers/telephony/MmsProvider.java b/src/com/android/providers/telephony/MmsProvider.java
-index a01652c..18adabd 100644
+index a01652c012f0659bb33d5b059813502b7c38eac2..18adabd90a0f86cbcabc4ef2b836df22d2dd42d3 100644
 --- a/src/com/android/providers/telephony/MmsProvider.java
 +++ b/src/com/android/providers/telephony/MmsProvider.java
 @@ -74,6 +74,7 @@ import java.io.FileNotFoundException;
@@ -116,7 +117,7 @@ index a01652c..18adabd 100644
          ParcelFileDescriptor fd = openFileInternal(uri, mode);
          ProviderMetricsLogger.logOperationLatency(
 diff --git a/src/com/android/providers/telephony/MmsSmsProvider.java b/src/com/android/providers/telephony/MmsSmsProvider.java
-index d9290a8..92a6b34 100644
+index d9290a8e29f471546866760bbafdf1d08aa270f6..92a6b34021a502ec9faa0865e7b6e9bd77f155d7 100644
 --- a/src/com/android/providers/telephony/MmsSmsProvider.java
 +++ b/src/com/android/providers/telephony/MmsSmsProvider.java
 @@ -65,6 +65,7 @@ import java.util.Arrays;
@@ -184,7 +185,7 @@ index d9290a8..92a6b34 100644
              return null;
          }
 diff --git a/src/com/android/providers/telephony/SmsProvider.java b/src/com/android/providers/telephony/SmsProvider.java
-index c12a8a9..8997af7 100644
+index c12a8a9894a4f8e9d8a1c76a1addd55d0107fc06..8997af77e1db45334cecdcc13030694d188aaf61 100644
 --- a/src/com/android/providers/telephony/SmsProvider.java
 +++ b/src/com/android/providers/telephony/SmsProvider.java
 @@ -73,6 +73,7 @@ import com.android.internal.telephony.util.TelephonyUtils;
@@ -252,7 +253,7 @@ index c12a8a9..8997af7 100644
                      getContext(),
 diff --git a/src/com/android/providers/telephony/TripwireMessages.java b/src/com/android/providers/telephony/TripwireMessages.java
 new file mode 100644
-index 0000000..c957fc0
+index 0000000000000000000000000000000000000000..c957fc0d90645749f6990e819e7e658345ac12a9
 --- /dev/null
 +++ b/src/com/android/providers/telephony/TripwireMessages.java
 @@ -0,0 +1,89 @@
@@ -346,7 +347,7 @@ index 0000000..c957fc0
 +    }
 +}
 diff --git a/tests/Android.bp b/tests/Android.bp
-index 08da9af..c7bfa0f 100644
+index 08da9af30cbc3940a6cc8573b59d6fa752e96497..c7bfa0f871b797c9c875060829470551ed310a04 100644
 --- a/tests/Android.bp
 +++ b/tests/Android.bp
 @@ -18,6 +18,8 @@ android_test {
@@ -358,6 +359,3 @@ index 08da9af..c7bfa0f 100644
      ],
      libs: [
          "android.test.runner.stubs.system",
--- 
-2.47.3
-

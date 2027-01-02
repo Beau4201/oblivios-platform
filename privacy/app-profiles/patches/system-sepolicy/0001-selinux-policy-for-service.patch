@@ -1,20 +1,20 @@
-From bba1665c5f4bc603badf1abfcb0b84bc225c1e37 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Mon, 30 Nov 2026 03:07:19 +0100
 Subject: [PATCH] app-profiles: add SELinux policy for
  oblivios_app_profiles_service
 
+Patch-File: privacy/app-profiles/0001-selinux-policy-for-service
 ---
  private/app_profiles_service.te | 17 +++++++++++++++++
  private/service.te              |  1 +
  private/service_contexts        |  1 +
  private/traceur_app.te          |  1 +
  4 files changed, 20 insertions(+)
- create mode 100644 private/app_profiles_service.te
 
 diff --git a/private/app_profiles_service.te b/private/app_profiles_service.te
 new file mode 100644
-index 0000000..b415086
+index 0000000000000000000000000000000000000000..b415086d14bc2a6c95a0f932c87103c24261ff31
 --- /dev/null
 +++ b/private/app_profiles_service.te
 @@ -0,0 +1,17 @@
@@ -36,7 +36,7 @@ index 0000000..b415086
 +    -exit_app
 +} oblivios_app_profiles_service:service_manager find;
 diff --git a/private/service.te b/private/service.te
-index 43728b1..248de85 100644
+index 43728b1e39ce6b9934a0293515d10ce2763701b7..248de85fe283e6ccd05ea7b285e11d70333caf6e 100644
 --- a/private/service.te
 +++ b/private/service.te
 @@ -32,6 +32,7 @@ type mediacodeclist_generator_service,  service_manager_type;
@@ -48,7 +48,7 @@ index 43728b1..248de85 100644
  type content_safety_service,         app_api_service, system_server_service, service_manager_type, isolated_compute_allowed_service;
  type pcc_sandbox_native_service,     app_api_service, system_server_service, service_manager_type;
 diff --git a/private/service_contexts b/private/service_contexts
-index e47083e..89a0431 100644
+index e47083e6492a68019d5e0735dddbbd85572d6a2a..89a04319fbabe31bade7f35bb160b11ee2e203d8 100644
 --- a/private/service_contexts
 +++ b/private/service_contexts
 @@ -425,6 +425,7 @@ network_time_update_service               u:object_r:network_time_update_service
@@ -60,7 +60,7 @@ index e47083e..89a0431 100644
  ondevicepersonalization_system_service    u:object_r:ondevicepersonalization_system_service:s0
  on_device_intelligence                    u:object_r:on_device_intelligence_service:s0
 diff --git a/private/traceur_app.te b/private/traceur_app.te
-index 4b45033..b0d387b 100644
+index 4b4503353216084e93b4cd330b698c9f45e499ea..b0d387bdc5ff9357bc73f32f7bf7053610cc3049 100644
 --- a/private/traceur_app.te
 +++ b/private/traceur_app.te
 @@ -40,6 +40,7 @@ allow traceur_app {
@@ -71,6 +71,3 @@ index 4b45033..b0d387b 100644
    -virtual_touchpad_service
    -vold_service
    -default_android_service
--- 
-2.47.3
-

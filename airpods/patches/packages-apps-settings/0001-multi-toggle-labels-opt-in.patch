@@ -1,4 +1,4 @@
-From d5b871d8aa32fb7873346a7c27c003407c710011 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Thu, 1 Oct 2026 17:34:33 +0200
 Subject: [PATCH] oblivios: show multi-toggle labels inside the buttons when
@@ -7,12 +7,14 @@ Subject: [PATCH] oblivios: show multi-toggle labels inside the buttons when
 BluetoothDetailsConfigurableFragment passes ToggleModel.labelInsideButton to
 SegmentedButtonPreference.setLabelInsideButton when every toggle of the preference opts in.
 Without the opt-in the rendering is unchanged.
+
+Patch-File: airpods/0001-multi-toggle-labels-opt-in
 ---
  .../bluetooth/BluetoothDetailsConfigurableFragment.kt        | 5 +++++
  1 file changed, 5 insertions(+)
 
 diff --git a/src/com/android/settings/bluetooth/BluetoothDetailsConfigurableFragment.kt b/src/com/android/settings/bluetooth/BluetoothDetailsConfigurableFragment.kt
-index 98356846b9a..753095fff94 100644
+index 98356846b9a35f0943cbca430cb9a335596965e5..cbd2eab45a73148da815d2b04490254e701fde75 100644
 --- a/src/com/android/settings/bluetooth/BluetoothDetailsConfigurableFragment.kt
 +++ b/src/com/android/settings/bluetooth/BluetoothDetailsConfigurableFragment.kt
 @@ -362,6 +362,11 @@ abstract class BluetoothDetailsConfigurableFragment :
@@ -27,6 +29,3 @@ index 98356846b9a..753095fff94 100644
                          for (idx in 0..3) {
                              if (idx >= model.toggles.size) {
                                  pref.setButtonVisibility(idx, false)
--- 
-2.39.5
-

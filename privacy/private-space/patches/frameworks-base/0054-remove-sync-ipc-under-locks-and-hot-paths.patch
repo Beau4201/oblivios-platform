@@ -1,4 +1,4 @@
-From 9db71e72d7217753f26c92b4c9a707ee53c9c21e Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 20 Dec 2026 21:02:42 +0100
 Subject: [PATCH] Remove sync SettingsProvider/WM/UM IPC from locks and hot
@@ -20,6 +20,8 @@ input/SystemUI main threads:
 4. PrivateSpaceA11y: fast-path userId <= 0 (skipping UserManager IPC and
    sViews insertion, removing recycled user-0 views from sViews) and cache
    per-user closed state cleared on observer change and ACTION_USER_REMOVED.
+
+Patch-File: privacy/private-space/0054-remove-sync-ipc-under-locks-and-hot-paths
 ---
  .../notification/PrivateSpaceA11y.java        |  45 ++++++-
  .../AccessibilityManagerService.java          |  37 ++++--
@@ -32,7 +34,7 @@ input/SystemUI main threads:
  8 files changed, 298 insertions(+), 40 deletions(-)
 
 diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java
-index a03a1b0dd..dda7fac09 100644
+index a03a1b0dd7480b7f5e2cc3eb119cd99d6c99b237..dda7fac09155a15c1ad27cd858210b2b38c2020b 100644
 --- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java
 +++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java
 @@ -1,6 +1,9 @@
@@ -141,7 +143,7 @@ index a03a1b0dd..dda7fac09 100644
      }
  }
 diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java b/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
-index db13e5a9f..4645c3939 100644
+index db13e5a9f0291c0f5c26043efd4475e641c6e203..4645c3939994f966995fe08312fb86772d0e09b0 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
 @@ -466,6 +466,8 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
@@ -242,7 +244,7 @@ index db13e5a9f..4645c3939 100644
              mWindowManagerService.setPrivateSpaceAccessibilityClosed(closed);
          }
 diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java b/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java
-index 6a870ec99..7ad29d04e 100644
+index 6a870ec996ed414c587ed3ee79dcee469ec3faed..7ad29d04e5c1d0fbbeb2acbc8e72ef69fe342186 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java
 @@ -50,12 +50,16 @@ import com.android.internal.util.ArrayUtils;
@@ -408,7 +410,7 @@ index 6a870ec99..7ad29d04e 100644
  
      private boolean isShellAllowedToRetrieveWindowLocked(int userId, int windowId) {
 diff --git a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
-index 0f7386d2a..08a399f3b 100644
+index 0f7386d2a989481cd76d0e6623a71569e2ed98ab..08a399f3b06d3c9667973ad352c6f601b252d5e4 100644
 --- a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
 +++ b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
 @@ -204,6 +204,7 @@ import java.util.Objects;
@@ -545,7 +547,7 @@ index 0f7386d2a..08a399f3b 100644
       * Finishes and clears the current IME session of the given IME client.
       *
 diff --git a/services/core/java/com/android/server/wm/DragDropController.java b/services/core/java/com/android/server/wm/DragDropController.java
-index 05cf08f96..be3f2406a 100644
+index 05cf08f963c9137eddcea4943bfb387927dad58a..be3f2406a0df3e55abce8f613d49f2991d916192 100644
 --- a/services/core/java/com/android/server/wm/DragDropController.java
 +++ b/services/core/java/com/android/server/wm/DragDropController.java
 @@ -39,7 +39,9 @@ import android.os.Looper;
@@ -601,7 +603,7 @@ index 05cf08f96..be3f2406a 100644
                              flags);
                      if (DEBUG_DRAG) {
 diff --git a/services/core/java/com/android/server/wm/DragState.java b/services/core/java/com/android/server/wm/DragState.java
-index 2d6d7a419..0c1dc833a 100644
+index 2d6d7a419f5e6391bdbf4fbd78ae6bca46a858c1..0c1dc833a8ff646ca3eff85feb65437398f9d0a4 100644
 --- a/services/core/java/com/android/server/wm/DragState.java
 +++ b/services/core/java/com/android/server/wm/DragState.java
 @@ -118,6 +118,8 @@ class DragState {
@@ -657,7 +659,7 @@ index 2d6d7a419..0c1dc833a 100644
  
      boolean isWindowNotified(DragWindow dragWindow) {
 diff --git a/services/core/java/com/android/server/wm/WindowManagerInternal.java b/services/core/java/com/android/server/wm/WindowManagerInternal.java
-index 28bfa8a93..874815ed5 100644
+index 28bfa8a93b634c6fca85b4e3929ef41b0e302fe4..874815ed5e60d7ae24575d2bf1f8ff190858d8c0 100644
 --- a/services/core/java/com/android/server/wm/WindowManagerInternal.java
 +++ b/services/core/java/com/android/server/wm/WindowManagerInternal.java
 @@ -1246,6 +1246,14 @@ public abstract class WindowManagerInternal {
@@ -676,7 +678,7 @@ index 28bfa8a93..874815ed5 100644
       * Device has a software navigation bar (separate from the status bar) on specific display.
       *
 diff --git a/services/core/java/com/android/server/wm/WindowManagerService.java b/services/core/java/com/android/server/wm/WindowManagerService.java
-index 35985dd98..c1acea960 100644
+index 35985dd98fa835a6e2620e5aef282fdc0460ba32..c1acea960c3d6561fc75225f8ab5baa76bd595f5 100644
 --- a/services/core/java/com/android/server/wm/WindowManagerService.java
 +++ b/services/core/java/com/android/server/wm/WindowManagerService.java
 @@ -709,6 +709,8 @@ public class WindowManagerService extends IWindowManager.Stub
@@ -708,6 +710,3 @@ index 35985dd98..c1acea960 100644
          if (wasPrivateSpaceVisible != isPrivateSpaceVisible) {
              final Runnable callback = mPrivateSpaceVisibilityChangedCallback;
              if (callback != null) {
--- 
-2.47.3
-

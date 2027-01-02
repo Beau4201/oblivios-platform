@@ -1,17 +1,18 @@
-From 909f68d55fed2478084b3b22f23679338f454907 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Mon, 30 Nov 2026 03:11:02 +0100
 Subject: [PATCH] app-profiles: extend PermissionController clone checks to
  APP_SLOT
 
+Patch-File: privacy/app-profiles/0001-permission-controller-clone-checks
 ---
  .../role/controller/behavior/SmsRoleBehavior.java |  1 +
  .../android/role/controller/util/UserUtils.java   | 15 ++++++++++++++-
- .../permission/utils/KotlinUtils.kt               |  2 +-
- 3 files changed, 16 insertions(+), 2 deletions(-)
+ .../permission/utils/KotlinUtils.kt               |  2 ++
+ 3 files changed, 17 insertions(+), 1 deletion(-)
 
 diff --git a/PermissionController/role-controller/java/com/android/role/controller/behavior/SmsRoleBehavior.java b/PermissionController/role-controller/java/com/android/role/controller/behavior/SmsRoleBehavior.java
-index 7c35680..e0be922 100644
+index 199c09c091003029c32ebb396411e49c2578381e..40d24d452ec397eee1f42ce4c3441f38a5b3c063 100644
 --- a/PermissionController/role-controller/java/com/android/role/controller/behavior/SmsRoleBehavior.java
 +++ b/PermissionController/role-controller/java/com/android/role/controller/behavior/SmsRoleBehavior.java
 @@ -60,6 +60,7 @@ public class SmsRoleBehavior implements RoleBehavior {
@@ -23,7 +24,7 @@ index 7c35680..e0be922 100644
                  return false;
              }
 diff --git a/PermissionController/role-controller/java/com/android/role/controller/util/UserUtils.java b/PermissionController/role-controller/java/com/android/role/controller/util/UserUtils.java
-index 00ec675..8da5bda 100644
+index 00ec67569323917b435aade8efbddb93d521527b..8da5bda0e2cf6b0865189ac02458b76fa2f94669 100644
 --- a/PermissionController/role-controller/java/com/android/role/controller/util/UserUtils.java
 +++ b/PermissionController/role-controller/java/com/android/role/controller/util/UserUtils.java
 @@ -48,7 +48,8 @@ public final class UserUtils {
@@ -56,18 +57,15 @@ index 00ec675..8da5bda 100644
       * Check whether a user is a private profile.
       *
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/utils/KotlinUtils.kt b/PermissionController/src/com/android/permissioncontroller/permission/utils/KotlinUtils.kt
-index 567612c..7cb9985 100644
+index 567612cace812893d710e85924fbb963c38249de..5dfdfdf90a5e6df279eee2fe1828bf3e68fb30f9 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/utils/KotlinUtils.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/utils/KotlinUtils.kt
-@@ -636,7 +636,7 @@ object KotlinUtils {
+@@ -635,6 +635,8 @@ object KotlinUtils {
+         val appUser = UserHandle.getUserHandleForUid(uid)
          val userManager =
              activity.createContextAsUser(appUser, 0).getSystemService(UserManager::class.java)!!
++        // ObliviOS (ADR-442, AP-09): keep Photo Picker on the slot's own user so User-0 photos are
++        // never exposed to an APP_SLOT profile; only stock clone profiles redirect to parent.
          val user =
--            if (userManager.isCloneProfile) {
-+            if (userManager.isCloneProfile || userManager.isAppSlotProfile) {
+             if (userManager.isCloneProfile) {
                  userManager.getProfileParent(appUser) ?: appUser
-             } else {
-                 appUser
--- 
-2.47.3
-

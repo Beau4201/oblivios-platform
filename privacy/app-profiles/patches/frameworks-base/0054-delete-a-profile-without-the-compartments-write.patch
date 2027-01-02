@@ -1,4 +1,4 @@
-From 441c028b4752e99e9f8acc0eba20bec0abb3fca3 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 17:23:14 +0100
 Subject: [PATCH] app-profiles: delete a profile without the Compartments write
@@ -22,6 +22,8 @@ onBootReady reaches startWithPolicies through reconcileOnBoot; none relied on th
 same try and catch in place.
 Same pattern: follow passes over a failed store write in the same way (AP-AUD-25).
 Test: aProfileGoesWithoutTheCompartmentsWrite in AppProfilesControllerTest, red before.
+
+Patch-File: privacy/app-profiles/0054-delete-a-profile-without-the-compartments-write
 ---
  .../appprofiles/AppProfilesController.java    | 22 ++++++++++----
  .../appprofiles/AppProfilesService.java       | 14 ++++++---
@@ -29,10 +31,10 @@ Test: aProfileGoesWithoutTheCompartmentsWrite in AppProfilesControllerTest, red 
  3 files changed, 56 insertions(+), 10 deletions(-)
 
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
-index 988c1d5..65aa8d6 100644
+index 3f63751122b2f3ebb763401029d2e1dbba28c259..c482b792104a5689cec63a8228baa11c969b4780 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
-@@ -271,6 +271,8 @@ public final class AppProfilesController {
+@@ -274,6 +274,8 @@ public final class AppProfilesController {
          try {
              mPorts.applyInitialStoragePolicy(packageName, slotUserId, sharedFiles);
              mPorts.applyInitialContactsPolicy(packageName, slotUserId);
@@ -41,7 +43,7 @@ index 988c1d5..65aa8d6 100644
              mPorts.applyInitialCompartmentsPolicy(packageName, slotUserId, compartmentsProfile);
              // AP-AUD-17: an earlier creation that failed can have switched it off, and an install does not switch it on.
              mPorts.setPackageEnabledInSlot(packageName, slotUserId, true);
-@@ -296,10 +298,7 @@ public final class AppProfilesController {
+@@ -299,10 +301,7 @@ public final class AppProfilesController {
  
      /** Takes the installation back; one that was there before, or that cannot be removed, keeps its data and is switched off. */
      private void rollbackInstalledProfile(String packageName, int slotUserId, boolean createdSlot, boolean wasThere) {
@@ -53,7 +55,7 @@ index 988c1d5..65aa8d6 100644
          boolean gone = false;
          try {
              gone = !wasThere && mPorts.uninstallPackageFromSlot(packageName, slotUserId);
-@@ -337,10 +336,21 @@ public final class AppProfilesController {
+@@ -340,10 +339,21 @@ public final class AppProfilesController {
              throw new ServiceException(ERROR_UNINSTALL_FAILED,
                      "Failed to uninstall " + rec.packageName + " from slot " + rec.slotUserId);
          }
@@ -76,7 +78,7 @@ index 988c1d5..65aa8d6 100644
      /**
       * AP-AUD-25: takes over what is already so on the device, whether or not it can be written. The port logs a failure, and
       * a store that stays old is made right at the next boot.
-@@ -394,7 +404,7 @@ public final class AppProfilesController {
+@@ -397,7 +407,7 @@ public final class AppProfilesController {
              startWithPolicies(packageName, slotUserId);
              return false;
          }
@@ -86,7 +88,7 @@ index 988c1d5..65aa8d6 100644
          return true;
      }
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
-index c6e8f06..afb1bec 100644
+index c6e8f06f538e0206d13b73f86ab5fb2b63a1da8c..afb1becf8fc1cdf858837374f6de5a0e4a26fc5d 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 @@ -848,15 +848,21 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
@@ -116,7 +118,7 @@ index c6e8f06..afb1bec 100644
  
          @Override
 diff --git a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
-index fd9a2da..a87d7dc 100644
+index fd9a2dac1b7bcbfe351ddcff485e7f004820622f..a87d7dc78417c712111b8813fd45c3457dc52c41 100644
 --- a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
 +++ b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
 @@ -768,7 +768,37 @@ public final class AppProfilesControllerTest {
@@ -157,6 +159,3 @@ index fd9a2da..a87d7dc 100644
          aNewProfileStartsWithoutKeptData();
          theDeviceIsFollowedWithoutAWrite();
          aFailedCreationKeepsAnAppThatWasThere();
--- 
-2.47.3
-

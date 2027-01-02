@@ -1,4 +1,4 @@
-From f58453eb33064c36326e45d9ad2293743cf95918 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 19:41:02 +0100
 Subject: [PATCH] app-profiles: give a failure in a hidden user no reason
@@ -22,12 +22,14 @@ Same pattern: findBlockingUser reads the list of the screen already. A shared li
 own, which names no user; it is left as it is.
 Test: failureInAHiddenUserHasNoCause, red on the code before it.
 Not landed, not built.
+
+Patch-File: privacy/app-profiles/0070-give-a-failure-in-a-hidden-user-no-reason
 ---
  .../v2/model/UninstallRepository.kt           | 24 ++++++++++++++++---
  1 file changed, 21 insertions(+), 3 deletions(-)
 
 diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
-index 146a2269c..202f9e122 100644
+index 146a2269cab9dc50bc36bcf69dcd43bf05f07dc6..202f9e12216a35d0686e73d172f7d93d6d1927af 100644
 --- a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
 +++ b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
 @@ -658,6 +658,12 @@ class UninstallRepository(private val context: Context) {
@@ -75,6 +77,3 @@ index 146a2269c..202f9e122 100644
                  return otherUserHandle
              }
          }
--- 
-2.47.3
-

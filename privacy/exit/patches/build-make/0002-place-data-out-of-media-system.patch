@@ -1,18 +1,19 @@
-From 8058bf33d7aa8682bc133b7c80359061527d29f3 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Tue, 15 Dec 2026 18:14:08 +0100
 Subject: [PATCH] exit: keep the place data out of media_system.mk,
  generic_system.mk allows only system/ and root/
 
+Patch-File: privacy/exit/0002-place-data-out-of-media-system
 ---
  target/product/media_system.mk | 11 ++++++-----
  1 file changed, 6 insertions(+), 5 deletions(-)
 
 diff --git a/target/product/media_system.mk b/target/product/media_system.mk
-index 1efbba1..eb9b6d4 100644
+index 26e310f012f27374b18debb6432b242a1ece1da7..28194ff1ffc75244dba2214b33bd93736354f890 100644
 --- a/target/product/media_system.mk
 +++ b/target/product/media_system.mk
-@@ -46,11 +46,12 @@ PRODUCT_PACKAGES += Seedvault
+@@ -52,11 +52,12 @@ PRODUCT_PACKAGES += Seedvault
  # set-up (ADR-185, ADR-432). The Pixel targets also get it from vendor/adevtool; a repeated entry is harmless.
  PRODUCT_PACKAGES += PasswordsApp
  
@@ -30,6 +31,3 @@ index 1efbba1..eb9b6d4 100644
  
  # Allowlist for system packages included in media_system.mk
  PRODUCT_PACKAGES += preinstalled-packages-media-system.xml
--- 
-2.47.3
-

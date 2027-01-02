@@ -1,4 +1,4 @@
-From 154356a8055de6cc0842163bbcaa27c738a70553 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: rebase <rebase@invalid>
 Date: Tue, 29 Dec 2026 13:57:52 +0100
 Subject: [PATCH] fix: end the pending request of an answer that the cache
@@ -18,13 +18,15 @@ Kept: nothing new.
 Failures: a request that is not there is no error.
 States: a fake answer, a masked name, the network of the exit, a network that has gone.
 Tests: ResolvCacheTest.PendingRequest_AnswerRefused; it needs a device or the emulator and has not run.
+
+Patch-File: privacy/private-space/0004-end-the-request-of-a-refused-answer
 ---
  res_cache.cpp                    |  9 +++++++--
  tests/resolv_cache_unit_test.cpp | 31 +++++++++++++++++++++++++++++++
  2 files changed, 38 insertions(+), 2 deletions(-)
 
 diff --git a/res_cache.cpp b/res_cache.cpp
-index eb5a5b6..ba1aa3e 100644
+index eb5a5b6996f405b0f9dd07288246be01fba593bf..ba1aa3e0abb493da1cace34ad9052ad3e2d52e41 100644
 --- a/res_cache.cpp
 +++ b/res_cache.cpp
 @@ -1497,7 +1497,7 @@ int resolv_cache_add(unsigned netid, unsigned configId, span<const uint8_t> quer
@@ -55,7 +57,7 @@ index eb5a5b6..ba1aa3e 100644
      lookup = _cache_lookup_p(cache, key);
      e = *lookup;
 diff --git a/tests/resolv_cache_unit_test.cpp b/tests/resolv_cache_unit_test.cpp
-index 918bf34..afccd6a 100644
+index 918bf34ce78a8a8fc6b8b39b018555475276ca86..afccd6a6405c08fe0a15b0034d2e2c0308d5f1e6 100644
 --- a/tests/resolv_cache_unit_test.cpp
 +++ b/tests/resolv_cache_unit_test.cpp
 @@ -648,6 +648,37 @@ TEST_F(ResolvCacheTest, PendingRequest_QueryFailed) {
@@ -96,6 +98,3 @@ index 918bf34..afccd6a 100644
  TEST_F(ResolvCacheTest, PendingRequest_CacheDestroyed) {
      EXPECT_EQ(0, cacheCreate(TEST_NETID));
      EXPECT_EQ(0, cacheSetConfigIdsForNet(TEST_NETID, {CONFIG_ID_1}));
--- 
-2.47.3
-

@@ -1,4 +1,4 @@
-From b811ed8e039fe8fd6647e081448b2060e9618dcc Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Fri, 30 Oct 2026 14:43:44 +0100
 Subject: [PATCH] compartments: add the policy service of Compartments
@@ -12,6 +12,8 @@ the settings hardening list (ADR-175), the USE_LOOPBACK_INTERFACE permission and
 the file that the sensor service reads (ADR-167); each mirror stands alone. A
 store that cannot be read reads as Protected for every app. The event log
 records the class and value, never the package.
+
+Patch-File: privacy/compartments-profiles/0002-policy-service
 ---
  .../com/android/server/EventLogTags.logtags   |   4 +
  .../CompartmentsPolicyService.java            | 444 ++++++++++++++++++
@@ -20,13 +22,9 @@ records the class and value, never the package.
  .../android/server/compartments/Profiles.java |  46 ++
  .../java/com/android/server/SystemServer.java |   5 +
  6 files changed, 803 insertions(+)
- create mode 100644 services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
- create mode 100644 services/core/java/com/android/server/compartments/MirrorPlan.java
- create mode 100644 services/core/java/com/android/server/compartments/PolicyStore.java
- create mode 100644 services/core/java/com/android/server/compartments/Profiles.java
 
 diff --git a/services/core/java/com/android/server/EventLogTags.logtags b/services/core/java/com/android/server/EventLogTags.logtags
-index be98a71..d22bf82 100644
+index 233b36841e01816311fdfe1045b49fb40f58e1f3..ab860bc634f48a3ad4c64172a4b4044e67566b87 100644
 --- a/services/core/java/com/android/server/EventLogTags.logtags
 +++ b/services/core/java/com/android/server/EventLogTags.logtags
 @@ -308,3 +308,7 @@ option java_package com.android.server
@@ -39,7 +37,7 @@ index be98a71..d22bf82 100644
 +51710 compartments_changed (class|1),(value|1)
 diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 new file mode 100644
-index 0000000..44ae98d
+index 0000000000000000000000000000000000000000..1e653f879d85e1c878c409cca99bf6621660a61b
 --- /dev/null
 +++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 @@ -0,0 +1,444 @@
@@ -489,7 +487,7 @@ index 0000000..44ae98d
 +}
 diff --git a/services/core/java/com/android/server/compartments/MirrorPlan.java b/services/core/java/com/android/server/compartments/MirrorPlan.java
 new file mode 100644
-index 0000000..df1ba6e
+index 0000000000000000000000000000000000000000..df1ba6e77bbff18d20e22164de1bdfb02931b80b
 --- /dev/null
 +++ b/services/core/java/com/android/server/compartments/MirrorPlan.java
 @@ -0,0 +1,95 @@
@@ -590,7 +588,7 @@ index 0000000..df1ba6e
 +}
 diff --git a/services/core/java/com/android/server/compartments/PolicyStore.java b/services/core/java/com/android/server/compartments/PolicyStore.java
 new file mode 100644
-index 0000000..73863cf
+index 0000000000000000000000000000000000000000..73863cf41e2e8c3c9a63f807d2d60bc02bf87292
 --- /dev/null
 +++ b/services/core/java/com/android/server/compartments/PolicyStore.java
 @@ -0,0 +1,209 @@
@@ -805,7 +803,7 @@ index 0000000..73863cf
 +}
 diff --git a/services/core/java/com/android/server/compartments/Profiles.java b/services/core/java/com/android/server/compartments/Profiles.java
 new file mode 100644
-index 0000000..d67c33d
+index 0000000000000000000000000000000000000000..d67c33dbd51221ce3eda17a700c416fd8df8062b
 --- /dev/null
 +++ b/services/core/java/com/android/server/compartments/Profiles.java
 @@ -0,0 +1,46 @@
@@ -856,10 +854,10 @@ index 0000000..d67c33d
 +    }
 +}
 diff --git a/services/java/com/android/server/SystemServer.java b/services/java/com/android/server/SystemServer.java
-index c03e3d8..8e698dd 100644
+index 6c39ac45270e7b8e87c6f5e5b15a7ca754fff36f..2d6ca14acc857b371d103a75b3bfcbb4af6027be 100644
 --- a/services/java/com/android/server/SystemServer.java
 +++ b/services/java/com/android/server/SystemServer.java
-@@ -159,6 +159,7 @@ import com.android.server.clipboard.ClipboardService;
+@@ -158,6 +158,7 @@ import com.android.server.clipboard.ClipboardService;
  import com.android.server.companion.CompanionDeviceManagerService;
  import com.android.server.companion.datatransfer.continuity.TaskContinuityManagerService;
  import com.android.server.companion.virtual.VirtualDeviceManagerService;
@@ -867,7 +865,7 @@ index c03e3d8..8e698dd 100644
  import com.android.server.compat.PlatformCompat;
  import com.android.server.compat.PlatformCompatNative;
  import com.android.server.compat.overrides.AppCompatOverridesService;
-@@ -1833,6 +1834,10 @@ public final class SystemServer implements Dumpable {
+@@ -1859,6 +1860,10 @@ public final class SystemServer implements Dumpable {
              mSystemServiceManager.startService(DataMapService.Lifecycle.class);
              t.traceEnd();
  
@@ -878,6 +876,3 @@ index c03e3d8..8e698dd 100644
              t.traceBegin("PinnerService");
              mSystemServiceManager.startService(PinnerService.class);
              t.traceEnd();
--- 
-2.56.0
-

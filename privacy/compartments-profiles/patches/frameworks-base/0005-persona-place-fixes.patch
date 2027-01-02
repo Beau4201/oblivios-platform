@@ -1,7 +1,8 @@
-From 104abdcdd4a1765705404696d6e5567d5b7bf808 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Fri, 30 Oct 2026 17:59:53 +0100
-Subject: [PATCH] compartments: give an app with a persona the fixes of its place
+Subject: [PATCH] compartments: give an app with a persona the fixes of its
+ place
 
 The location providers deliver a persona app the real fixes moved to its place
 (real displacement kept, altitude removed); the GNSS status, NMEA, measurement,
@@ -9,6 +10,8 @@ navigation message and antenna info listeners are never called for it. The
 Compartments directory is 0711 so that the telephony and Bluetooth processes can
 open the persona file by name. PersonaTrack.tryApply returns null for a fix
 that is not finite.
+
+Patch-File: privacy/compartments-profiles/0005-persona-place-fixes
 ---
  .../CompartmentsPolicyService.java            |  4 +-
  .../server/compartments/PersonaTrack.java     | 11 +++-
@@ -18,7 +21,7 @@ that is not finite.
  5 files changed, 83 insertions(+), 2 deletions(-)
 
 diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
-index bc089cc1a..2547da373 100644
+index bc089cc1a0be6da842a4621e9f298cd346aed5d5..2547da373e01140e0d14d772bf59758df04dd66c 100644
 --- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 +++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 @@ -129,7 +129,9 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
@@ -33,7 +36,7 @@ index bc089cc1a..2547da373 100644
          mSensorFile = new AtomicFile(new File(mDir, "sensor_modes"));
          mPersonaFile = new AtomicFile(new File(mDir, "persona"));
 diff --git a/services/core/java/com/android/server/compartments/PersonaTrack.java b/services/core/java/com/android/server/compartments/PersonaTrack.java
-index 5a9091201..244636914 100644
+index 5a9091201f7a7e0c4e7f641fc04a6d6006cc31a6..244636914bf63ff9aebcd8e2f9f445d7a012efd4 100644
 --- a/services/core/java/com/android/server/compartments/PersonaTrack.java
 +++ b/services/core/java/com/android/server/compartments/PersonaTrack.java
 @@ -26,7 +26,7 @@ public final class PersonaTrack {
@@ -62,7 +65,7 @@ index 5a9091201..244636914 100644
          realLat = rLat;
          realLon = rLon;
 diff --git a/services/core/java/com/android/server/location/gnss/GnssListenerMultiplexer.java b/services/core/java/com/android/server/location/gnss/GnssListenerMultiplexer.java
-index f21a9fe6a..fe7ce38ba 100644
+index f21a9fe6af2aec0fcc59608605a4f1ae055abf6b..fe7ce38ba5ae48f30a8d7b7d3da709478eea97ce 100644
 --- a/services/core/java/com/android/server/location/gnss/GnssListenerMultiplexer.java
 +++ b/services/core/java/com/android/server/location/gnss/GnssListenerMultiplexer.java
 @@ -301,6 +301,12 @@ public abstract class GnssListenerMultiplexer<TRequest, TListener extends IInter
@@ -79,7 +82,7 @@ index f21a9fe6a..fe7ce38ba 100644
                  && (registration.isForeground() || isBackgroundRestrictionExempt(identity))
                  && isActive(identity);
 diff --git a/services/core/java/com/android/server/location/gnss/GnssManagerService.java b/services/core/java/com/android/server/location/gnss/GnssManagerService.java
-index 6d59e1edb..02d5d3c19 100644
+index 6d59e1edbfdf7d380203a64e198b1487b79009d1..02d5d3c197335d810d6470f41c2d1e4857359ce7 100644
 --- a/services/core/java/com/android/server/location/gnss/GnssManagerService.java
 +++ b/services/core/java/com/android/server/location/gnss/GnssManagerService.java
 @@ -47,6 +47,8 @@ import android.util.Log;
@@ -112,7 +115,7 @@ index 6d59e1edb..02d5d3c19 100644
       * Removes a GNSS antenna info listener.
       */
 diff --git a/services/core/java/com/android/server/location/provider/LocationProviderManager.java b/services/core/java/com/android/server/location/provider/LocationProviderManager.java
-index 4c79c5fd9..313b07758 100644
+index 4c79c5fd910b15d499a1c63734823c83caa0c9c5..313b07758f99b734a5f995bb85b3deb54f8b75a4 100644
 --- a/services/core/java/com/android/server/location/provider/LocationProviderManager.java
 +++ b/services/core/java/com/android/server/location/provider/LocationProviderManager.java
 @@ -102,6 +102,7 @@ import com.android.internal.util.Preconditions;
@@ -202,6 +205,3 @@ index 4c79c5fd9..313b07758 100644
              // if delivering to the same process, make a copy of the location first (since
              // location is mutable)
              if (identity.getPid() == Process.myPid()) {
--- 
-2.47.3
-

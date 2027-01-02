@@ -9,17 +9,21 @@ decides the split menu on a phone without a taskbar, which follows what the owne
 Same pattern: the item count, the from and to index, the row count and the card index all come
 from one list of what is reported.
 States: with nothing withheld every number is upstream's. Not run: needs a Launcher build.
+
+Patch-File: privacy/private-space/0004-report-as-if-the-space-is-absent
 ---
  .../android/quickstep/views/RecentsView.java  | 16 +++-
  .../com/android/quickstep/views/TaskView.kt   |  2 +-
- .../launcher3/allapps/AllAppsGridAdapter.java | 81 +++++++++++++------
- 3 files changed, 74 insertions(+), 25 deletions(-)
+ .../launcher3/allapps/AllAppsGridAdapter.java | 84 ++++++++++++++-----
+ .../allapps/AlphabeticalAppsList.java         | 11 +++
+ .../allapps/AlphabeticalAppsListTest.java     | 25 ++++++
+ 5 files changed, 113 insertions(+), 25 deletions(-)
 
 diff --git a/quickstep/src/com/android/quickstep/views/RecentsView.java b/quickstep/src/com/android/quickstep/views/RecentsView.java
-index 0b4e9f4..c207df5 100644
+index cd8085d0201663fe5ef78c00d61b5cac9216f72f..f55f70c943bc5432f654395b759931469592d7d2 100644
 --- a/quickstep/src/com/android/quickstep/views/RecentsView.java
 +++ b/quickstep/src/com/android/quickstep/views/RecentsView.java
-@@ -4896,10 +4896,24 @@ public abstract class RecentsView<
+@@ -4928,10 +4928,24 @@ public abstract class RecentsView<
          // We only care about TaskView's for the `CollectionInfo` that Talkback uses to read out.
          final AccessibilityNodeInfo.CollectionInfo
                  collectionInfo = new AccessibilityNodeInfo.CollectionInfo(
@@ -46,10 +50,10 @@ index 0b4e9f4..c207df5 100644
      public CharSequence getAccessibilityClassName() {
          // To hear position-in-list related feedback from Talkback.
 diff --git a/quickstep/src/com/android/quickstep/views/TaskView.kt b/quickstep/src/com/android/quickstep/views/TaskView.kt
-index e9f00b4..570db17 100644
+index 7ac240a8180350845570ee92b1fc072f975eac3d..26eac57bee7ce4b0fa81f3a499374883f5d66add 100644
 --- a/quickstep/src/com/android/quickstep/views/TaskView.kt
 +++ b/quickstep/src/com/android/quickstep/views/TaskView.kt
-@@ -813,7 +813,7 @@ constructor(
+@@ -832,7 +832,7 @@ constructor(
                          1,
                          // We only care about TaskView's for the `CollectionInfo` that Talkback uses
                          // to read out.
@@ -59,10 +63,10 @@ index e9f00b4..570db17 100644
                          false,
                      )
 diff --git a/src/com/android/launcher3/allapps/AllAppsGridAdapter.java b/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
-index 2ec723c..72a49c3 100644
+index cf0a8c0cee6279a1041f81a0e8d926c1e7fa8568..69e31fb99d2b1d4b3ed3dd413498ad033a806acd 100644
 --- a/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
 +++ b/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
-@@ -37,6 +37,7 @@ import com.android.launcher3.views.ActivityContext;
+@@ -38,6 +38,7 @@ import com.android.launcher3.views.ActivityContext;
  
  import java.util.List;
  import java.util.concurrent.CopyOnWriteArrayList;
@@ -70,7 +74,7 @@ index 2ec723c..72a49c3 100644
  
  /**
   * The grid view adapter of all the apps.
-@@ -111,41 +112,74 @@ public class AllAppsGridAdapter extends BaseAllAppsAdapter {
+@@ -137,41 +138,77 @@ public class AllAppsGridAdapter extends BaseAllAppsAdapter {
              // adapter views
              final AccessibilityRecordCompat record = AccessibilityEventCompat
                      .asRecord(event);
@@ -102,7 +106,8 @@ index 2ec723c..72a49c3 100644
 -         * ObliviOS (ADR-497): the icons of a profile that is withheld from accessibility, the
 -         * install button of the space included (PS-REV-79).
 +         * ObliviOS (ADR-497): the item is part of a Private Space that is withheld from
-+         * accessibility: its header, its divider, an app or its install button (PS-REV-79).
++         * accessibility: its header, its divider, an app, its install button (PS-REV-79) or the
++         * view at the bottom that only the space brings (PSP-029).
           */
 -        private int getNumWithheldIcons() {
 -            final ApiWrapper apiWrapper = ApiWrapper.INSTANCE.get(mActivityContext.asContext());
@@ -119,7 +124,9 @@ index 2ec723c..72a49c3 100644
 +        private boolean isWithheld(AdapterItem item) {
 +            final UserHandle user;
 +            if (item.viewType == VIEW_TYPE_PRIVATE_SPACE_HEADER
-+                    || item.viewType == VIEW_TYPE_PRIVATE_SPACE_SYS_APPS_DIVIDER) {
++                    || item.viewType == VIEW_TYPE_PRIVATE_SPACE_SYS_APPS_DIVIDER
++                    || (item.viewType == VIEW_TYPE_BOTTOM_VIEW_TO_SCROLL_TO
++                            && mApps.isBottomViewForPrivateSpace())) {
 +                user = mApps.getPrivateProfileManager().getProfileUser();
 +            } else if (item.itemInfo != null && isViewType(item.viewType, VIEW_TYPE_MASK_ICON)) {
 +                user = item.itemInfo instanceof PrivateSpaceInstallAppButtonInfo button
@@ -167,7 +174,7 @@ index 2ec723c..72a49c3 100644
          }
  
          @Override
-@@ -185,7 +219,8 @@ public class AllAppsGridAdapter extends BaseAllAppsAdapter {
+@@ -211,7 +248,8 @@ public class AllAppsGridAdapter extends BaseAllAppsAdapter {
           * which should not be counted towards the collection info.
           */
          private int getRowsNotForAccessibility(int adapterPosition) {
@@ -177,3 +184,86 @@ index 2ec723c..72a49c3 100644
              adapterPosition = Math.max(adapterPosition, items.size() - 1);
              int extraRows = 0;
              for (int i = 0; i <= adapterPosition && i < items.size(); i++) {
+diff --git a/src/com/android/launcher3/allapps/AlphabeticalAppsList.java b/src/com/android/launcher3/allapps/AlphabeticalAppsList.java
+index c8beb78dce3ad666388c1c09bbeedd6e3341f4d7..54716e03f193661ba75d4e32b51df7d66267842b 100644
+--- a/src/com/android/launcher3/allapps/AlphabeticalAppsList.java
++++ b/src/com/android/launcher3/allapps/AlphabeticalAppsList.java
+@@ -126,6 +126,9 @@ public class AlphabeticalAppsList implements AllAppsStore.OnUpdateListener {
+     private int mNumAppsPerRowAllApps;
+     private int mNumAppRowsInAdapter;
+     private Predicate<ItemInfo> mItemFilter;
++    // ObliviOS (ADR-497): whether only the Private Space has fast scroller sections. The view at
++    // the bottom of the list then tells of the space (PSP-029).
++    private boolean mBottomViewIsForPrivateSpace;
+ 
+     public AlphabeticalAppsList(ActivityContext activityContext, @Nullable AllAppsStore appsStore,
+             WorkProfileManager workProfileManager, PrivateProfileManager privateProfileManager) {
+@@ -183,6 +186,11 @@ public class AlphabeticalAppsList implements AllAppsStore.OnUpdateListener {
+         return mAdapterItems;
+     }
+ 
++    /** ObliviOS (ADR-497): the view to scroll to at the bottom is there for the space only. */
++    boolean isBottomViewForPrivateSpace() {
++        return mBottomViewIsForPrivateSpace;
++    }
++
+     /**
+      * Returns the child adapter item with IME launch focus.
+      */
+@@ -322,6 +330,7 @@ public class AlphabeticalAppsList implements AllAppsStore.OnUpdateListener {
+         mFastScrollerSections.clear();
+         Log.d(TAG, "Clearing FastScrollerSections.");
+         mAdapterItems.clear();
++        mBottomViewIsForPrivateSpace = false;
+         mAccessibilityResultsCount = 0;
+ 
+         // Recreate the filtered and sectioned apps (for convenience for the grid layout) from the
+@@ -347,10 +356,12 @@ public class AlphabeticalAppsList implements AllAppsStore.OnUpdateListener {
+                         ? addCategoryGroups(mApps, position)
+                         : addAppsWithSections(mApps, position);
+             }
++            final boolean hasMainSections = !mFastScrollerSections.isEmpty();
+             if (Flags.enablePrivateSpace()) {
+                 position = addPrivateSpaceItems(position);
+             }
+             if (!mFastScrollerSections.isEmpty()) {
++                mBottomViewIsForPrivateSpace = !hasMainSections;
+                 // After all the adapterItems are added, add a view to the bottom so that user can
+                 // scroll all the way down.
+                 mAdapterItems.add(new AdapterItem(VIEW_TYPE_BOTTOM_VIEW_TO_SCROLL_TO));
+diff --git a/tests/multivalentTests/src/com/android/launcher3/allapps/AlphabeticalAppsListTest.java b/tests/multivalentTests/src/com/android/launcher3/allapps/AlphabeticalAppsListTest.java
+index 0744a5e4060cc3d48dc6bfcdaab7bc6a5bc48efd..9e6c69d3efd9ac9371fa695057862c19d74ae5fe 100644
+--- a/tests/multivalentTests/src/com/android/launcher3/allapps/AlphabeticalAppsListTest.java
++++ b/tests/multivalentTests/src/com/android/launcher3/allapps/AlphabeticalAppsListTest.java
+@@ -236,6 +236,31 @@ public class AlphabeticalAppsListTest {
+                 .toList().size());
+     }
+ 
++    // ObliviOS (ADR-497): the view at the bottom tells of the space when no other section needs it,
++    // as in the drawer with category groups (PSP-029).
++    @Test
++    public void bottomView_isForPrivateSpaceOnlyWithoutMainSections() {
++        mSetFlagsRule.enableFlags(Flags.FLAG_ENABLE_PRIVATE_SPACE);
++        when(mPrivateProfileManager.addPrivateSpaceHeader(any()))
++                .thenAnswer(answer(this::addPrivateSpaceHeader));
++        when(mPrivateProfileManager.getCurrentState()).thenReturn(STATE_DISABLED);
++
++        when(mAllAppsStore.getApps()).thenReturn(createAppInfoListForPrivateUser());
++        mAlphabeticalAppsList.updateItemFilter(info -> info != null
++                && info.user.equals(MAIN_HANDLE));
++        assertEquals("space only", true, mAlphabeticalAppsList.isBottomViewForPrivateSpace());
++
++        when(mAllAppsStore.getApps()).thenReturn(createAppInfoListForMainAndPrivateUser());
++        mAlphabeticalAppsList.onAppsUpdated();
++        assertEquals("space and main apps", false,
++                mAlphabeticalAppsList.isBottomViewForPrivateSpace());
++
++        when(mAllAppsStore.getApps()).thenReturn(createAppInfoListForPrivateUser());
++        when(mPrivateProfileManager.isPrivateSpaceHidden()).thenReturn(true);
++        mAlphabeticalAppsList.onAppsUpdated();
++        assertEquals("hidden space", false, mAlphabeticalAppsList.isBottomViewForPrivateSpace());
++    }
++
+     @Test
+     public void getRoundRegions_whenIndexIsMiddleOfLastRow_roundNothing() {
+         int index = 3;

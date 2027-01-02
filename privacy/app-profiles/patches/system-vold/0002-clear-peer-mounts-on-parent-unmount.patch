@@ -1,15 +1,16 @@
-From c0612ac002c68955e71545eb2687fbe4c556b868 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 17 Dec 2026 13:56:22 +0100
 Subject: [PATCH] app-profiles: clear peer mount map on User 0 unmount and note
  FUSE-BPF (AP-25)
 
+Patch-File: privacy/app-profiles/0002-clear-peer-mounts-on-parent-unmount
 ---
  model/EmulatedVolume.cpp | 27 +++++++++++++++++++++------
  1 file changed, 21 insertions(+), 6 deletions(-)
 
 diff --git a/model/EmulatedVolume.cpp b/model/EmulatedVolume.cpp
-index eff8f30..73b0ec5 100644
+index eff8f30452365d717d2d674a1cd0c64794fbbf79..73b0ec50dffe5d9343c16c83e2fa7de78dc0b05f 100644
 --- a/model/EmulatedVolume.cpp
 +++ b/model/EmulatedVolume.cpp
 @@ -36,6 +36,7 @@
@@ -61,5 +62,3 @@ index eff8f30..73b0ec5 100644
          }
      }
  
--- 
-2.47.3

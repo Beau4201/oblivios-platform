@@ -1,15 +1,17 @@
-From dce37c7a71e2e97c394fff72996f1b2bb35306b0 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 20 Dec 2026 20:02:48 +0100
 Subject: [PATCH] Flush Private Space DNS cache in onUserStopped (PS-REV-50)
 
 Override UserManagerService.LifeCycle.onUserStopped to flush Private Space DNS entries in netd after UserController.finishUserStopped has terminated user processes on both lock and removal. Recognizes removed spaces via mRecentlyRemovedPrivateIds when UserData is already gone, and performs the Binder IPC outside mUsersLock.
+
+Patch-File: privacy/private-space/0047-flush-private-space-dns-cache-on-user-stopped
 ---
  .../android/server/pm/UserManagerService.java  | 18 ++++++++++++++++++
  1 file changed, 18 insertions(+)
 
 diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
-index 95547ac84..44c3a094a 100644
+index a9a6fc2769ab6a6e06dbb43399c0e2dfb4df24cb..e55e3d0f1ec94e52e473d598dbf166b8042bc152 100644
 --- a/services/core/java/com/android/server/pm/UserManagerService.java
 +++ b/services/core/java/com/android/server/pm/UserManagerService.java
 @@ -1523,6 +1523,24 @@ public class UserManagerService extends IUserManager.Stub {
@@ -37,6 +39,3 @@ index 95547ac84..44c3a094a 100644
          @GuardedBy("mUms.mUsersLock")
          private void maybeSetQuietModeOnProfilesAndStop(UserData user, String reason) {
              if (user.info.id == UserHandle.USER_SYSTEM || user.info.isMainUnlogged()
--- 
-2.47.3
-

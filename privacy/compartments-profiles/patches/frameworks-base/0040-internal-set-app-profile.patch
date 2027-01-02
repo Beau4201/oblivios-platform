@@ -1,16 +1,17 @@
-From 89ef46949e7224938ea43d0db4c8362e8c51ca16 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 17 Dec 2026 05:56:22 +0100
 Subject: [PATCH] compartments: add CompartmentsInternal.setAppProfile for App
  Profiles (AP-01)
 
+Patch-File: privacy/compartments-profiles/0040-internal-set-app-profile
 ---
  .../server/compartments/CompartmentsInternal.java     |  7 +++++++
  .../compartments/CompartmentsPolicyService.java       | 11 +++++++++++
  2 files changed, 18 insertions(+)
 
 diff --git a/services/core/java/com/android/server/compartments/CompartmentsInternal.java b/services/core/java/com/android/server/compartments/CompartmentsInternal.java
-index 4c44b74..f1e9447 100644
+index 8ccacccc61a2c18e1c9e240e052decc36d766d6a..b7d7fec8a55aa70d79cf5c8139ff5c6705432440 100644
 --- a/services/core/java/com/android/server/compartments/CompartmentsInternal.java
 +++ b/services/core/java/com/android/server/compartments/CompartmentsInternal.java
 @@ -24,6 +24,13 @@ public interface CompartmentsInternal {
@@ -28,10 +29,10 @@ index 4c44b74..f1e9447 100644
       * Removes any stored Compartments policy entry for {@code (userId, packageName)} (for example, when an App Profile is
       * deleted, ADR-371). No-op when no entry exists or arguments are invalid.
 diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
-index b413121..b7d62e6 100644
+index b6bd69e3048d9665376a2f1f74cf232c6e56bb9e..a4dc37dd5f70582c916564c3986f21df1ed4c7e4 100644
 --- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 +++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
-@@ -1203,6 +1203,17 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+@@ -1210,6 +1210,17 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
              return UserHandle.isApp(uid) && mWithheld.contains(uid);
          }
  
@@ -49,6 +50,3 @@ index b413121..b7d62e6 100644
          @Override
          public void removeAppPolicy(int userId, String packageName) {
              if (!PolicyStore.validUserId(userId) || !PolicyStore.validPackage(packageName)
--- 
-2.47.3
-

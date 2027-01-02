@@ -1,4 +1,4 @@
-From 62e58407f72b08d4059ee91a9bccae29770d455a Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sat, 26 Dec 2026 03:26:45 +0100
 Subject: [PATCH] app-profiles: give the users that a screen may count
@@ -23,12 +23,14 @@ in front, which gets itself only.
 Kept: nothing is stored.
 Failures: a user that goes during the count is hidden, as isHidden says.
 Test: privacy/app-profiles/settings-apps/test, the five tests of AP-AUD-58.
+
+Patch-File: privacy/app-profiles/0076-give-the-users-that-a-screen-may-count
 ---
  .../settingslib/applications/HiddenUsers.java     | 15 +++++++++++++++
  1 file changed, 15 insertions(+)
 
 diff --git a/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java b/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java
-index 0a0e604..3a2e9ad 100644
+index 0a0e604aab3529ba26a7ea79c9cda1d9193bc2a2..3a2e9ad6b3d1df753cd92bb2e448f45d646ad0e1 100644
 --- a/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java
 +++ b/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java
 @@ -43,6 +43,21 @@ public final class HiddenUsers {
@@ -53,6 +55,3 @@ index 0a0e604..3a2e9ad 100644
      public boolean hides(int userId) {
          return mHidden.contains(userId);
      }
--- 
-2.47.3
-

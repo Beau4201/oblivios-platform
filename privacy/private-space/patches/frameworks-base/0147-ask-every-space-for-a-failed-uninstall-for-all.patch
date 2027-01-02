@@ -1,4 +1,4 @@
-From 2fb06fa3f2d73731f9f2820a309d3ac78043b7e8 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: rebase <rebase@invalid>
 Date: Wed, 30 Dec 2026 18:43:24 +0100
 Subject: [PATCH] fix(private-space): ask about every space for a failed
@@ -21,13 +21,15 @@ the boot time atom of PackageManagerService and UserJourneyLogger carry no packa
 of a failed request. onInstallSucceed reaches reportInstallationStats with success,
 onInstallFailed without; dispatchSessionFinished calls logDataLoaderInstallationSession
 with the return code. The note also covers 68095ab86.
+
+Patch-File: privacy/private-space/0147-ask-every-space-for-a-failed-uninstall-for-all
 ---
  .../server/pm/DeletePackageHelper.java        | 22 +++++++++----------
  .../com/android/server/pm/PackageMetrics.java | 11 ++++++----
  2 files changed, 18 insertions(+), 15 deletions(-)
 
 diff --git a/services/core/java/com/android/server/pm/DeletePackageHelper.java b/services/core/java/com/android/server/pm/DeletePackageHelper.java
-index 9513fa08c..f9336ac49 100644
+index 9513fa08cea655e4988aa69452d625501b1350e9..f9336ac4948e84f20f2c3e2f445b1603a0717f4f 100644
 --- a/services/core/java/com/android/server/pm/DeletePackageHelper.java
 +++ b/services/core/java/com/android/server/pm/DeletePackageHelper.java
 @@ -145,7 +145,7 @@ final class DeletePackageHelper {
@@ -130,7 +132,7 @@ index 9513fa08c..f9336ac49 100644
                                      packageName, PackageManager.DELETE_FAILED_OWNER_BLOCKED, null);
                          } catch (RemoteException re) {
 diff --git a/services/core/java/com/android/server/pm/PackageMetrics.java b/services/core/java/com/android/server/pm/PackageMetrics.java
-index 71410e1e4..0eb77c12d 100644
+index 4e6bf38be7981089e5f8ac4a9694566e6de7a8ce..046321bce56ec128e591b9d8173880bb923b455b 100644
 --- a/services/core/java/com/android/server/pm/PackageMetrics.java
 +++ b/services/core/java/com/android/server/pm/PackageMetrics.java
 @@ -571,11 +571,14 @@ public final class PackageMetrics {
@@ -152,6 +154,3 @@ index 71410e1e4..0eb77c12d 100644
              // Dispatch to background thread since uninstallation failure checks are called while
              // holding PackageManagerService.mLock.
              BackgroundThread.getHandler().post(() ->
--- 
-2.47.3
-

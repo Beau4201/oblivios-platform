@@ -1,4 +1,4 @@
-From 7c5903719d0c055bd394f22e32b99c8830b1aa3c Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 16:04:01 +0100
 Subject: [PATCH] app-profiles: profile actions in the taskbar and Recents
@@ -6,6 +6,8 @@ Subject: [PATCH] app-profiles: profile actions in the taskbar and Recents
 
 Consumers: APP_PROFILE_ADD, _EDIT and _DELETE are still listed by QuickstepLauncher.getSupportedShortcuts and behave as before for application icons; they also admit ITEM_TYPE_TASK. getSystemShortcuts of the taskbar and the per-task factory list get the three actions.
 Same pattern: pinned deep shortcuts, folders and widgets still get no profile action.
+
+Patch-File: privacy/app-profiles/0005-profile-actions-in-taskbar-and-recents
 ---
  .../com/android/launcher3/dagger/Modules.kt   |  1 +
  .../taskbar/TaskbarPopupController.java       |  4 ++
@@ -14,7 +16,7 @@ Same pattern: pinned deep shortcuts, folders and widgets still get no profile ac
  4 files changed, 67 insertions(+), 10 deletions(-)
 
 diff --git a/quickstep/src/com/android/launcher3/dagger/Modules.kt b/quickstep/src/com/android/launcher3/dagger/Modules.kt
-index 58382e6..1b958a7 100644
+index 58382e6f2240e25cb96b032cadbc0d2e5d921bb2..1b958a7ffac4f126fab74ecb7c21bde25c1232ef 100644
 --- a/quickstep/src/com/android/launcher3/dagger/Modules.kt
 +++ b/quickstep/src/com/android/launcher3/dagger/Modules.kt
 @@ -363,6 +363,7 @@ object TaskOverlayModule {
@@ -26,7 +28,7 @@ index 58382e6..1b958a7 100644
              TaskShortcutFactory.PIN,
              TaskShortcutFactory.INSTALL,
 diff --git a/quickstep/src/com/android/launcher3/taskbar/TaskbarPopupController.java b/quickstep/src/com/android/launcher3/taskbar/TaskbarPopupController.java
-index acf3c4f..4b20b94 100644
+index acf3c4f25b180aa7d251e6b64450babf3ce35678..4b20b943ab2dca27f4003dc47e74a07c3ce0c2e4 100644
 --- a/quickstep/src/com/android/launcher3/taskbar/TaskbarPopupController.java
 +++ b/quickstep/src/com/android/launcher3/taskbar/TaskbarPopupController.java
 @@ -161,6 +161,10 @@ public class TaskbarPopupController implements TaskbarControllers.LoggableTaskba
@@ -41,7 +43,7 @@ index acf3c4f..4b20b94 100644
          shortcuts.add(WIDGETS);
          shortcuts.add(ADD_TO_HOME_SCREEN);
 diff --git a/quickstep/src/com/android/quickstep/TaskShortcutFactory.java b/quickstep/src/com/android/quickstep/TaskShortcutFactory.java
-index 5866d90..1d3275c 100644
+index 5866d907235a8aadebc7aed177c7b06e99f960a0..1d3275c3bdcc45f1ac7b2a9fa07959ad09d9ab39 100644
 --- a/quickstep/src/com/android/quickstep/TaskShortcutFactory.java
 +++ b/quickstep/src/com/android/quickstep/TaskShortcutFactory.java
 @@ -51,6 +51,7 @@ import com.android.systemui.shared.recents.model.Task;
@@ -92,7 +94,7 @@ index 5866d90..1d3275c 100644
          @Nullable
          @Override
 diff --git a/src/com/android/launcher3/popup/SystemShortcut.java b/src/com/android/launcher3/popup/SystemShortcut.java
-index a67861b..263ee4c 100644
+index a67861be1b6a6c3a79efba10a5981af98391d78a..263ee4c8e54e380e91196437abc9e44cfb1537fd 100644
 --- a/src/com/android/launcher3/popup/SystemShortcut.java
 +++ b/src/com/android/launcher3/popup/SystemShortcut.java
 @@ -395,14 +395,27 @@ public abstract class SystemShortcut<T extends ActivityContext> extends ItemInfo
@@ -169,6 +171,3 @@ index a67861b..263ee4c 100644
  
      public static class AppProfileShortcut<T extends ActivityContext> extends SystemShortcut<T> {
          private final Intent mIntent;
--- 
-2.47.3
-

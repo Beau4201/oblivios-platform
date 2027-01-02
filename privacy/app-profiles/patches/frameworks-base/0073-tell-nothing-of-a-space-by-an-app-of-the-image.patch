@@ -1,4 +1,4 @@
-From 66367e546172ed1fb8e6a654fb3554883c66b4cb Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 20:15:08 +0100
 Subject: [PATCH] app-profiles: tell nothing of a space by an app of the image
@@ -27,15 +27,17 @@ Kept: nothing is stored.
 Failures: none is new.
 Test: privacy/app-profiles/package-manager/test, an app of the image in every
 set of six users, asked for by every kind of caller.
+
+Patch-File: privacy/app-profiles/0073-tell-nothing-of-a-space-by-an-app-of-the-image
 ---
  .../core/java/com/android/server/pm/ComputerEngine.java    | 7 +++++--
  1 file changed, 5 insertions(+), 2 deletions(-)
 
 diff --git a/services/core/java/com/android/server/pm/ComputerEngine.java b/services/core/java/com/android/server/pm/ComputerEngine.java
-index cc5a324..52e9397 100644
+index d3790d866346f46b130072567a9832105934f30d..a4f9e19969ba9ab8f9cabbaf162d33024766721e 100644
 --- a/services/core/java/com/android/server/pm/ComputerEngine.java
 +++ b/services/core/java/com/android/server/pm/ComputerEngine.java
-@@ -2559,11 +2559,14 @@ public class ComputerEngine implements Computer {
+@@ -2673,11 +2673,14 @@ public class ComputerEngine implements Computer {
      /**
       * Whether {@code userId} holds nothing of the package and every user that does is a profile
       * that {@code callingUid} may not know, or a copy of another owner. The users are only walked
@@ -52,6 +54,3 @@ index cc5a324..52e9397 100644
              return false;
          }
          final UserManagerInternal umi = mInjector.getUserManagerInternal();
--- 
-2.47.3
-

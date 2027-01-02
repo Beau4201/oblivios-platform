@@ -1,17 +1,19 @@
-From 574f9ccc2ffea5ef6cd94696f84cdcde15f3c126 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 17 Dec 2026 15:42:33 +0100
 Subject: [PATCH] app-profiles: no photo picker start in a bare slot
  (AP-REV-04)
 
 The slot installs no MediaProvider module, so ACTION_USER_SELECT_IMAGES_FOR_APP resolves nothing there and the start threw. openPhotoPickerForApp reports whether it started; the model drops its pending result callback when it did not.
+
+Patch-File: privacy/app-profiles/0003-no-photo-picker-start-in-a-bare-slot
 ---
  .../ui/model/GrantPermissionsViewModel.kt       | 17 +++++++++++------
  .../permission/utils/KotlinUtils.kt             | 11 ++++++++++-
  2 files changed, 21 insertions(+), 7 deletions(-)
 
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/ui/model/GrantPermissionsViewModel.kt b/PermissionController/src/com/android/permissioncontroller/permission/ui/model/GrantPermissionsViewModel.kt
-index 31586a7..4872f48 100644
+index 3a8cfbeee2e43c4156feb3e6c8adb981e100d925..4bf1b47f15489d32fab6268427439f172c24479e 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/ui/model/GrantPermissionsViewModel.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/ui/model/GrantPermissionsViewModel.kt
 @@ -1176,12 +1176,17 @@ class GrantPermissionsViewModel(
@@ -39,7 +41,7 @@ index 31586a7..4872f48 100644
  
      private fun setPhotoPickerCallback() {
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/utils/KotlinUtils.kt b/PermissionController/src/com/android/permissioncontroller/permission/utils/KotlinUtils.kt
-index 5dfdfdf..2a05a5a 100644
+index 5dfdfdf90a5e6df279eee2fe1828bf3e68fb30f9..2a05a5ac2fe85ed4a4d9ba7662f982cc02347514 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/utils/KotlinUtils.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/utils/KotlinUtils.kt
 @@ -629,7 +629,7 @@ object KotlinUtils {
@@ -68,6 +70,3 @@ index 5dfdfdf..2a05a5a 100644
      }
  
      /** Return a specific MIME type, if a set of permissions is associated with one */
--- 
-2.47.3
-

@@ -13,6 +13,8 @@ Same pattern: the other events (watchdog, half watchdog, package install, start 
 Doors: every event passes appendAndSave; readers are logLinesForTraceFile and the file.
 Kept: no field. The events that are left keep their order.
 Failures: the work runs on the thread of the log, after the load of the last boot; a restart within that moment leaves the events, and a write that fails is logged and repeated by the next event or the later run.
+
+Patch-File: privacy/private-space/0113-forget-critical-events-of-removed-users
 ---
  .../criticalevents/CriticalEventLog.java      | 45 +++++++++++++++++++
  .../android/server/pm/UserManagerService.java |  2 +
@@ -20,7 +22,7 @@ Failures: the work runs on the thread of the log, after the load of the last boo
  3 files changed, 67 insertions(+)
 
 diff --git a/services/core/java/com/android/server/criticalevents/CriticalEventLog.java b/services/core/java/com/android/server/criticalevents/CriticalEventLog.java
-index 5d8dc7eaa..94690a9ad 100644
+index 5d8dc7eaa7f6384dc7a7d075d1f1d7f67fa809d3..94690a9adb26f74e0c1b55e2b19d7df60588d76a 100644
 --- a/services/core/java/com/android/server/criticalevents/CriticalEventLog.java
 +++ b/services/core/java/com/android/server/criticalevents/CriticalEventLog.java
 @@ -16,10 +16,12 @@
@@ -101,7 +103,7 @@ index 5d8dc7eaa..94690a9ad 100644
              return mCapacity;
          }
 diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
-index 81da86a4c..e5f394e07 100644
+index fa24e01e80818163f918c1c72e53b4bce9b7236f..1f7d3c87bd313a639bec615f6a939f27c4e1ae20 100644
 --- a/services/core/java/com/android/server/pm/UserManagerService.java
 +++ b/services/core/java/com/android/server/pm/UserManagerService.java
 @@ -199,6 +199,7 @@ import com.android.server.StorageManagerInternal;
@@ -112,7 +114,7 @@ index 81da86a4c..e5f394e07 100644
  import com.android.server.locksettings.LockSettingsInternal;
  import com.android.server.om.OverlayManagerInternal;
  import com.android.server.pm.GenericAllowlist.AllowlistMode;
-@@ -8476,6 +8477,7 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -8480,6 +8481,7 @@ public class UserManagerService extends IUserManager.Stub {
  
      private void forgetUserInReportsNow(@UserIdInt int userId, boolean privateSpace) {
          final List<Runnable> steps = new ArrayList<>();
@@ -121,7 +123,7 @@ index 81da86a4c..e5f394e07 100644
              // A report lists the processes that stopped since the last sample, so take one.
              steps.add(() -> getActivityManagerInternal().updateCpuStats());
 diff --git a/services/tests/servicestests/src/com/android/server/criticalevents/CriticalEventLogTest.java b/services/tests/servicestests/src/com/android/server/criticalevents/CriticalEventLogTest.java
-index fd61ea9dc..82869f589 100644
+index fd61ea9dc7e8469c0a0b2c275ed760a58e105215..82869f5894d8e926ac91b76ffd144772c904eca0 100644
 --- a/services/tests/servicestests/src/com/android/server/criticalevents/CriticalEventLogTest.java
 +++ b/services/tests/servicestests/src/com/android/server/criticalevents/CriticalEventLogTest.java
 @@ -288,6 +288,26 @@ public class CriticalEventLogTest {
@@ -151,6 +153,3 @@ index fd61ea9dc..82869f589 100644
      @Test
      public void privacyRedaction_anr() {
          CriticalEventProto systemServerAnr = anr(START_TIME_MS + 1000, "Subject 1",
--- 
-2.47.3
-

@@ -1,4 +1,4 @@
-From c1193f922e05fab51963978c45ab82c966fffeea Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 27 Dec 2026 20:04:45 +0100
 Subject: [PATCH] fix: name no user that goes while the safety label job runs
@@ -18,13 +18,15 @@ changed, PS-REV-156.
 Failures: both catches answer as for an app that is gone, and keep nothing.
 Tests: jobNamesNoUserThatGoesWhileItRuns of PermissionAppWalkTest, kept in the
 patch package.
+
+Patch-File: privacy/private-space/0013-name-no-user-that-goes
 ---
  .../permission/data/v34/LightInstallSourceInfoLiveData.kt | 8 +++++++-
  .../service/v34/SafetyLabelChangesJobService.kt           | 8 +++++++-
  2 files changed, 14 insertions(+), 2 deletions(-)
 
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/data/v34/LightInstallSourceInfoLiveData.kt b/PermissionController/src/com/android/permissioncontroller/permission/data/v34/LightInstallSourceInfoLiveData.kt
-index 8ddaa65..f3b0584 100644
+index 8ddaa659585c75fb2df9651cab823deaf16d7a4b..f3b05842e1c06bc16a4d6f894c4bbf922d20634e 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/data/v34/LightInstallSourceInfoLiveData.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/data/v34/LightInstallSourceInfoLiveData.kt
 @@ -93,7 +93,13 @@ private constructor(
@@ -43,7 +45,7 @@ index 8ddaa65..f3b0584 100644
          return userContext.packageManager.getInstallSourceInfo(packageName)
      }
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/service/v34/SafetyLabelChangesJobService.kt b/PermissionController/src/com/android/permissioncontroller/permission/service/v34/SafetyLabelChangesJobService.kt
-index fd74862..12672d6 100644
+index fd74862ecb30807dedc835c22e214deef5331879..12672d6edb20e9751f9f7a0433dae3862ada83d2 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/service/v34/SafetyLabelChangesJobService.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/service/v34/SafetyLabelChangesJobService.kt
 @@ -342,7 +342,13 @@ class SafetyLabelChangesJobService : JobService() {

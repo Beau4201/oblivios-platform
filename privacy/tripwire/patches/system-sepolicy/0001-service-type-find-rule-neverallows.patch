@@ -1,9 +1,10 @@
-From 5598fe4fc107fe068f7e136413cb60eb9688caa0 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Sun, 13 Dec 2026 19:07:35 +0100
 Subject: [PATCH] sepolicy: add tripwire_service type, exit_app find rule and
  neverallows (ADR-449)
 
+Patch-File: privacy/tripwire/0001-service-type-find-rule-neverallows
 ---
  build/soong/service_fuzzer_bindings.go | 1 +
  private/service.te                     | 1 +
@@ -13,10 +14,9 @@ Subject: [PATCH] sepolicy: add tripwire_service type, exit_app find rule and
  private/traceur_app.te                 | 1 +
  private/tripwire_service.te            | 6 ++++++
  7 files changed, 12 insertions(+)
- create mode 100644 private/tripwire_service.te
 
 diff --git a/build/soong/service_fuzzer_bindings.go b/build/soong/service_fuzzer_bindings.go
-index 9d40359..f5e0a74 100644
+index 9d40359e5b06637ad5f06a08fdbcc40db57ffe33..f5e0a74c7efdb071d68e6e8ba681c9e40d3d105e 100644
 --- a/build/soong/service_fuzzer_bindings.go
 +++ b/build/soong/service_fuzzer_bindings.go
 @@ -308,6 +308,7 @@ var (
@@ -28,7 +28,7 @@ index 9d40359..f5e0a74 100644
  		"device_config":                                                        EXCEPTION_NO_FUZZER,
  		"device_config_updatable":                                              EXCEPTION_NO_FUZZER,
 diff --git a/private/service.te b/private/service.te
-index 248de85..5f3d7a9 100644
+index 248de85fe283e6ccd05ea7b285e11d70333caf6e..5f3d7a988598b776e004d4ead0b052ed534fb7c5 100644
 --- a/private/service.te
 +++ b/private/service.te
 @@ -33,6 +33,7 @@ type mediatuner_service,             app_api_service, service_manager_type;
@@ -40,7 +40,7 @@ index 248de85..5f3d7a9 100644
  type content_safety_service,         app_api_service, system_server_service, service_manager_type, isolated_compute_allowed_service;
  type pcc_sandbox_native_service,     app_api_service, system_server_service, service_manager_type;
 diff --git a/private/service_contexts b/private/service_contexts
-index 89a0431..e0bcebe 100644
+index 89a04319fbabe31bade7f35bb160b11ee2e203d8..e0bcebe1942d39f2adf402da5856ce8cdf8f6d42 100644
 --- a/private/service_contexts
 +++ b/private/service_contexts
 @@ -426,6 +426,7 @@ nfc                                       u:object_r:nfc_service:s0
@@ -52,7 +52,7 @@ index 89a0431..e0bcebe 100644
  ondevicepersonalization_system_service    u:object_r:ondevicepersonalization_system_service:s0
  on_device_intelligence                    u:object_r:on_device_intelligence_service:s0
 diff --git a/private/shell.te b/private/shell.te
-index 2ee2a8f..5828e7b 100644
+index 2ee2a8ff8ebbe0bcddbea93a012d25b9d4003c30..5828e7b839c6c6ca179b00b4cea3d639b0cd61b4 100644
 --- a/private/shell.te
 +++ b/private/shell.te
 @@ -397,6 +397,7 @@ allow shell {
@@ -64,7 +64,7 @@ index 2ee2a8f..5828e7b 100644
    -gatekeeper_service
    -hal_frp_service
 diff --git a/private/system_app.te b/private/system_app.te
-index 4a19463..e88a57a 100644
+index 4a19463883a68464d8178ce1f4b1b0c25c5335f8..e88a57a34eb25bd581dfd5408bc759090dbba6ba 100644
 --- a/private/system_app.te
 +++ b/private/system_app.te
 @@ -115,6 +115,7 @@ allow system_app {
@@ -76,7 +76,7 @@ index 4a19463..e88a57a 100644
    -dumpstate_service
    -installd_service
 diff --git a/private/traceur_app.te b/private/traceur_app.te
-index b0d387b..8bb55a4 100644
+index b0d387bdc5ff9357bc73f32f7bf7053610cc3049..8bb55a40755d26728cdb1abff22a4eb500efa2fb 100644
 --- a/private/traceur_app.te
 +++ b/private/traceur_app.te
 @@ -33,6 +33,7 @@ allow traceur_app {
@@ -89,7 +89,7 @@ index b0d387b..8bb55a4 100644
    -incident_service
 diff --git a/private/tripwire_service.te b/private/tripwire_service.te
 new file mode 100644
-index 0000000..3232945
+index 0000000000000000000000000000000000000000..323294524bdcb427b30432f125a8bdc16530520b
 --- /dev/null
 +++ b/private/tripwire_service.te
 @@ -0,0 +1,6 @@
@@ -99,6 +99,3 @@ index 0000000..3232945
 +# Every other app domain (untrusted_app, shell, traceur_app, system_app, datamap_app) is kept out.
 +allow exit_app tripwire_service:service_manager find;
 +neverallow { appdomain -exit_app } tripwire_service:service_manager find;
--- 
-2.47.3
-

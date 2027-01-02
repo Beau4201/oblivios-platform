@@ -1,4 +1,4 @@
-From 74c8e82fd143c6e1baf4042cd960984de4745f0d Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 17:28:33 +0100
 Subject: [PATCH] app-profiles: remove a slot with the last app that had no
@@ -19,16 +19,18 @@ Kept: nothing new is stored; a removal that changes nothing is not written and n
 Consumers: AppProfilesService.onReceive drops the result, which is still false when no profile went. forget does what it did.
 Same pattern: the prune at boot, unchanged.
 Test: aSlotGoesWithAnAppThatHadNoProfile, red before.
+
+Patch-File: privacy/app-profiles/0058-remove-a-slot-with-the-last-app-without-a-profile
 ---
  .../appprofiles/AppProfilesController.java    | 22 ++++++++---
  .../AppProfilesControllerTest.java            | 37 +++++++++++++++++++
  2 files changed, 53 insertions(+), 6 deletions(-)
 
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
-index 65aa8d6..3d49605 100644
+index c482b792104a5689cec63a8228baa11c969b4780..8c6469a3007365b46b1393caa295211e1b89bf0b 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
-@@ -366,13 +366,17 @@ public final class AppProfilesController {
+@@ -369,13 +369,17 @@ public final class AppProfilesController {
  
      /** Takes the profile of an app that is gone out of the store, with its slot when that holds no other app. */
      private void forget(AppProfileRecord rec) {
@@ -52,7 +54,7 @@ index 65aa8d6..3d49605 100644
      }
  
      /**
-@@ -396,6 +400,12 @@ public final class AppProfilesController {
+@@ -399,6 +403,12 @@ public final class AppProfilesController {
          }
          AppProfileRecord rec = mStore.profileFor(packageName, slotUserId);
          if (rec == null) {
@@ -66,7 +68,7 @@ index 65aa8d6..3d49605 100644
          }
          // AP-AUD-10: this can be handled after the package has been added there again. What is installed decides, and its
 diff --git a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
-index a87d7dc..d308583 100644
+index a87d7dc78417c712111b8813fd45c3457dc52c41..d308583d9d08f708e1cea5a0126f04304b468d0c 100644
 --- a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
 +++ b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
 @@ -353,6 +353,7 @@ public final class AppProfilesControllerTest {
@@ -134,6 +136,3 @@ index a87d7dc..d308583 100644
              check(ctrl.onPackageRemovedFromSlot(11, "com.whatsapp"), "external uninstall synced");
              check(ports.events.contains("removeCompartments:com.whatsapp@11"), "external uninstall clears compartments");
              check(ctrl.isAppSlotUser(11) && ctrl.listProfiles(0).size() == 1, "slot stays alive with remaining app");
--- 
-2.47.3
-

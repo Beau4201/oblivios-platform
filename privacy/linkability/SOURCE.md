@@ -83,3 +83,13 @@ On the build server, with no build running and the trees clean, after `privacy/i
 - `netd.c` compiled with the clang of the tree and the flags of the Soong rule (`--target=bpf -O2 -Wall -Werror -Wextra`), plain and with `-DBPF_USE_FUNCS` (the `netd@funcs.o` module, a symlink to the same file): exit 0 for baseline and patched, exit 1 for a mutant.
 - `AndroidManifest.xml` and `config_ext.xml` parse as XML.
 - Done after these host checks: the sepolicy compile and the module build (`LNK-011`), the image `2026101802` (`IMG-009`) and its device rows (`LNK-006` to `LNK-012`, `IMG-010`); the four patches of ADR-179 are in the image `2026102101` (`IMG-011`, `IMG-012`), and their device rows (`LNK-013`, `LNK-014`) are `NOT_RUN`; the matrix says what was not shown.
+
+## Folded patches
+
+Folded by the conversion to git branches on 2026122600 (ADR-575); `-`: a later patch took all of it back, so neither
+is left. A number above that is listed here names a file that is gone; `retired-patches.tsv` holds the whole list.
+
+| Gone | Now in |
+|---|---|
+| `patches/frameworks-base/0005-coarse-resonance-in-empty-profile.patch` | `patches/frameworks-base/0004-rounded-vibrator-calibration.patch` |
+| `patches/packages-modules-connectivity/0003-read-loopback-switch-by-new-name.patch` | `patches/packages-modules-connectivity/0001-refuse-loopback-between-apps-of-one-user.patch` |

@@ -1,10 +1,8 @@
-From 004940b58f73ccf128275694fbfc48b94f90a46d Mon Sep 17 00:00:00 2001
-From: ObliviOS Build <build@oblivios.local>
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 1 Nov 2026 15:32:53 +0100
 Subject: [PATCH] compartments: parse the place and cell data without a regex
  and read the cells under their own lock
-
-From: beau4201 <beau.ten.berge@gmail.com>
 
 The first read of cells.tsv (400,000 lines) ran under the ActivityManager lock on lynx
 2026110101 and blocked it for 15 s or more: personaFor waited in operatorOf for
@@ -14,6 +12,8 @@ CellSubset and Places are parsed in one pass over the characters with the same s
 grammar, no regex and no split; the coordinates are computed by one correctly rounded
 division. The cells have their own lock, so a caller that needs only the places never waits
 for the cell parse.
+
+Patch-File: privacy/compartments-profiles/0014-parse-places-and-cells-without-regex
 ---
  .../server/compartments/CellSubset.java       |  55 ++++---
  .../CompartmentsPolicyService.java            |   5 +-
@@ -21,7 +21,7 @@ for the cell parse.
  3 files changed, 154 insertions(+), 48 deletions(-)
 
 diff --git a/services/core/java/com/android/server/compartments/CellSubset.java b/services/core/java/com/android/server/compartments/CellSubset.java
-index 03e139c..9e5ab65 100644
+index 03e139cf5808943f1ce8f2cc6381df4eb5a01339..9e5ab6549f0c655d40617dc314996b29aa92ea47 100644
 --- a/services/core/java/com/android/server/compartments/CellSubset.java
 +++ b/services/core/java/com/android/server/compartments/CellSubset.java
 @@ -6,7 +6,6 @@ import java.util.Collections;
@@ -118,7 +118,7 @@ index 03e139c..9e5ab65 100644
       * The numeric operator of the first cell of the place, as a real operator property holds it: the mcc and the mnc, the mnc
       * with two digits below 100 and three otherwise; "" for a place without cells.
 diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
-index 176b7d2..4aa0888 100644
+index 3b06b844b8268ed4a3762a91be147d56cab664ef..fd209daeaa6448465e63de0f41802c70eb627eeb 100644
 --- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 +++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 @@ -109,6 +109,9 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
@@ -141,7 +141,7 @@ index 176b7d2..4aa0888 100644
                      mCells = readCells();
                      mCellsRead = true;
 diff --git a/services/core/java/com/android/server/compartments/Places.java b/services/core/java/com/android/server/compartments/Places.java
-index 2034efd..2e9b384 100644
+index 2034efdf64ab5195abefccb74aeb4610042db4f1..2e9b384821cc2b2594038cbfa9b8b7dba8ac99b2 100644
 --- a/services/core/java/com/android/server/compartments/Places.java
 +++ b/services/core/java/com/android/server/compartments/Places.java
 @@ -6,7 +6,6 @@ import java.util.Collections;
@@ -354,6 +354,3 @@ index 2034efd..2e9b384 100644
              return 0;
          }
          boolean known = !Double.isNaN(realLat) && !Double.isInfinite(realLat) && !Double.isNaN(realLon) && !Double.isInfinite(realLon);
--- 
-2.56.0
-

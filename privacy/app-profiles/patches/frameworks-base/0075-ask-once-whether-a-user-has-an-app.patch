@@ -1,4 +1,4 @@
-From a3afe82700aa72b53583ab7ab9127969693835b9 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 20:28:49 +0100
 Subject: [PATCH] app-profiles: ask once whether a user has an app (AP-AUD-56)
@@ -14,12 +14,14 @@ Kept: nothing is stored.
 Failures: a package that the user does not have is a NameNotFoundException, as
 before.
 Test: privacy/app-profiles/settings-apps/test, all tests.
+
+Patch-File: privacy/app-profiles/0075-ask-once-whether-a-user-has-an-app
 ---
  .../com/android/settingslib/applications/HiddenUsers.java | 8 +++-----
  1 file changed, 3 insertions(+), 5 deletions(-)
 
 diff --git a/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java b/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java
-index ba3f4c0..0a0e604 100644
+index ba3f4c0a98b881f756ce27fd62fcde3e44613be9..0a0e604aab3529ba26a7ea79c9cda1d9193bc2a2 100644
 --- a/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java
 +++ b/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java
 @@ -2,7 +2,6 @@ package com.android.settingslib.applications;
@@ -46,6 +48,3 @@ index ba3f4c0..0a0e604 100644
                      return true;
                  }
              } catch (NameNotFoundException e) {
--- 
-2.47.3
-

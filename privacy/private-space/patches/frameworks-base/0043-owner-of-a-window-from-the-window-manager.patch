@@ -1,21 +1,23 @@
-From 5fcf8d425b3e39d70d1fcbff1c877a9962a50870 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: oblivios <dev@invalid>
 Date: Sun, 20 Dec 2026 08:00:10 +0100
-Subject: [PATCH 43/43] record the Private Space owner of a window by the
- window manager's test (PS-REV-47)
+Subject: [PATCH] record the Private Space owner of a window by the window
+ manager's test (PS-REV-47)
 
 The owner of an accessibility window is the space that WindowManagerInternal.isWindowOfUsers
 names, so the Exit app and a window of a space task are blocked like the window list.
+
+Patch-File: privacy/private-space/0043-owner-of-a-window-from-the-window-manager
 ---
  .../AccessibilitySecurityPolicy.java          | 21 ++++++++++++++++++
  .../AccessibilityWindowManager.java           | 22 ++++++++++++++++++-
  2 files changed, 42 insertions(+), 1 deletion(-)
 
 diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java b/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java
-index 8e98e75..07bb5e9 100644
+index 139a41557797aeed4cb47da4d941ccc0099a83be..6a870ec996ed414c587ed3ee79dcee469ec3faed 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java
-@@ -611,6 +611,27 @@ public class AccessibilitySecurityPolicy {
+@@ -633,6 +633,27 @@ public class AccessibilitySecurityPolicy {
          }
      }
  
@@ -44,10 +46,10 @@ index 8e98e75..07bb5e9 100644
          final long identity = Binder.clearCallingIdentity();
          try {
 diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilityWindowManager.java b/services/accessibility/java/com/android/server/accessibility/AccessibilityWindowManager.java
-index 9283ff1..b9883fb 100644
+index dc364d6ac5231d377d3ee683ebe06db4f77aabcc..2e958c26147175036546df7b72dfbc31161a787f 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AccessibilityWindowManager.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AccessibilityWindowManager.java
-@@ -1362,6 +1362,9 @@ public class AccessibilityWindowManager {
+@@ -1559,6 +1559,9 @@ public class AccessibilityWindowManager {
          final int displayId = mWindowManagerInternal.getDisplayIdForWindow(token);
          // ObliviOS (PS-16): the user the window manager shows the window for, read outside mLock
          final int wmOwnerUserId = mWindowManagerInternal.getWindowOwnerUserId(token);
@@ -57,7 +59,7 @@ index 9283ff1..b9883fb 100644
          synchronized (mLock) {
              // We treat calls from a profile as if made by its parent as profiles
              // share the accessibility state of the parent. The call below
-@@ -1378,7 +1381,8 @@ public class AccessibilityWindowManager {
+@@ -1574,7 +1577,8 @@ public class AccessibilityWindowManager {
              windowId = sNextWindowId++;
              // ObliviOS (PS-16): the owner is the user the window manager shows the window for, or the
              // caller's own user, never the resolved parent; a window is a space's if either is
@@ -67,7 +69,7 @@ index 9283ff1..b9883fb 100644
                      ? wmOwnerUserId : UserHandle.getCallingUserId();
              if (ownerUserId != resolvedUserId && mSecurityPolicy.isPrivateSpaceUser(ownerUserId)) {
                  mPrivateSpaceWindowOwners.put(windowId, ownerUserId);
-@@ -1542,6 +1546,22 @@ public class AccessibilityWindowManager {
+@@ -1742,6 +1746,22 @@ public class AccessibilityWindowManager {
          }
      }
  
@@ -90,6 +92,3 @@ index 9283ff1..b9883fb 100644
      /**
       * ObliviOS (PS-16): the Private Space user that owns {@code windowId}, or the window it is
       * embedded in, or {@link UserHandle#USER_NULL} for every other window.
--- 
-2.47.3
-

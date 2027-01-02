@@ -1,16 +1,17 @@
-From fe23a959c864620715cf9b3d6680d86c113cf512 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 17 Dec 2026 19:57:11 +0100
-Subject: [PATCH 1/2] fix(app-profiles): read the slot's package on the owner's
+Subject: [PATCH] fix(app-profiles): read the slot's package on the owner's
  notification page (AP-REV-26)
 
+Patch-File: privacy/app-profiles/0012-read-the-slot-package-on-the-notification-page
 ---
  .../app/AppLinkPreferenceController.java             | 12 ++++++++++++
  .../notification/app/NotificationSettings.java       |  9 +++++++--
  2 files changed, 19 insertions(+), 2 deletions(-)
 
 diff --git a/src/com/android/settings/notification/app/AppLinkPreferenceController.java b/src/com/android/settings/notification/app/AppLinkPreferenceController.java
-index 4b397d0..8ce6245 100644
+index 4b397d02ce9030309bcdfa6a1f174c5478880cea..8ce62455a328b4aec3fc42518ca336046acb4852 100644
 --- a/src/com/android/settings/notification/app/AppLinkPreferenceController.java
 +++ b/src/com/android/settings/notification/app/AppLinkPreferenceController.java
 @@ -17,6 +17,7 @@
@@ -40,7 +41,7 @@ index 4b397d0..8ce6245 100644
          if (preference.getParent() != null) {
              preference.getParent().setVisible(true);
 diff --git a/src/com/android/settings/notification/app/NotificationSettings.java b/src/com/android/settings/notification/app/NotificationSettings.java
-index 3bef6f6..9b52aca 100644
+index 3bef6f66910d55732bf6c44105e47acf1f34fb80..9b52aca76a81845027474342b81fb9bf0b58916b 100644
 --- a/src/com/android/settings/notification/app/NotificationSettings.java
 +++ b/src/com/android/settings/notification/app/NotificationSettings.java
 @@ -317,7 +317,8 @@ abstract public class NotificationSettings extends DashboardFragment {
@@ -66,6 +67,3 @@ index 3bef6f6..9b52aca 100644
                              // For HSU (Headless System User) apps, we must get the package info
                              // for the specific user to retrieve the correct state.
                              return mPm.getPackageInfoAsUser(pkg,
--- 
-2.47.3
-

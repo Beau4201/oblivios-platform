@@ -1,15 +1,16 @@
-From 9f5bfd63a870ec9961e99a39254c9130dc252c09 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Mon, 30 Nov 2026 16:40:06 +0100
 Subject: [PATCH] sensorservice: key sensor modes and seeds by full uid
  (ADR-371)
 
+Patch-File: privacy/compartments-profiles/0007-key-sensor-modes-by-full-uid
 ---
  services/sensorservice/SensorModes.h | 33 +++++++++++++++++-----------
  1 file changed, 20 insertions(+), 13 deletions(-)
 
 diff --git a/services/sensorservice/SensorModes.h b/services/sensorservice/SensorModes.h
-index 33624c2..460feee 100644
+index 3f3f7d847fc6cabf5c34a78802b53f7cb2c8b4e2..0a586ae72cb0d6b551d78d07ace7eec5d9439f5a 100644
 --- a/services/sensorservice/SensorModes.h
 +++ b/services/sensorservice/SensorModes.h
 @@ -38,10 +38,17 @@ constexpr uint32_t kLastAppId = 19999;
@@ -33,7 +34,7 @@ index 33624c2..460feee 100644
  }
  
  // The types that SUBSTITUTE replaces and BLOCKED drops: the three motion sensors and their uncalibrated variants.
-@@ -108,12 +115,12 @@ public:
+@@ -109,12 +116,12 @@ public:
                  haveActivity = true;
              } else if (line.size() >= 3 && line[0] == 'a' && line[1] == ' ' && haveDefault) {
                  const size_t sp = line.find(' ', 2);
@@ -50,7 +51,7 @@ index 33624c2..460feee 100644
                      reset();
                      return false;
                  }
-@@ -130,17 +137,17 @@ public:
+@@ -131,17 +138,17 @@ public:
          return true;
      }
  
@@ -74,6 +75,3 @@ index 33624c2..460feee 100644
  
      // What the phone is doing now, the same for every app: STILL when the file has no "t" line or cannot be used.
      Activity activity() const { return mActivity; }
--- 
-2.47.3
-

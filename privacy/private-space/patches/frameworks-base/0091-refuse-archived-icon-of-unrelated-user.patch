@@ -1,4 +1,4 @@
-From a73497a190d478eaa9057f35ea6c748759056225 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 23 Dec 2026 05:04:05 +0100
 Subject: [PATCH] security: refuse the archived icon of a user outside the
@@ -8,15 +8,17 @@ The asked user itself was not tested, so an app named another full user and read
 
 Consumers: the two getArchivedAppIcon entries; system callers hold the permission.
 Same pattern: the fallback is limited to the profile group already.
+
+Patch-File: privacy/private-space/0091-refuse-archived-icon-of-unrelated-user
 ---
  .../com/android/server/pm/PackageArchiver.java    | 15 +++++++++++++++
  1 file changed, 15 insertions(+)
 
 diff --git a/services/core/java/com/android/server/pm/PackageArchiver.java b/services/core/java/com/android/server/pm/PackageArchiver.java
-index 180f233..dba08ac 100644
+index 98a5f15370adb0431c4bbe26a9973673956f4bbe..1151f5ec834abf90db8fdd1824751c4fab34e647 100644
 --- a/services/core/java/com/android/server/pm/PackageArchiver.java
 +++ b/services/core/java/com/android/server/pm/PackageArchiver.java
-@@ -1004,6 +1004,21 @@ public class PackageArchiver {
+@@ -1042,6 +1042,21 @@ public class PackageArchiver {
          if (!RemoteUidQuery.mayTell(callingUid, userId)) {
              return null;
          }
@@ -38,6 +40,3 @@ index 180f233..dba08ac 100644
          PackageStateInternal ps;
          try {
              ps = getPackageState(packageName, snapshot, callingUid, userId);
--- 
-2.47.3
-

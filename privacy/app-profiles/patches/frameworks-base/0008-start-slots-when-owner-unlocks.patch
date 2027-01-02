@@ -7,13 +7,15 @@ Subject: [PATCH] app-profiles: start every slot when the owner user is
 The framework starts only initialized profiles. A reboot between the create of
 a slot and the end of its ACTION_USER_INITIALIZE broadcast left a slot that
 never started again.
+
+Patch-File: privacy/app-profiles/0008-start-slots-when-owner-unlocks
 ---
  .../appprofiles/AppProfilesController.java     | 10 ++++++++++
  .../server/appprofiles/AppProfilesService.java | 18 ++++++++++++++++++
  2 files changed, 28 insertions(+)
 
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
-index c7fa39d..d90630c 100644
+index c7fa39d7c98103f4b25d37f86454f6c3da36e348..d90630c5e8908d126a46e125b390dd8fc4feae7f 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
 @@ -104,6 +104,16 @@ public final class AppProfilesController {
@@ -34,7 +36,7 @@ index c7fa39d..d90630c 100644
              int callingUserId,
              String packageName,
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
-index f8aeaff..42b53a5 100644
+index 86953fd49fae3bae5062ccedd82d0cc717b11bdb..fc3fa08f49f6465b9395d81ac47639d527d5ec0a 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 @@ -104,6 +104,13 @@ public final class AppProfilesService extends IAppProfilesService.Stub {

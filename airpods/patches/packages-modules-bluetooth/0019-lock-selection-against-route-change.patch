@@ -1,4 +1,4 @@
-From 40b7fc5d4b664cb1ce87bd74829e3f2dfe67c8d5 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Thu, 24 Dec 2026 05:16:07 +0100
 Subject: [PATCH] airpods: keep a manual selection out of an ear-gate route
@@ -16,15 +16,17 @@ audio service; only another selection or route change waits for it.
 Same pattern: the automatic switches run on the handler, where the route
 changes run too.
 States: route-away, route-back, manual selection, handler gone.
+
+Patch-File: airpods/0019-lock-selection-against-route-change
 ---
  .../btservice/ActiveDeviceManager.java        | 19 +++++++++++++++++--
  1 file changed, 17 insertions(+), 2 deletions(-)
 
 diff --git a/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java b/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
-index bccf955..930decb 100644
+index 036e7e13e618aed4a55d877c1e49c753c363718f..0cf868a55c051c88e8b275df3373c9773d692a43 100644
 --- a/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
 +++ b/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
-@@ -126,6 +126,9 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -127,6 +127,9 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
      private static final long AIRPODS_FADE_STEP_MS = 40;
      private final AirPodsDuckTracker mAirPodsDuck = new AirPodsDuckTracker();
      private final Object mAirPodsDuckLock = new Object();
@@ -47,7 +49,7 @@ index bccf955..930decb 100644
          mEventLogger.logi(
                  TAG,
                  ("[API call] setActiveDevice: " + device + ", profiles=")
-@@ -2066,15 +2075,21 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -2020,15 +2029,21 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
          if (handler == null) {
              return false;
          }
@@ -71,6 +73,3 @@ index bccf955..930decb 100644
                      }
                  };
          if (!handler.post(posted)) {
--- 
-2.47.3
-

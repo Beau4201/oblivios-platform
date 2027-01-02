@@ -1,4 +1,4 @@
-From 0b4e5974b1e9e6d51825d6a95a6dd356abc46e85 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 20:35:56 +0100
 Subject: [PATCH] tripwire: answer a served app from a calendar of its decoy
@@ -54,6 +54,8 @@ provider. A decoy that cannot be made or asked throws to the app, and no real
 entry is told.
 Tests: decoy-provider/test/CalendarTwinTest in the package, on the real provider:
 9 tests, 1224 questions without a difference.
+
+Patch-File: privacy/tripwire/0005-answer-from-a-calendar-of-the-decoy
 ---
  AndroidManifest.xml                           |   5 +
  .../providers/calendar/CalendarProvider2.java |  26 +--
@@ -61,7 +63,7 @@ Tests: decoy-provider/test/CalendarTwinTest in the package, on the real provider
  3 files changed, 147 insertions(+), 38 deletions(-)
 
 diff --git a/AndroidManifest.xml b/AndroidManifest.xml
-index ed1fc1a..1e0ed8b 100644
+index ed1fc1a7383ac18997002c090d292a76ba2a3cea..1e0ed8b595f639780518ac35742d94240a688530 100644
 --- a/AndroidManifest.xml
 +++ b/AndroidManifest.xml
 @@ -46,6 +46,11 @@
@@ -77,7 +79,7 @@ index ed1fc1a..1e0ed8b 100644
                   android:allowBackup="false"
                   android:icon="@drawable/app_icon"
 diff --git a/src/com/android/providers/calendar/CalendarProvider2.java b/src/com/android/providers/calendar/CalendarProvider2.java
-index c7b8cc3..4023954 100644
+index c7b8cc301827f93dd973595b0a67afdc431778f8..4023954d40368893f6340682e3fcc5f0df354889 100644
 --- a/src/com/android/providers/calendar/CalendarProvider2.java
 +++ b/src/com/android/providers/calendar/CalendarProvider2.java
 @@ -887,7 +887,7 @@ public class CalendarProvider2 extends SQLiteContentProvider implements OnAccoun
@@ -142,7 +144,7 @@ index c7b8cc3..4023954 100644
      protected static final HashMap<String, String> sCalendarsProjectionMap;
      protected static final HashMap<String, String> sEventsProjectionMap;
 diff --git a/src/com/android/providers/calendar/TripwireCalendar.java b/src/com/android/providers/calendar/TripwireCalendar.java
-index c778c6d..14715da 100644
+index c778c6de55e5f67e891e52b884e3734892608227..14715dad49f54f43a9ea349a5f1afe426dc99233 100644
 --- a/src/com/android/providers/calendar/TripwireCalendar.java
 +++ b/src/com/android/providers/calendar/TripwireCalendar.java
 @@ -4,70 +4,132 @@
@@ -349,6 +351,3 @@ index c778c6d..14715da 100644
 +        return UserHandle.USER_NULL;
 +    }
  }
--- 
-2.47.3
-

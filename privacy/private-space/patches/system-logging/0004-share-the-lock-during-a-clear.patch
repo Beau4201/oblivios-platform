@@ -1,4 +1,4 @@
-From cf7e150557a05ce6da7b65085ae9111f22a109a2 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 27 Dec 2026 17:48:06 +0100
 Subject: [PATCH] security: let others have the lock of the log during a clear
@@ -20,6 +20,8 @@ Kept: to_clear_ in a chunk, under logd_lock: set at the start of a clear, gone
 Failures: none that leave a mark: a chunk that is pruned takes its mark along.
 States: lines that are written during the clear may stay; the second clear,
  ten seconds later, takes them.
+
+Patch-File: privacy/private-space/0004-share-the-lock-during-a-clear
 ---
  logd/ClearUidsTest.cpp       | 56 ++++++++++++++++++++++++++++++++++++
  logd/SerializedLogBuffer.cpp | 28 ++++++++++++++++--
@@ -28,7 +30,7 @@ States: lines that are written during the clear may stay; the second clear,
  4 files changed, 92 insertions(+), 2 deletions(-)
 
 diff --git a/logd/ClearUidsTest.cpp b/logd/ClearUidsTest.cpp
-index a8af157..1b2a8be 100644
+index a8af15722fd9bce177f8b9cddc57d26d596caaca..1b2a8be90a7fcd0258df2c8e5bfdc4e9c71886d3 100644
 --- a/logd/ClearUidsTest.cpp
 +++ b/logd/ClearUidsTest.cpp
 @@ -3,7 +3,11 @@
@@ -103,7 +105,7 @@ index a8af157..1b2a8be 100644
  TEST(ClearUids, AReaderGoesOnBehindAnEmptiedChunk) {
      Phone phone;
 diff --git a/logd/SerializedLogBuffer.cpp b/logd/SerializedLogBuffer.cpp
-index 1798a51..88786a5 100644
+index 1798a513a65111a7d4561dfd4ec01457b6adedc8..88786a5e16055290da0425bb84a523211d8c3942 100644
 --- a/logd/SerializedLogBuffer.cpp
 +++ b/logd/SerializedLogBuffer.cpp
 @@ -18,7 +18,9 @@
@@ -153,7 +155,7 @@ index 1798a51..88786a5 100644
  
  size_t SerializedLogBuffer::GetSizeUsed(log_id_t id) {
 diff --git a/logd/SerializedLogBuffer.h b/logd/SerializedLogBuffer.h
-index 674a217..b5d0ae4 100644
+index 674a217038d559eda016d63f9fe4231b29f4a0d2..b5d0ae40343a84152b44f915dac34fffeea6f711 100644
 --- a/logd/SerializedLogBuffer.h
 +++ b/logd/SerializedLogBuffer.h
 @@ -63,6 +63,8 @@ class SerializedLogBuffer final : public LogBuffer {
@@ -176,7 +178,7 @@ index 674a217..b5d0ae4 100644
  
  // Exposed for testing.
 diff --git a/logd/SerializedLogChunk.h b/logd/SerializedLogChunk.h
-index 6a95bea..935569e 100644
+index 6a95bea8dca42b9dc814bb666d416ed8958d7b4a..935569ec660e5fcff34458e96b9ffb46cd6c4c87 100644
 --- a/logd/SerializedLogChunk.h
 +++ b/logd/SerializedLogChunk.h
 @@ -81,6 +81,10 @@ class SerializedLogChunk {

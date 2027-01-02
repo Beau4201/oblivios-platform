@@ -1,15 +1,16 @@
-From 0e47506cdd4d52c904f8d2f69d8487b15e993b4b Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Mon, 30 Nov 2026 03:19:53 +0100
 Subject: [PATCH] app-profiles: redirect ContactsContract and ContactScopes to
  parent user
 
+Patch-File: privacy/app-profiles/0004-contacts-redirect-to-parent
 ---
  core/java/android/content/ContentProvider.java | 9 +++++++--
  1 file changed, 7 insertions(+), 2 deletions(-)
 
 diff --git a/core/java/android/content/ContentProvider.java b/core/java/android/content/ContentProvider.java
-index 5646e5d13..0ffd08ce8 100644
+index 5646e5d13975731682e8fec6d9f5ff758ed57888..0ffd08ce865162a7726a78b24ee900f770bd1803 100644
 --- a/core/java/android/content/ContentProvider.java
 +++ b/core/java/android/content/ContentProvider.java
 @@ -62,6 +62,8 @@ import android.os.UserHandle;
@@ -35,6 +36,3 @@ index 5646e5d13..0ffd08ce8 100644
      }
  
      private Transport mTransport = new Transport();
--- 
-2.47.3
-

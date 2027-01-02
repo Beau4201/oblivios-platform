@@ -1,4 +1,4 @@
-From 2bfe58f9122fb79c0bcb63d3785269b8870e715e Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 02:51:37 +0100
 Subject: [PATCH] tripwire: resolve the decoy path under the volume
@@ -16,15 +16,17 @@ Same pattern: isRestrictedPath is upstream code and reads the same
 resolved path as before.
 No run: no host harness for the provider; type-checked, with a planted
 error as the control.
+
+Patch-File: privacy/tripwire/0054-resolve-the-decoy-path-under-the-volume
 ---
  .../ExternalStorageProvider.java              | 24 ++++++++++++-------
  1 file changed, 16 insertions(+), 8 deletions(-)
 
 diff --git a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
-index 6d46dc4..1faa8dc 100644
+index 0e1b12ffd85faae004d57b45cf4b5a20c3a40888..1e6b2863547c96b684fa389d31636f89d8f563e7 100644
 --- a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
 +++ b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
-@@ -371,7 +371,7 @@ public class ExternalStorageProvider extends FileSystemProvider {
+@@ -447,7 +447,7 @@ public class ExternalStorageProvider extends FileSystemProvider {
              final RootInfo root = getRootFromDocId(documentId);
              final String canonicalPath = getPathFromDocId(documentId);
              return isRestrictedPath(root.rootId, canonicalPath)
@@ -33,7 +35,7 @@ index 6d46dc4..1faa8dc 100644
          } catch (Exception e) {
              return true;
          }
-@@ -385,8 +385,8 @@ public class ExternalStorageProvider extends FileSystemProvider {
+@@ -461,8 +461,8 @@ public class ExternalStorageProvider extends FileSystemProvider {
          }
          try {
              final String documentId = getDocIdForFile(file);
@@ -44,7 +46,7 @@ index 6d46dc4..1faa8dc 100644
          } catch (Exception e) {
              return true;
          }
-@@ -429,16 +429,24 @@ public class ExternalStorageProvider extends FileSystemProvider {
+@@ -518,16 +518,24 @@ public class ExternalStorageProvider extends FileSystemProvider {
          return mDecoy;
      }
  
@@ -71,9 +73,9 @@ index 6d46dc4..1faa8dc 100644
 +            throw new IllegalStateException(e);
 +        }
          // The casefolded file system ignores invisible code points, so a name with them is the same file.
-         if (decoy.path().equalsIgnoreCase(normalizeAndFilterDefaultIgnorableCodepoints(path))) {
-             return true;
-@@ -841,7 +849,7 @@ public class ExternalStorageProvider extends FileSystemProvider {
+         final boolean atPath = decoy.path() != null
+                 && decoy.path().equalsIgnoreCase(normalizeAndFilterDefaultIgnorableCodepoints(path));
+@@ -997,7 +1005,7 @@ public class ExternalStorageProvider extends FileSystemProvider {
  
              final String canonicalPath = getPathFromDocId(documentId);
              return !isRestrictedPath(root.rootId, canonicalPath)
@@ -82,6 +84,3 @@ index 6d46dc4..1faa8dc 100644
          } catch (Exception e) {
              Log.e(TAG, "Failed to determine isTrashSupported for file " + file, e);
              return false;
--- 
-2.47.3
-

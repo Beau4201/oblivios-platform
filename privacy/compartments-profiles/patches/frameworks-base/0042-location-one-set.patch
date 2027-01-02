@@ -1,19 +1,20 @@
-From 8a8d7133e8de4e77632475b39b5ee33b0ff3de18 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 05:20:32 +0100
 Subject: [PATCH] compartments: take location from the same apps that are given
  no position (CMP-AUD-04)
 
+Patch-File: privacy/compartments-profiles/0042-location-one-set
 ---
  .../CompartmentsPolicyService.java            |  6 +++---
- .../server/compartments/MirrorPlan.java       | 21 +++++++++++++++----
- 2 files changed, 20 insertions(+), 7 deletions(-)
+ .../server/compartments/MirrorPlan.java       | 19 ++++++++++++++++---
+ 2 files changed, 19 insertions(+), 6 deletions(-)
 
 diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
-index 2011216..61e7644 100644
+index 199c0978a77d2fd20a53ead1a451c291e98ef89f..7bc0f36079c8d829d944e089dc65ed1e27b1886e 100644
 --- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 +++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
-@@ -565,9 +565,9 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+@@ -571,9 +571,9 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
          PersonaFile table = PersonaFile.parse(file);
          mPersona = table;
          mTracks.keySet().removeIf(uid -> table.placeOf(uid) == 0);
@@ -27,18 +28,9 @@ index 2011216..61e7644 100644
              writeAtomic(mPersonaFile, file.getBytes(StandardCharsets.US_ASCII), 0644);
          } finally {
 diff --git a/services/core/java/com/android/server/compartments/MirrorPlan.java b/services/core/java/com/android/server/compartments/MirrorPlan.java
-index 01e7214..6a53ce1 100644
+index 01e7214a16abb314bc7c69ee7e81c07fc692a2c1..d96ae6e9a7e74a66de5b43ffacfb960bbae2acef 100644
 --- a/services/core/java/com/android/server/compartments/MirrorPlan.java
 +++ b/services/core/java/com/android/server/compartments/MirrorPlan.java
-@@ -176,7 +176,7 @@ final class MirrorPlan {
-             }
-         }
-         Collection<AppKey> system = r.platformApps();
--        // ObliviOS (ADR-462): an app of a space without an entry has the sensors of its space, not those of the "d" line
-+        // ObliviOS (PS-11): an app of a space without an entry has the sensors of its space, not those of the "d" line
-         Set<AppKey> platform = new TreeSet<>(system);
-         for (AppKey k : r.installedApps()) {
-             if (s.isSpace(k.userId) && !platform.contains(k)) {
 @@ -441,9 +441,22 @@ final class MirrorPlan {
       */
      static Set<Integer> locationWithheldAppIds(PolicyStore s, UidResolver r, long salt, Places places, String country, double lat,
@@ -73,6 +65,3 @@ index 01e7214..6a53ce1 100644
          Set<Integer> out = new TreeSet<>();
          for (AppKey k : apps) {
              int uid = ordinaryAppUid(r.uidOf(k.userId, k.pkg));
--- 
-2.47.3
-

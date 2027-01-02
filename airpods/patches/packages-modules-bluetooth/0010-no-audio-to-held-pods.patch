@@ -1,4 +1,4 @@
-From 0ef519408da2943e1d7452a4e2d411436ba50688 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Thu, 24 Dec 2026 04:27:39 +0100
 Subject: [PATCH] airpods: give held pods no audio through fallback or the sync
@@ -19,15 +19,17 @@ setFallbackDeviceActiveLocked.
 Same pattern: the connect handlers go through maybeGateAirPodsConnectLocked
 and the active-device handlers already test isHeldOrAway.
 No run: ActiveDeviceManagerTest needs the module build.
+
+Patch-File: airpods/0010-no-audio-to-held-pods
 ---
  .../btservice/ActiveDeviceManager.java        | 19 +++++++++++++++++--
  1 file changed, 17 insertions(+), 2 deletions(-)
 
 diff --git a/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java b/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
-index 9e5b1c7..17d8afe 100644
+index 60c86734a86c11298bc3a3048726e998af0ccbbf..a47793a189584a4d0ee400d5d09cd670894aa02c 100644
 --- a/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
 +++ b/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
-@@ -549,7 +549,9 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -553,7 +553,9 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
                      mHandler.postDelayed(
                              () -> {
                                  Log.w(TAG, "HFP connection timeout. Activate A2DP for " + device);
@@ -38,7 +40,7 @@ index 9e5b1c7..17d8afe 100644
                              },
                              mClassicA2dpHpfSyncDevice,
                              A2DP_HFP_SYNC_CONNECTION_TIMEOUT_MS);
-@@ -630,7 +632,9 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -634,7 +636,9 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
                      mHandler.postDelayed(
                              () -> {
                                  Log.w(TAG, "A2DP connection timeout. Activate HFP for " + device);
@@ -49,7 +51,7 @@ index 9e5b1c7..17d8afe 100644
                              },
                              mClassicA2dpHpfSyncDevice,
                              A2DP_HFP_SYNC_CONNECTION_TIMEOUT_MS);
-@@ -1708,6 +1712,13 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -1712,6 +1716,13 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
              headsetFallbackDevice = headset.get().getFallbackDevice();
              Log.d(TAG, "headsetFallbackDevice: " + headsetFallbackDevice);
          }
@@ -63,7 +65,7 @@ index 9e5b1c7..17d8afe 100644
  
          List<BluetoothDevice> connectedDevices = new ArrayList<>();
          if (leAudio.isPresent()) {
-@@ -1900,6 +1911,10 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -1904,6 +1915,10 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
       *
       * @return true when everything that had to be removed was removed (also when nothing had to be)
       */
@@ -74,6 +76,3 @@ index 9e5b1c7..17d8afe 100644
      @GuardedBy("mLock")
      private boolean maybeGateAirPodsConnectLocked(
              BluetoothDevice device, boolean a2dp, boolean airPodsCandidate) {
--- 
-2.47.3
-

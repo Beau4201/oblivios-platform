@@ -1,15 +1,16 @@
-From 841b9306d2bcc0c2bb55baf58b8dc0351fbbd12d Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 16:12:51 +0100
 Subject: [PATCH] compartments: keep no failed read of the place and cell data
  (CMP-AUD-18)
 
+Patch-File: privacy/compartments-profiles/0011-keep-no-failed-data-read
 ---
  src/com/android/phone/PersonaCells.java | 15 ++++++++++-----
  1 file changed, 10 insertions(+), 5 deletions(-)
 
 diff --git a/src/com/android/phone/PersonaCells.java b/src/com/android/phone/PersonaCells.java
-index 89ab162..6c04c92 100644
+index 89ab1627dd0b5f38774fc5a319fe35d667853a15..6c04c92c5771ab9ed7a7c732b14d717ad97e6e2c 100644
 --- a/src/com/android/phone/PersonaCells.java
 +++ b/src/com/android/phone/PersonaCells.java
 @@ -116,7 +116,8 @@ final class PersonaCells {
@@ -53,6 +54,3 @@ index 89ab162..6c04c92 100644
              // no cell data: the persona then has no cells
          }
          return null;
--- 
-2.47.3
-

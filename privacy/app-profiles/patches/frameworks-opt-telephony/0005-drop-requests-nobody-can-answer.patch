@@ -1,4 +1,4 @@
-From b6c6f677082143bb9d1887bdfdf28919bfe57af0 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Mon, 28 Dec 2026 02:53:09 +0100
 Subject: [PATCH] fix: drop the SMS requests that nobody can answer (AP-REV-46)
@@ -24,12 +24,14 @@ Failures: getUserInfo answers null for a gone user alone; a locked Private
 Space keeps its request.
 States: removed before and after the wait ended, taken back, no intent.
 Tests: AppSmsManagerWalk, kept in the patch package.
+
+Patch-File: privacy/app-profiles/0005-drop-requests-nobody-can-answer
 ---
  .../internal/telephony/AppSmsManager.java     | 56 ++++++++++---------
  1 file changed, 30 insertions(+), 26 deletions(-)
 
 diff --git a/src/java/com/android/internal/telephony/AppSmsManager.java b/src/java/com/android/internal/telephony/AppSmsManager.java
-index 9c5e842..35ab29c 100644
+index 9c5e8421041f7717f98013deca523a8fe2b15c59..35ab29c8e8b829e77ff8b9a3d7dedb9477c50b65 100644
 --- a/src/java/com/android/internal/telephony/AppSmsManager.java
 +++ b/src/java/com/android/internal/telephony/AppSmsManager.java
 @@ -159,35 +159,26 @@ public class AppSmsManager {
@@ -113,6 +115,3 @@ index 9c5e842..35ab29c 100644
                      && (currentTimeMillis - TIMEOUT_MILLIS > request.timestamp)) {
                  iterator.remove();
                  // ObliviOS (ADR-547): it is sent when a text comes in, so it tells of that text.
--- 
-2.47.3
-

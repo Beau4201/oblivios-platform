@@ -1,4 +1,4 @@
-From b4a670ec073b5ff7b84953aca41ff01b865d218d Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 21:09:55 +0100
 Subject: [PATCH] compartments: keep an app's track while the cells are read
@@ -17,12 +17,14 @@ once, as before.
 Same pattern: no other cache of the service bundles data of a file that is
 read later.
 No test: no host run builds the service class.
+
+Patch-File: privacy/compartments-profiles/0069-keep-track-while-cells-load
 ---
  .../CompartmentsPolicyService.java            | 26 ++++++++-----------
  1 file changed, 11 insertions(+), 15 deletions(-)
 
 diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
-index 343f584..652bec6 100644
+index 343f5841f0af8bec5efe34ec3a71a33108a4d320..652bec6cb9ff94e6fb661f20327e4b440fe578a5 100644
 --- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 +++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 @@ -164,12 +164,10 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
@@ -69,6 +71,3 @@ index 343f584..652bec6 100644
          }
  
          /** The place data when it is read, else null with a read posted: for a caller that may not wait for a file. */
--- 
-2.47.3
-

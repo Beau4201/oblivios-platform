@@ -1,4 +1,4 @@
-From f10bd6a2f248ed655ac5d6481aab3ed14496d029 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 27 Dec 2026 21:24:00 +0100
 Subject: [PATCH] fix: open the Settings pages of a slot app in the owner
@@ -11,15 +11,17 @@ No host test reaches the starter; the run is matrix row PRF-043.
 Consumers: intent, rInfo, aInfo, resolvedType and intentGrants are read by the interceptor and the start that follows, which get the page in place of the asked one; the permission check before it judged the exported activity that the app asked for. abort stops the start when the page does not resolve. getDefaultAppSlotProfileFilters is read by the slot type only. execute calls executeRequest and reads its result only.
 Same pattern: the notification menu of SystemUI names the parent itself (AP-REV-23) and is not changed; the overlay permission page is not forwarded, a slot app can hold no overlay permission.
 Emitters: none added.
+
+Patch-File: privacy/app-profiles/0089-open-settings-pages-of-a-slot-app
 ---
- ...DefaultCrossProfileIntentFiltersUtils.java | 33 ++++++++++
- .../android/server/wm/ActivityStarter.java    | 20 +++++++
- .../server/wm/AppSlotSettingsPages.java       | 60 +++++++++++++++++++
- 3 files changed, 113 insertions(+)
- create mode 100644 services/core/java/com/android/server/wm/AppSlotSettingsPages.java
+ ...DefaultCrossProfileIntentFiltersUtils.java | 33 +++++++
+ .../android/server/wm/ActivityStarter.java    | 27 ++++++
+ .../server/wm/AppSlotSettingsPages.java       | 95 +++++++++++++++++++
+ .../server/wm/AppSlotSettingsPagesTest.java   | 70 ++++++++++++++
+ 4 files changed, 225 insertions(+)
 
 diff --git a/services/core/java/com/android/server/pm/DefaultCrossProfileIntentFiltersUtils.java b/services/core/java/com/android/server/pm/DefaultCrossProfileIntentFiltersUtils.java
-index 07b81b3..149c8eb 100644
+index 07b81b3ebd6a38c01f153e97d82f4bd110f32409..149c8eb693be94f97b8c4eb424ca76cdc545e594 100644
 --- a/services/core/java/com/android/server/pm/DefaultCrossProfileIntentFiltersUtils.java
 +++ b/services/core/java/com/android/server/pm/DefaultCrossProfileIntentFiltersUtils.java
 @@ -29,6 +29,7 @@ import android.nfc.NfcAdapter;
@@ -76,10 +78,10 @@ index 07b81b3..149c8eb 100644
      }
  
 diff --git a/services/core/java/com/android/server/wm/ActivityStarter.java b/services/core/java/com/android/server/wm/ActivityStarter.java
-index eb065bf..4f52f9b 100644
+index 0ad99807b52e4bfedf991debf0e9b27efae5e3cf..e4b274ccb676c0c2020a243b72542e325f9a1224 100644
 --- a/services/core/java/com/android/server/wm/ActivityStarter.java
 +++ b/services/core/java/com/android/server/wm/ActivityStarter.java
-@@ -127,6 +127,7 @@ import android.os.Binder;
+@@ -121,6 +121,7 @@ import android.os.Binder;
  import android.os.Bundle;
  import android.os.IBinder;
  import android.os.OperationCanceledException;
@@ -87,26 +89,33 @@ index eb065bf..4f52f9b 100644
  import android.os.RemoteException;
  import android.os.Trace;
  import android.os.UserHandle;
-@@ -1438,6 +1439,25 @@ class ActivityStarter {
+@@ -1462,6 +1463,32 @@ class ActivityStarter {
              }
          }
  
-+        // ObliviOS (ADR-545): a Settings page asked for an app slot opens in the owner's Settings.
-+        final Intent slotPage = AppSlotSettingsPages.pageFor(intent, aInfo, request.userId);
-+        if (slotPage != null) {
-+            final ResolveInfo pageInfo = mSupervisor.resolveIntent(slotPage, null, userId, 0,
-+                    Process.SYSTEM_UID, realCallingPid);
-+            final ActivityInfo pageActivity =
-+                    mSupervisor.resolveActivity(slotPage, pageInfo, startFlags, null);
-+            // The page as the app asked for it would carry what the app sent into the owner's
-+            // Settings: without the page of our own nothing starts.
-+            abort |= pageActivity == null;
-+            if (pageActivity != null) {
-+                intent = slotPage;
-+                rInfo = pageInfo;
-+                aInfo = pageActivity;
-+                resolvedType = null;
-+                intentGrants = null;
++        // ObliviOS (ADR-545, ADR-479): what an app slot starts outside itself is what the forwarding
++        // filters name. A Settings page of it opens as a page of our own in the owner's Settings, and
++        // nothing else of it reaches those Settings.
++        final int slotUserId = AppSlotSettingsPages.slotOf(request.userId, callingUid);
++        if (slotUserId != UserHandle.USER_NULL && aInfo != null
++                && UserHandle.getUserId(aInfo.applicationInfo.uid) != slotUserId) {
++            abort |= !AppSlotSettingsPages.mayLeave(intent);
++            if (AppSlotSettingsPages.isSettings(aInfo)) {
++                final Intent slotPage = AppSlotSettingsPages.pageFor(intent, slotUserId);
++                final ResolveInfo pageInfo = slotPage == null ? null : mSupervisor.resolveIntent(
++                        slotPage, null, userId, 0, Process.SYSTEM_UID, realCallingPid);
++                final ActivityInfo pageActivity = slotPage == null ? null
++                        : mSupervisor.resolveActivity(slotPage, pageInfo, startFlags, null);
++                // The start as the app made it would carry what the app sent into the owner's
++                // Settings: without the page of our own nothing starts.
++                abort |= pageActivity == null;
++                if (pageActivity != null) {
++                    intent = slotPage;
++                    rInfo = pageInfo;
++                    aInfo = pageActivity;
++                    resolvedType = null;
++                    intentGrants = null;
++                }
 +            }
 +        }
 +
@@ -115,10 +124,10 @@ index eb065bf..4f52f9b 100644
          mInterceptor.setStates(userId, realCallingPid, realCallingUid, startFlags,
 diff --git a/services/core/java/com/android/server/wm/AppSlotSettingsPages.java b/services/core/java/com/android/server/wm/AppSlotSettingsPages.java
 new file mode 100644
-index 0000000..237dd4c
+index 0000000000000000000000000000000000000000..e35cc30b84032f1a642e0ca58e6e3b248161fe24
 --- /dev/null
 +++ b/services/core/java/com/android/server/wm/AppSlotSettingsPages.java
-@@ -0,0 +1,60 @@
+@@ -0,0 +1,95 @@
 +// SPDX-License-Identifier: Apache-2.0
 +package com.android.server.wm;
 +
@@ -127,6 +136,7 @@ index 0000000..237dd4c
 +import android.content.Intent;
 +import android.content.pm.ActivityInfo;
 +import android.content.pm.UserInfo;
++import android.os.UserHandle;
 +import android.provider.Settings;
 +
 +import com.android.server.LocalServices;
@@ -160,25 +170,132 @@ index 0000000..237dd4c
 +            Settings.ACTION_NFC_SETTINGS,
 +            Settings.ACTION_LOCATION_SOURCE_SETTINGS);
 +
++    /** The actions an app narrows with a selector, to share or to mail. */
++    private static final Set<String> SELECTOR_ACTIONS = Set.of(
++            Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE, Intent.ACTION_SENDTO);
++
 +    /**
-+     * The start to make in place of {@code intent}, or null when it is not one of these pages asked
-+     * for an app slot. The resolved activity is the owner's, so the slot is read from the user that
-+     * the start was asked for.
++     * The app slot that a start is asked for or comes from, else {@code USER_NULL}. A chooser starts
++     * for its caller in the user of the picked target, so the caller counts too.
++     */
++    static int slotOf(int requestedUserId, int callingUid) {
++        if (isSlot(requestedUserId)) {
++            return requestedUserId;
++        }
++        final int callingUserId = UserHandle.getUserId(callingUid);
++        return isSlot(callingUserId) ? callingUserId : UserHandle.USER_NULL;
++    }
++
++    private static boolean isSlot(int userId) {
++        final UserInfo user =
++                LocalServices.getService(UserManagerInternal.class).getUserInfo(userId);
++        return user != null && user.isAppSlotProfile();
++    }
++
++    /**
++     * Whether a start that leaves its slot is made at all. A selector picks the activity and the
++     * app's own intent is what arrives there, so only a share or a mail keeps one, and only the one
++     * that picks a mail app: any other would take it where another filter of the slot leads.
++     */
++    static boolean mayLeave(Intent intent) {
++        final Intent selector = intent.getSelector();
++        return selector == null
++                || (intent.getAction() != null && SELECTOR_ACTIONS.contains(intent.getAction())
++                        && selector.getComponent() == null
++                        && Intent.ACTION_SENDTO.equals(selector.getAction())
++                        && "mailto".equals(selector.getScheme()));
++    }
++
++    static boolean isSettings(ActivityInfo resolved) {
++        return SETTINGS_PACKAGE.equals(resolved.packageName);
++    }
++
++    /**
++     * The start into the owner's Settings to make in place of {@code intent}, or null when nothing
++     * of it may reach them.
 +     */
 +    @Nullable
-+    static Intent pageFor(Intent intent, @Nullable ActivityInfo resolved, int requestedUserId) {
-+        if (resolved == null || !SETTINGS_PACKAGE.equals(resolved.packageName)
-+                || intent.getAction() == null || !ACTIONS.contains(intent.getAction())) {
++    static Intent pageFor(Intent intent, int slotUserId) {
++        if (intent.getSelector() != null || intent.getAction() == null
++                || !ACTIONS.contains(intent.getAction())) {
 +            return null;
 +        }
-+        final UserInfo user =
-+                LocalServices.getService(UserManagerInternal.class).getUserInfo(requestedUserId);
-+        if (user == null || !user.isAppSlotProfile()) {
-+            return null;
-+        }
-+        return new Intent(intent).setComponent(PAGE).putExtra(EXTRA_SLOT_USER, requestedUserId);
++        return new Intent(intent).setComponent(PAGE).putExtra(EXTRA_SLOT_USER, slotUserId);
 +    }
 +}
--- 
-2.47.3
-
+diff --git a/services/tests/wmtests/src/com/android/server/wm/AppSlotSettingsPagesTest.java b/services/tests/wmtests/src/com/android/server/wm/AppSlotSettingsPagesTest.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..22b8c9e80030d015d97958561738673896a9c242
+--- /dev/null
++++ b/services/tests/wmtests/src/com/android/server/wm/AppSlotSettingsPagesTest.java
+@@ -0,0 +1,70 @@
++// SPDX-License-Identifier: Apache-2.0
++package com.android.server.wm;
++
++import static org.junit.Assert.assertEquals;
++import static org.junit.Assert.assertFalse;
++import static org.junit.Assert.assertNull;
++import static org.junit.Assert.assertTrue;
++
++import android.content.Intent;
++import android.net.Uri;
++import android.platform.test.annotations.Presubmit;
++import android.provider.Settings;
++
++import androidx.test.filters.SmallTest;
++
++import org.junit.Test;
++
++/** ObliviOS (ADR-545): what a start of an app slot may carry out of the slot. */
++@SmallTest
++@Presubmit
++public class AppSlotSettingsPagesTest {
++
++    private static final Intent MAIL = new Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:"));
++
++    @Test
++    public void aShareOrAMailMayBeNarrowedToMailApps() {
++        assertTrue(AppSlotSettingsPages.mayLeave(withSelector(Intent.ACTION_SEND, MAIL)));
++        assertTrue(AppSlotSettingsPages.mayLeave(withSelector(Intent.ACTION_SEND_MULTIPLE, MAIL)));
++        assertTrue(AppSlotSettingsPages.mayLeave(withSelector(Intent.ACTION_SENDTO, MAIL)));
++        assertTrue(AppSlotSettingsPages.mayLeave(new Intent("a.b.OTHER")));
++    }
++
++    @Test
++    public void noOtherActionLeavesWithASelector() {
++        assertFalse(AppSlotSettingsPages.mayLeave(withSelector("a.b.OTHER", MAIL)));
++        assertFalse(AppSlotSettingsPages.mayLeave(withSelector(null, MAIL)));
++    }
++
++    /** AP-REV-43: the selector picks the activity, so a share must not reach what another filter opens. */
++    @Test
++    public void aShareLeavesWithNoOtherSelector() {
++        final Intent named = new Intent(MAIL).setClassName("com.android.settings", "a.b.Page");
++        for (Intent selector : new Intent[] {
++                new Intent(Settings.ACTION_SETTINGS),
++                new Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")),
++                new Intent(Intent.ACTION_VIEW, Uri.parse("mailto:")),
++                new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("*/*"),
++                new Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:1")),
++                new Intent(Intent.ACTION_SENDTO), new Intent(), named}) {
++            assertFalse(selector.toString(),
++                    AppSlotSettingsPages.mayLeave(withSelector(Intent.ACTION_SEND, selector)));
++        }
++    }
++
++    @Test
++    public void onlyAListedActionWithoutSelectorGetsAPage() {
++        assertEquals(11, AppSlotSettingsPages.pageFor(new Intent(Settings.ACTION_WIFI_SETTINGS), 11)
++                .getIntExtra(AppSlotSettingsPages.EXTRA_SLOT_USER, -1));
++        assertNull(AppSlotSettingsPages.pageFor(new Intent("a.b.OTHER"), 11));
++        assertNull(AppSlotSettingsPages.pageFor(new Intent(), 11));
++        assertNull(AppSlotSettingsPages.pageFor(
++                withSelector(Settings.ACTION_WIFI_SETTINGS, new Intent(Settings.ACTION_SETTINGS)), 11));
++    }
++
++    private static Intent withSelector(String action, Intent selector) {
++        final Intent intent = new Intent(action);
++        intent.setSelector(selector);
++        return intent;
++    }
++}

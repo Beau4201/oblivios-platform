@@ -1,22 +1,23 @@
-From 443c893e6558e9f19cc427a15fffd6c50e00112e Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 05:24:29 +0100
 Subject: [PATCH] compartments: never answer with the real position while the
  rule of an app changes (CMP-AUD-03)
 
+Patch-File: privacy/compartments-profiles/0043-one-position-rule
 ---
- .../com/android/server/TelephonyRegistry.java |  4 ++-
- .../CompartmentsPolicyService.java            | 27 ++++++++++++++++---
- .../location/geofence/GeofenceManager.java    |  3 ++-
- .../location/gnss/GnssManagerService.java     |  4 ++-
- .../provider/LocationProviderManager.java     | 17 ++++++++++--
- 5 files changed, 46 insertions(+), 9 deletions(-)
+ .../com/android/server/TelephonyRegistry.java |  4 +-
+ .../CompartmentsPolicyService.java            | 38 +++++++++++++++++--
+ .../location/geofence/GeofenceManager.java    |  3 +-
+ .../location/gnss/GnssManagerService.java     |  4 +-
+ .../provider/LocationProviderManager.java     | 17 ++++++++-
+ 5 files changed, 57 insertions(+), 9 deletions(-)
 
 diff --git a/services/core/java/com/android/server/TelephonyRegistry.java b/services/core/java/com/android/server/TelephonyRegistry.java
-index 2769f0b..b6375fc 100644
+index ec5906451dc119d2d674f4a00d7bf311b3dc639e..c48c2eba6781a7570a818f600aca3a97014d28af 100644
 --- a/services/core/java/com/android/server/TelephonyRegistry.java
 +++ b/services/core/java/com/android/server/TelephonyRegistry.java
-@@ -4854,7 +4854,9 @@ public class TelephonyRegistry extends ITelephonyRegistry.Stub {
+@@ -4988,7 +4988,9 @@ public class TelephonyRegistry extends ITelephonyRegistry.Stub {
          CompartmentsInternal compartments = LocalServices.getService(CompartmentsInternal.class);
          // An app whose persona has no place, or whose position is withheld for another reason, gets the persona copy as well:
          // the same rule as GnssManagerService, so a telephony listener cannot read the real cell where the position is refused.
@@ -28,10 +29,18 @@ index 2769f0b..b6375fc 100644
  
      /**
 diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
-index 61e7644..1fe996c 100644
+index 7bc0f36079c8d829d944e089dc65ed1e27b1886e..738049a3c37209467bc86bd0baf0a09944960043 100644
 --- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 +++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
-@@ -563,11 +563,17 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+@@ -123,6 +123,7 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+     private final Object mPlacesLock = new Object();
+     private volatile boolean mPlacesRead;
+     private volatile Places mPlaces;
++    private final Runnable mReadPlaces = this::places;
+     // Its own lock: the cells are the larger file, and a caller that needs only the places (or the other way round) must not wait
+     // for the parse of the other (the first read of the cells once held mPlacesLock under the ActivityManager lock for 15 s).
+     private final Object mCellsLock = new Object();
+@@ -569,11 +570,17 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
          PersonaFile last = mPersona;
          String file = MirrorPlan.personaFile(next, mResolver, mSalt, places, country, lat, lon, previous, last);
          PersonaFile table = PersonaFile.parse(file);
@@ -52,7 +61,7 @@ index 61e7644..1fe996c 100644
          try {
              writeAtomic(mPersonaFile, file.getBytes(StandardCharsets.US_ASCII), 0644);
          } finally {
-@@ -1207,7 +1213,20 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+@@ -1213,7 +1220,30 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
          @Override
          public boolean locationWithheld(int uid) {
              uid = appUidOf(uid);
@@ -69,13 +78,23 @@ index 61e7644..1fe996c 100644
 +                return false;
 +            }
 +            int placeId = table.placeOf(uid);
-+            Places places = placeId == 0 ? null : places();
++            if (placeId == 0) {
++                return true;
++            }
++            // ObliviOS (ADR-208): asked under the ActivityManager lock, so the file is never read here; withheld until it is
++            if (!mPlacesRead) {
++                if (!mHandler.hasCallbacks(mReadPlaces)) {
++                    mHandler.post(mReadPlaces);
++                }
++                return true;
++            }
++            Places places = mPlaces;
 +            return places == null || places.byId(placeId) == null;
          }
  
          @Override
 diff --git a/services/core/java/com/android/server/location/geofence/GeofenceManager.java b/services/core/java/com/android/server/location/geofence/GeofenceManager.java
-index e8a0c5a..6dc04df 100644
+index 626171ef844bf2cf9b032347432eea53df46473d..1d6ecb86806d994089e58c0629ed30a22e2d3481 100644
 --- a/services/core/java/com/android/server/location/geofence/GeofenceManager.java
 +++ b/services/core/java/com/android/server/location/geofence/GeofenceManager.java
 @@ -234,7 +234,8 @@ public class GeofenceManager extends
@@ -86,10 +105,10 @@ index e8a0c5a..6dc04df 100644
 +                // asked again: the persona may have gone since the check above
 +                return compartments.locationWithheld(uid) ? null : location;
              }
-             if (mEmergencyHelper.isInEmergency(0)) {
+             if (mInEmergency) {
                  return location;
 diff --git a/services/core/java/com/android/server/location/gnss/GnssManagerService.java b/services/core/java/com/android/server/location/gnss/GnssManagerService.java
-index 90780fe..c593c56 100644
+index 90780feb770e888c9d216cf2cc7c3e873f1cfa25..c593c5682731d3a4f2e39f04a2a0a5ee4b53d6b7 100644
 --- a/services/core/java/com/android/server/location/gnss/GnssManagerService.java
 +++ b/services/core/java/com/android/server/location/gnss/GnssManagerService.java
 @@ -290,7 +290,9 @@ public class GnssManagerService implements GnssNative.GnssAssistanceCallbacks {
@@ -104,10 +123,10 @@ index 90780fe..c593c56 100644
      }
  
 diff --git a/services/core/java/com/android/server/location/provider/LocationProviderManager.java b/services/core/java/com/android/server/location/provider/LocationProviderManager.java
-index d8fc510..c2c77e1 100644
+index 704cfca4917be6b6d6ce9c567fa8add223c05b2a..358b4dd2d5dce76de9444e5285486a15df7ac161 100644
 --- a/services/core/java/com/android/server/location/provider/LocationProviderManager.java
 +++ b/services/core/java/com/android/server/location/provider/LocationProviderManager.java
-@@ -1186,6 +1186,12 @@ public class LocationProviderManager extends
+@@ -1205,6 +1205,12 @@ public class LocationProviderManager extends
                      if (!standing) {
                          deliverLocationResult = personaResult(deliverLocationResult, getIdentity());
                      }
@@ -120,7 +139,7 @@ index d8fc510..c2c77e1 100644
  
                      listener.deliverOnLocationChanged(deliverLocationResult,
                              useWakeLock ? mWakeLockReleaser : null);
-@@ -2028,13 +2034,20 @@ public class LocationProviderManager extends
+@@ -2047,13 +2053,20 @@ public class LocationProviderManager extends
      @Nullable private LocationResult personaResult(@Nullable LocationResult result,
              CallerIdentity identity) {
          CompartmentsInternal.PersonaView persona = result == null ? null : persona(identity);
@@ -143,6 +162,3 @@ index d8fc510..c2c77e1 100644
      }
  
      /**
--- 
-2.47.3
-

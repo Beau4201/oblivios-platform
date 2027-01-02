@@ -1,7 +1,7 @@
-From 50b8b0e2647d012937987423f530342d13adb390 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 16 Dec 2026 05:10:43 +0100
-Subject: [PATCH 4/4] oblivios: keep no time of use in the record of a private
+Subject: [PATCH] oblivios: keep no time of use in the record of a private
  space and no removed id in the dump
 
 onUserLoggedIn stored the time of every unlock of a Private Space in its
@@ -19,16 +19,18 @@ Space; it stays in memory for the statistic that reads it. The ids of removed
 Private Spaces are remembered in a set, filled while the type is still known,
 and left out of the dump; the queue and mRemovingUserIds are unchanged, so an
 id is not reused sooner or later than before.
+
+Patch-File: privacy/private-space/0004-keep-no-activity-time-for-private-space
 ---
- .../com/android/server/pm/UserManagerService.java  |  87 +++++++--
- .../pm/UserManagerServicePrivateSpaceTest.java     | 204 +++++++++++++++++++++
+ .../android/server/pm/UserManagerService.java |  87 ++++++--
+ .../UserManagerServicePrivateSpaceTest.java   | 204 ++++++++++++++++++
  2 files changed, 274 insertions(+), 17 deletions(-)
 
 diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
-index 1e3745d..c54b0e9 100644
+index d6b5f46182ad0b452d883a85314b6cfeaedaa909..0c9f7b8862ea38569456a014c31e0bb51f739ddd 100644
 --- a/services/core/java/com/android/server/pm/UserManagerService.java
 +++ b/services/core/java/com/android/server/pm/UserManagerService.java
-@@ -628,6 +628,14 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -637,6 +637,14 @@ public class UserManagerService extends IUserManager.Stub {
      @GuardedBy("mUsersLock")
      private final LinkedList<Integer> mRecentlyRemovedIds = new LinkedList<>();
  
@@ -43,7 +45,7 @@ index 1e3745d..c54b0e9 100644
      @GuardedBy("mUsersLock")
      private int[] mUserIds;
  
-@@ -1283,13 +1291,14 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -1552,13 +1560,14 @@ public class UserManagerService extends IUserManager.Stub {
              applyUserRestrictionsLR(UserHandle.USER_SYSTEM);
          }
  
@@ -62,7 +64,7 @@ index 1e3745d..c54b0e9 100644
                      continue;
                  }
                  final long loginTime = userData.info.lastLoggedInTime == 0
-@@ -6055,7 +6064,10 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -6374,7 +6383,10 @@ public class UserManagerService extends IUserManager.Stub {
              serializer.endTag(null, TAG_USER_PROPERTIES);
          }
  
@@ -74,7 +76,7 @@ index 1e3745d..c54b0e9 100644
              serializer.startTag(/* namespace */ null, TAG_LAST_REQUEST_QUIET_MODE_ENABLED_CALL);
              serializer.text(String.valueOf(userData.getLastRequestQuietModeEnabledMillis()));
              serializer.endTag(/* namespace */ null, TAG_LAST_REQUEST_QUIET_MODE_ENABLED_CALL);
-@@ -7493,9 +7505,43 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -7856,9 +7868,43 @@ public class UserManagerService extends IUserManager.Stub {
          // after a reboot or recycling of userIds.
          mRemovingUserIds.put(userId, true);
          mRecentlyRemovedIds.add(userId);
@@ -119,7 +121,7 @@ index 1e3745d..c54b0e9 100644
          }
      }
  
-@@ -8227,14 +8273,16 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -8590,14 +8636,16 @@ public class UserManagerService extends IUserManager.Stub {
              return;
          }
  
@@ -141,7 +143,7 @@ index 1e3745d..c54b0e9 100644
              final long loginTime = decoyLoginTime(userData.info);
              if (userData.info.lastLoggedInTime != loginTime
                      || !PackagePartitions.FINGERPRINT.equals(
-@@ -8253,7 +8301,16 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -8616,7 +8664,16 @@ public class UserManagerService extends IUserManager.Stub {
          scheduleWriteUser(userId);
      }
  
@@ -159,7 +161,7 @@ index 1e3745d..c54b0e9 100644
      private static long decoyLoginTime(UserInfo info) {
          return info.creationTime > 0 ? info.creationTime : 1L;
      }
-@@ -8531,11 +8588,7 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -8902,11 +8959,7 @@ public class UserManagerService extends IUserManager.Stub {
                  UserRestrictionsUtils.dumpRestrictions(pw, "    ", mGuestRestrictions);
              }
              pw.println();
@@ -174,7 +176,7 @@ index 1e3745d..c54b0e9 100644
                  final int size = mUserStates.states.size();
 diff --git a/services/tests/servicestests/src/com/android/server/pm/UserManagerServicePrivateSpaceTest.java b/services/tests/servicestests/src/com/android/server/pm/UserManagerServicePrivateSpaceTest.java
 new file mode 100644
-index 0000000..a9fb836
+index 0000000000000000000000000000000000000000..a9fb836fe1df0317e60fca1fed293797c416a7dc
 --- /dev/null
 +++ b/services/tests/servicestests/src/com/android/server/pm/UserManagerServicePrivateSpaceTest.java
 @@ -0,0 +1,204 @@
@@ -382,6 +384,3 @@ index 0000000..a9fb836
 +        return out.toString();
 +    }
 +}
--- 
-2.47.3
-

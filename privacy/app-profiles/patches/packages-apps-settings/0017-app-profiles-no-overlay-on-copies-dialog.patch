@@ -1,17 +1,19 @@
-From 8129410c62b452adae88f184bf1657397c751007 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 02:07:17 +0100
-Subject: [PATCH 17/18] app-profiles: keep overlays off the dialog that asks
- which copies to uninstall
+Subject: [PATCH] app-profiles: keep overlays off the dialog that asks which
+ copies to uninstall
 
 Consumers: askWhichCopiesToUninstall has one caller.
 Same pattern: DeleteAppProfileActivity and the profile pages set the flag on their own window.
+
+Patch-File: privacy/app-profiles/0017-app-profiles-no-overlay-on-copies-dialog
 ---
  .../android/settings/spa/app/appinfo/AppUninstallButton.kt  | 6 ++++++
  1 file changed, 6 insertions(+)
 
 diff --git a/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt b/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt
-index e55d556..6f39572 100644
+index e55d556fdeb7afb49d35647f8b4636381f645ad2..6f39572ed8d846f701b9b3469906bf4f3dda41c2 100644
 --- a/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt
 +++ b/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt
 @@ -29,6 +29,7 @@ import android.os.Looper
@@ -34,6 +36,3 @@ index e55d556..6f39572 100644
              .show()
      }
  
--- 
-2.47.3
-

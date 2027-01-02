@@ -1,4 +1,4 @@
-From 327b92ca5a886fed74f259e8dd2c7c93f901b3b2 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 23 Dec 2026 19:26:44 +0100
 Subject: [PATCH] security: close a shown switcher when its list would differ
@@ -12,15 +12,17 @@ Consumers: the listener is added where the view controller is made and removed
 in onCloseComplete, which every close reaches, onDestroy included;
 closeQuickSwitchView has no new caller outside it.
 Same pattern: the shown search is PS-REV-108.
+
+Patch-File: privacy/private-space/0009-close-a-switcher-that-would-differ
 ---
  .../taskbar/KeyboardQuickSwitchController.java        | 11 +++++++++++
  1 file changed, 11 insertions(+)
 
 diff --git a/quickstep/src/com/android/launcher3/taskbar/KeyboardQuickSwitchController.java b/quickstep/src/com/android/launcher3/taskbar/KeyboardQuickSwitchController.java
-index e55d02d..39ff5cf 100644
+index 0b4c923ab26d431cfb9b47f0ddc8e9bc6d8b9c7c..62b54273a24504b4a4033d8c22fd9e4e9132ca7d 100644
 --- a/quickstep/src/com/android/launcher3/taskbar/KeyboardQuickSwitchController.java
 +++ b/quickstep/src/com/android/launcher3/taskbar/KeyboardQuickSwitchController.java
-@@ -93,6 +93,13 @@ public final class KeyboardQuickSwitchController implements
+@@ -91,6 +91,13 @@ public final class KeyboardQuickSwitchController implements
      // ObliviOS (ADR-504): the users of the loaded tasks, and those whose tasks are not listed.
      @NonNull private Set<Integer> mLoadedUserIds = Collections.emptySet();
      @NonNull private Set<Integer> mUnlistedUserIds = Collections.emptySet();
@@ -34,7 +36,7 @@ index e55d02d..39ff5cf 100644
  
      // Initialized in init
      private TaskbarControllers mControllers;
-@@ -222,6 +229,8 @@ public final class KeyboardQuickSwitchController implements
+@@ -212,6 +219,8 @@ public final class KeyboardQuickSwitchController implements
                                  /* attachToRoot= */ false);
          mQuickSwitchViewController = new KeyboardQuickSwitchViewController(
                  mControllers, mOverlayContext, keyboardQuickSwitchView, mControllerCallbacks);
@@ -43,7 +45,7 @@ index e55d02d..39ff5cf 100644
  
          if (mModel.isTaskListValid(mTaskListChangeId)
                  && taskIdsToExclude.equals(mExcludedTaskIds) && isListedAsNow()) {
-@@ -603,6 +612,8 @@ public final class KeyboardQuickSwitchController implements
+@@ -524,6 +533,8 @@ public final class KeyboardQuickSwitchController implements
              }
              mOverlayContext = null;
              mQuickSwitchViewController = null;
@@ -52,6 +54,3 @@ index e55d02d..39ff5cf 100644
          }
  
          boolean isTaskRunning(@Nullable GroupTask task) {
--- 
-2.47.3
-

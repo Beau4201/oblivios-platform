@@ -4,14 +4,16 @@ Date: Sun, 11 Oct 2026 15:35:45 +0200
 Subject: [PATCH] datamap: ship the Data Map classifier file on every Pixel
  target via device-common.mk
 
+Patch-File: datamap/0001-ship-classifier-file
 ---
  config/mk/google_devices/common/device-common.mk | 6 ++++++
  1 file changed, 6 insertions(+)
 
 diff --git a/config/mk/google_devices/common/device-common.mk b/config/mk/google_devices/common/device-common.mk
+index b1aea6bbee34501100105bdf8efd8968de9de832..b354b45f57756a7f8010adb05191489c88dfa78e 100644
 --- a/config/mk/google_devices/common/device-common.mk
 +++ b/config/mk/google_devices/common/device-common.mk
-@@ -99,3 +99,9 @@ PRODUCT_PACKAGES_DEBUG += \
+@@ -68,3 +68,9 @@ PRODUCT_PACKAGES_DEBUG += \
  # 55% of the time and 100% never, at the same physical zram (docs/research/
  # stallion-memory-pressure-investigation.md, "Zram capacity").
  PRODUCT_PRODUCT_PROPERTIES += mmd.zram.size=100%

@@ -1,7 +1,8 @@
-From 764cd98b209a32d2927dfc8fa3c3e53119e7229e Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sat, 26 Dec 2026 05:26:20 +0100
-Subject: [PATCH] app-profiles: give the profiles that a screen may count (AP-AUD-65)
+Subject: [PATCH] app-profiles: give the profiles that a screen may count
+ (AP-AUD-65)
 
 The account pages and the page of the factory reset took their shape from the
 size of getProfiles, which holds a locked Private Space. getShownProfiles is
@@ -16,12 +17,14 @@ Kept: nothing. UserManager gives every caller the same cached list, so this is
 a copy.
 Failures: a profile that goes during the count is hidden.
 Test: PagesOfHiddenUsersTest in settings-apps/test.
+
+Patch-File: privacy/app-profiles/0080-give-the-profiles-that-a-screen-may-count
 ---
- .../src/com/android/settingslib/applications/HiddenUsers.java    | 9 +++++++++
+ .../android/settingslib/applications/HiddenUsers.java    | 9 +++++++++
  1 file changed, 9 insertions(+)
 
 diff --git a/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java b/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java
-index 992c76a..ea147ef 100644
+index 992c76a6f3679d085b45b80394feac33dabb85b7..ea147ef4fd1cb3612ca2f150bca204dc3b343fc8 100644
 --- a/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java
 +++ b/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java
 @@ -68,6 +68,15 @@ public final class HiddenUsers {
@@ -40,6 +43,3 @@ index 992c76a..ea147ef 100644
      public boolean hides(int userId) {
          return mHidden.contains(userId);
      }
--- 
-2.47.3
-

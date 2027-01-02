@@ -1,4 +1,4 @@
-From 4cfb3cf11877cbf93c1c26c568f032c987abb2a7 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 06:23:02 +0100
 Subject: [PATCH] tripwire: know the photo as one value and one rule
@@ -57,15 +57,17 @@ States: photo in place, renamed, moved, replaced, edited, copied, deleted
 and back, process restarted, switch off while a rename runs.
 Tests: privacy/tripwire/media-bait/test/real of oblivios-platform runs this
 class: fixed cases, attacks, any order of steps, and renames beside queries.
+
+Patch-File: privacy/tripwire/0031-know-the-photo-as-one-value
 ---
  .../android/providers/media/DecoyFile.java    | 133 ++--
- .../providers/media/MediaProvider.java        | 113 ++-
- .../android/providers/media/TripwireBait.java | 668 ++++++++++--------
+ .../providers/media/MediaProvider.java        | 115 ++-
+ .../android/providers/media/TripwireBait.java | 667 ++++++++++--------
  .../photopicker/data/ExternalDbFacade.java    |  15 +-
- 4 files changed, 536 insertions(+), 393 deletions(-)
+ 4 files changed, 537 insertions(+), 393 deletions(-)
 
 diff --git a/src/com/android/providers/media/DecoyFile.java b/src/com/android/providers/media/DecoyFile.java
-index e636e99..cec9547 100644
+index e636e998591495d44cfa21bf03fb227a4efc5d7c..cec9547a595c2c47e5a70de401a31c5982c00474 100644
 --- a/src/com/android/providers/media/DecoyFile.java
 +++ b/src/com/android/providers/media/DecoyFile.java
 @@ -17,6 +17,8 @@
@@ -292,10 +294,10 @@ index e636e99..cec9547 100644
      }
  }
 diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
-index fe5e349..3510f17 100644
+index 2471fb9091998a2ed49f9e7ed4bc883596c2d1ec..2d3984c5256fe2591f273b6f3e27ca6efc03f329 100644
 --- a/src/com/android/providers/media/MediaProvider.java
 +++ b/src/com/android/providers/media/MediaProvider.java
-@@ -1157,7 +1157,7 @@ public class MediaProvider extends ContentProvider {
+@@ -1162,7 +1162,7 @@ public class MediaProvider extends ContentProvider {
              if (mTripwireBait != null && VOLUME_EXTERNAL_PRIMARY.equals(insertedRow.getVolumeName())) {
                  // after the commit: a transaction changes the database before the file is at its new name. Before the
                  // notifications: an app that is told of the row is not answered with it
@@ -304,7 +306,7 @@ index fe5e349..3510f17 100644
              }
              acceptWithExpansion(helper::notifyInsert, insertedRow.getVolumeName(),
                      insertedRow.getId(), insertedRow.getMediaType(), insertedRow.isDownload());
-@@ -1206,10 +1206,9 @@ public class MediaProvider extends ContentProvider {
+@@ -1211,10 +1211,9 @@ public class MediaProvider extends ContentProvider {
              handleOwnerPackageNameChange(oldRow.getPath(), oldRow.getOwnerPackageName(),
                      newRow.getOwnerPackageName());
              // ObliviOS (ADR-520): a rename or a move of the decoy photo is followed, and a file that took its path is
@@ -318,7 +320,7 @@ index fe5e349..3510f17 100644
              }
              acceptWithExpansion(helper::notifyUpdate, oldRow.getVolumeName(), oldRow.getId(),
                      oldRow.getMediaType(), isDownload);
-@@ -1285,7 +1284,7 @@ public class MediaProvider extends ContentProvider {
+@@ -1290,7 +1289,7 @@ public class MediaProvider extends ContentProvider {
                      deletedRow.getId());
              // ObliviOS (ADR-520): the row also goes when a move is found by a scan
              if (mTripwireBait != null && VOLUME_EXTERNAL_PRIMARY.equals(deletedRow.getVolumeName())) {
@@ -327,7 +329,7 @@ index fe5e349..3510f17 100644
              }
              // Only add entry to the deleted_files table if it's not a folder
              // and the volume is currently attached.
-@@ -1764,7 +1763,7 @@ public class MediaProvider extends ContentProvider {
+@@ -1769,7 +1768,7 @@ public class MediaProvider extends ContentProvider {
              mTranscodeHelper = new TranscodeHelperNoOp();
          }
          // ObliviOS (ADR-472): the decoy photo of Tripwire
@@ -336,7 +338,7 @@ index fe5e349..3510f17 100644
  
          final IntentFilter packageFilter = new IntentFilter();
          packageFilter.setPriority(10);
-@@ -2617,16 +2616,45 @@ public class MediaProvider extends ContentProvider {
+@@ -2622,16 +2621,47 @@ public class MediaProvider extends ContentProvider {
          return mMediaScanner.scanFile(file, reason);
      }
  
@@ -354,7 +356,9 @@ index fe5e349..3510f17 100644
 +    private final class TripwireMedia implements TripwireBait.Media {
 +        @Override
 +        public Uri scan(File file) {
-+            return scanFileAsMediaProvider(file);
++            final Uri row = scanFileAsMediaProvider(file);
++            // A file that was renamed while it was read got a row at the old path: a scan of a missing file removes it.
++            return row != null && java.nio.file.Files.notExists(file.toPath()) ? scanFileAsMediaProvider(file) : row;
 +        }
 +
 +        @Override
@@ -392,7 +396,7 @@ index fe5e349..3510f17 100644
          }
      }
  
-@@ -7385,48 +7413,15 @@ public class MediaProvider extends ContentProvider {
+@@ -7454,48 +7484,15 @@ public class MediaProvider extends ContentProvider {
              }
          }
  
@@ -451,7 +455,7 @@ index fe5e349..3510f17 100644
  
          // ObliviOS (AP-AUD-02): after the switch, which names the table of each URI: the audio views are replaced here.
 diff --git a/src/com/android/providers/media/TripwireBait.java b/src/com/android/providers/media/TripwireBait.java
-index 60b2c44..ddedaa1 100644
+index 60b2c4429cb50c692ee73de3a4c69c14143daf8a..83b178140da3cbd93af705107ffc30e163bb3118 100644
 --- a/src/com/android/providers/media/TripwireBait.java
 +++ b/src/com/android/providers/media/TripwireBait.java
 @@ -24,6 +24,7 @@ import android.content.Intent;
@@ -690,7 +694,7 @@ index 60b2c44..ddedaa1 100644
      }
  
      /** While it is open, the queries of this thread are those of a platform screen, which never shows the picture. */
-@@ -263,148 +380,122 @@ public final class TripwireBait {
+@@ -263,148 +380,121 @@ public final class TripwireBait {
          if (remove) {
              return remove();
          }
@@ -813,10 +817,9 @@ index 60b2c44..ddedaa1 100644
 +                leave(before.path, row);
 +            }
 +            if (found != null && now.row < 0) {
-+                if (!found.equalsIgnoreCase(before.path)) {
-+                    // A row that is there already is one of an ordinary file, which was shown.
-+                    mMedia.drop(found);
-+                }
++                // A row that is there already may be one of an ordinary file, which was shown: also at the path that the
++                // picture had, when a copy was renamed over it and this process died before that row was dropped.
++                mMedia.drop(found);
 +                scan(found);
 +            }
 +            return sKnown.get();
@@ -930,7 +933,7 @@ index 60b2c44..ddedaa1 100644
      }
  
      /** The disk as this process sees it: MediaProvider reads the lower file system, so a walk leaves no app out. */
-@@ -418,11 +509,16 @@ public final class TripwireBait {
+@@ -418,11 +508,16 @@ public final class TripwireBait {
  
          @Override
          public DecoyFile.Stat stat(String path) throws IOException {
@@ -948,7 +951,7 @@ index 60b2c44..ddedaa1 100644
                      return null;
                  }
                  throw new IOException(e);
-@@ -440,15 +536,18 @@ public final class TripwireBait {
+@@ -440,15 +535,18 @@ public final class TripwireBait {
                  return new BigInteger(1, digest.digest()).toString(16);
              } catch (NoSuchAlgorithmException e) {
                  throw new IOException(e);
@@ -970,7 +973,7 @@ index 60b2c44..ddedaa1 100644
              return DecoyFile.isInAppFolder(mRoot.toPath(), Paths.get(path));
          }
  
-@@ -458,76 +557,70 @@ public final class TripwireBait {
+@@ -458,76 +556,70 @@ public final class TripwireBait {
          }
      }
  
@@ -1010,7 +1013,7 @@ index 60b2c44..ddedaa1 100644
          } catch (IOException e) {
              Log.w(TAG, "decoy picture not removed", e);
 -            return false;
--        }
+         }
 -        if (found != null) {
 -            File file = new File(found);
 -            if (!file.delete() && file.exists()) {
@@ -1019,7 +1022,7 @@ index 60b2c44..ddedaa1 100644
 -            }
 -            // The scan of a file that is gone drops its row.
 -            mScan.apply(file);
-         }
+-        }
 -        if (stored != null && !stored.equals(found)) {
 -            // A move that skipped the database left a row at the stored path.
 -            mScan.apply(new File(stored));
@@ -1086,7 +1089,7 @@ index 60b2c44..ddedaa1 100644
              return;
          }
          Bitmap bitmap = Bitmap.createBitmap(1024, 768, Bitmap.Config.ARGB_8888);
-@@ -543,15 +636,14 @@ public final class TripwireBait {
+@@ -543,15 +635,14 @@ public final class TripwireBait {
              Log.w(TAG, "decoy picture not written", e);
              // A half file that stays is still the decoy: it keeps its name, and remove() finds it.
              if (file.delete() || !file.exists()) {
@@ -1105,7 +1108,7 @@ index 60b2c44..ddedaa1 100644
      }
  
      private static long parseId(Uri uri) {
-@@ -564,118 +656,134 @@ public final class TripwireBait {
+@@ -564,118 +655,134 @@ public final class TripwireBait {
  
      /** What the storage provider needs to keep the picture out of Files: its path, and what a rename leaves alone. */
      void describeTo(@NonNull Bundle result) {
@@ -1323,7 +1326,7 @@ index 60b2c44..ddedaa1 100644
      }
  
 diff --git a/src/com/android/providers/media/photopicker/data/ExternalDbFacade.java b/src/com/android/providers/media/photopicker/data/ExternalDbFacade.java
-index e79fbf9..4bcd93f 100644
+index e79fbf982f4cb8d112d0676268d5db840955d96c..4bcd93f930df1db87b7309aed6f97c62299c8af6 100644
 --- a/src/com/android/providers/media/photopicker/data/ExternalDbFacade.java
 +++ b/src/com/android/providers/media/photopicker/data/ExternalDbFacade.java
 @@ -844,14 +844,7 @@ public class ExternalDbFacade {
@@ -1358,6 +1361,3 @@ index e79fbf9..4bcd93f 100644
      }
  
      @NonNull
--- 
-2.47.3
-

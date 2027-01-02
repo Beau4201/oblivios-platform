@@ -41,3 +41,12 @@ checked by a compiler: the module build is their first compile. Not built, not s
 ```bash
 git -C frameworks/libs/systemui am privacy/app-profiles/patches/frameworks-libs-systemui/000*.patch
 ```
+
+## Folded patches
+
+Folded by the conversion to git branches on 2026122600 (ADR-575); `-`: a later patch took all of it back, so neither
+is left. A number above that is listed here names a file that is gone; `retired-patches.tsv` holds the whole list.
+
+| Gone | Now in |
+|---|---|
+| `patches/frameworks-libs-systemui/0002-harden-badge-provider-bounds-and-cache.patch` | `patches/frameworks-libs-systemui/0001-profile-badge-in-icon-loader.patch` |

@@ -1,4 +1,4 @@
-From d4597e1fd033aece69cfcbe1cb834e7249a2f20e Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 18:10:31 +0100
 Subject: [PATCH] app-profiles: ask before a profile is deleted in the
@@ -30,6 +30,8 @@ Lost: the question of Settings asks the screen lock for a package of config_biom
 in this tree, and the stock uninstall screen does not ask for it either.
 No run: no test of the module builds these classes on a host. Type-checked with a planted error and a generated R class; the two
 string files compile with aapt2.
+
+Patch-File: privacy/app-profiles/0057-ask-for-a-profile-in-the-uninstall-screen
 ---
  .../res/values-nl/strings_app_profiles.xml    |  7 +++
  .../res/values/strings_app_profiles.xml       |  9 ++++
@@ -37,12 +39,10 @@ string files compile with aapt2.
  .../v2/model/UninstallStages.kt               | 10 ++--
  .../packageinstaller/v2/ui/UninstallLaunch.kt | 20 ++------
  5 files changed, 67 insertions(+), 27 deletions(-)
- create mode 100644 packages/PackageInstaller/res/values-nl/strings_app_profiles.xml
- create mode 100644 packages/PackageInstaller/res/values/strings_app_profiles.xml
 
 diff --git a/packages/PackageInstaller/res/values-nl/strings_app_profiles.xml b/packages/PackageInstaller/res/values-nl/strings_app_profiles.xml
 new file mode 100644
-index 000000000..b5459fd40
+index 0000000000000000000000000000000000000000..b5459fd40166424877b66fa31990692670b6201a
 --- /dev/null
 +++ b/packages/PackageInstaller/res/values-nl/strings_app_profiles.xml
 @@ -0,0 +1,7 @@
@@ -55,7 +55,7 @@ index 000000000..b5459fd40
 +</resources>
 diff --git a/packages/PackageInstaller/res/values/strings_app_profiles.xml b/packages/PackageInstaller/res/values/strings_app_profiles.xml
 new file mode 100644
-index 000000000..38a1dc588
+index 0000000000000000000000000000000000000000..38a1dc5884f01e155ae240d6cd79c1ed0244a11c
 --- /dev/null
 +++ b/packages/PackageInstaller/res/values/strings_app_profiles.xml
 @@ -0,0 +1,9 @@
@@ -69,7 +69,7 @@ index 000000000..38a1dc588
 +    <string name="message_delete_app_profile">Its account and app data are erased. This cannot be undone. Your first <xliff:g id="app">%1$s</xliff:g> stays.</string>
 +</resources>
 diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
-index 3fbff2eb3..e5b651ef6 100644
+index a3b5a22a62e7ea4e42b9425ce7de06433763768b..b2be96e51a6e24c3d77d862cb5e8c2f1b9829922 100644
 --- a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
 +++ b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
 @@ -18,12 +18,14 @@ package com.android.packageinstaller.v2.model
@@ -184,7 +184,7 @@ index 3fbff2eb3..e5b651ef6 100644
                  .packageManager.packageInstaller.uninstall(
                      VersionedPackage(packageName, PackageManager.VERSION_CODE_HIGHEST),
 diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallStages.kt b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallStages.kt
-index 76e6a42bc..589439faa 100644
+index 76e6a42bc799b7762d94d3b0138f42ec9b08e089..589439faa8503fd0c274f611dbfdebe39f4fc63f 100644
 --- a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallStages.kt
 +++ b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallStages.kt
 @@ -33,15 +33,11 @@ sealed class UninstallStage(val stageCode: Int) {
@@ -231,7 +231,7 @@ index 76e6a42bc..589439faa 100644
                  context.getString(it)
              }
 diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/v2/ui/UninstallLaunch.kt b/packages/PackageInstaller/src/com/android/packageinstaller/v2/ui/UninstallLaunch.kt
-index cbfaa1855..7c3cca74b 100644
+index cbfaa1855d2f5aa4599a32d100864eb5038f278e..7c3cca74bcc7a0bfe06906f84d5bb92f3012fcad 100644
 --- a/packages/PackageInstaller/src/com/android/packageinstaller/v2/ui/UninstallLaunch.kt
 +++ b/packages/PackageInstaller/src/com/android/packageinstaller/v2/ui/UninstallLaunch.kt
 @@ -35,7 +35,6 @@ import com.android.packageinstaller.R
@@ -275,6 +275,3 @@ index cbfaa1855..7c3cca74b 100644
          val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
              setData(Uri.fromParts("package", repository.targetPackageName!!, null))
              addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK)
--- 
-2.47.3
-

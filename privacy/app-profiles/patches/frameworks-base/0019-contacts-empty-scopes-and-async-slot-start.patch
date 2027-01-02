@@ -1,15 +1,16 @@
-From 1c21e10f8ea7ce7513b23b12ee3f5bb09fec4fd8 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 17 Dec 2026 13:37:19 +0100
 Subject: [PATCH] app-profiles: async slot start on unlock/switch and always-on
  empty Contact Scopes (AP-14, AP-18)
 
+Patch-File: privacy/app-profiles/0019-contacts-empty-scopes-and-async-slot-start
 ---
  .../android/server/appprofiles/AppProfilesService.java   | 9 ++++++---
  1 file changed, 6 insertions(+), 3 deletions(-)
 
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
-index 85c0dcc..feae77f 100644
+index a2ff82d83269e881d60c118fa5c1e737bdf5f231..d7e0a3a10f3b4763cdca05e5266c3b9614254dd9 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 @@ -125,7 +125,7 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
@@ -43,5 +44,3 @@ index 85c0dcc..feae77f 100644
                      .setContactScopes(null)
                      .apply();
              if (!ok) {
--- 
-2.47.3

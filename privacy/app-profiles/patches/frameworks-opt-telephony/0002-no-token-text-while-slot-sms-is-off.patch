@@ -1,4 +1,4 @@
-From eebf96996d6ada1e655eeb27118efb4114897031 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 27 Dec 2026 22:23:52 +0100
 Subject: [PATCH] fix: give a profile with SMS off no token text either
@@ -18,13 +18,15 @@ Failures: a user that cannot be read, or an unknown creator, gets no text.
 Consumers: handleSmsReceivedIntent has one caller, InboundSmsHandler, which
 treats false as an ordinary text; isSmsOffSlot is new and used there only.
 Same pattern: the timeout of a token sends a status and no text.
+
+Patch-File: privacy/app-profiles/0002-no-token-text-while-slot-sms-is-off
 ---
  .../internal/telephony/AppSmsManager.java     | 21 +++++++++
  .../internal/telephony/AppSmsManagerTest.java | 43 +++++++++++++++++++
  2 files changed, 64 insertions(+)
 
 diff --git a/src/java/com/android/internal/telephony/AppSmsManager.java b/src/java/com/android/internal/telephony/AppSmsManager.java
-index b2a8a27..318bd99 100644
+index b2a8a27a8f80f2c60d521040bca5d02f1ee65940..318bd99508cdb45874ba5ca50bc6e1f5e378dc9f 100644
 --- a/src/java/com/android/internal/telephony/AppSmsManager.java
 +++ b/src/java/com/android/internal/telephony/AppSmsManager.java
 @@ -22,7 +22,10 @@ import android.app.AppOpsManager;
@@ -71,7 +73,7 @@ index b2a8a27..318bd99 100644
          final long currentTimeMillis = System.currentTimeMillis();
  
 diff --git a/tests/telephonytests/src/com/android/internal/telephony/AppSmsManagerTest.java b/tests/telephonytests/src/com/android/internal/telephony/AppSmsManagerTest.java
-index b293b9f..7f07847 100644
+index b293b9f68d40b1a3b83be6b3cf9d0fa7634a7c29..7f07847aad10f21cca1880a725e0de2761b7c5a1 100644
 --- a/tests/telephonytests/src/com/android/internal/telephony/AppSmsManagerTest.java
 +++ b/tests/telephonytests/src/com/android/internal/telephony/AppSmsManagerTest.java
 @@ -15,9 +15,12 @@
@@ -149,6 +151,3 @@ index b293b9f..7f07847 100644
 +        return intent;
 +    }
  }
--- 
-2.47.3
-

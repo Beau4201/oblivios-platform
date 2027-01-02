@@ -1,4 +1,4 @@
-From 2082e6c488717304594470750c2dbb3243e20f87 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 18:12:39 +0100
 Subject: [PATCH] tripwire: never write the decoy over a photo of the camera
@@ -23,12 +23,14 @@ as after any other failed plant, and the next start takes what lies there for
 the decoy. Any other failure to write is handled as before.
 Tests: media-bait/test/real.py of oblivios-platform, attack:photoOfTheCamera
 and attack:photosOfTheCamera.
+
+Patch-File: privacy/tripwire/0037-never-write-over-a-camera-photo
 ---
  src/com/android/providers/media/TripwireBait.java | 11 +++++++++--
  1 file changed, 9 insertions(+), 2 deletions(-)
 
 diff --git a/src/com/android/providers/media/TripwireBait.java b/src/com/android/providers/media/TripwireBait.java
-index d6b5316..8cc4a74 100644
+index d6b53168496fc5a3966f0d8a941769717c170f5e..8cc4a74ac99640c8f3f2e16a5cb27601648f7738 100644
 --- a/src/com/android/providers/media/TripwireBait.java
 +++ b/src/com/android/providers/media/TripwireBait.java
 @@ -52,15 +52,16 @@ import com.android.providers.media.util.FileUtils;
@@ -66,6 +68,3 @@ index d6b5316..8cc4a74 100644
          } catch (IOException e) {
              Log.w(TAG, "decoy picture not written", e);
              // A half file that stays is still the decoy: it keeps its name, and remove() finds it.
--- 
-2.47.3
-

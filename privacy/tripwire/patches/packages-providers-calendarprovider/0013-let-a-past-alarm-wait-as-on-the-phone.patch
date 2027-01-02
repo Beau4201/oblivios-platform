@@ -1,4 +1,4 @@
-From 114cef27bc5d39b0beb421a2af88db9146d45e24 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sat, 26 Dec 2026 20:41:20 +0100
 Subject: [PATCH] tripwire: let a past alarm of a decoy wait as on the phone
@@ -15,12 +15,14 @@ Kept: no new field.
 Failures: a check that fails after it asked for an alarm runs again 5 s later, not at once.
 States: awake, asleep (the 5 s are counted from the check that was due), clock set.
 Tests: CalendarTwinTest.pastAlertsComeOneByOne, fractionOfAMinuteIsNoLoop, alertsInAnyOrder.
+
+Patch-File: privacy/tripwire/0013-let-a-past-alarm-wait-as-on-the-phone
 ---
  src/com/android/providers/calendar/TripwireCalendar.java | 6 ++++--
  1 file changed, 4 insertions(+), 2 deletions(-)
 
 diff --git a/src/com/android/providers/calendar/TripwireCalendar.java b/src/com/android/providers/calendar/TripwireCalendar.java
-index f2e49db..723badf 100644
+index f2e49dba681d7e179012770c1dbf6a264ba4fc3b..723badfb07060901fc5028a61842b842b1299ef1 100644
 --- a/src/com/android/providers/calendar/TripwireCalendar.java
 +++ b/src/com/android/providers/calendar/TripwireCalendar.java
 @@ -53,6 +53,8 @@ final class TripwireCalendar extends CalendarProvider2 {
@@ -46,6 +48,3 @@ index f2e49db..723badf 100644
                  }
              }
  
--- 
-2.47.3
-

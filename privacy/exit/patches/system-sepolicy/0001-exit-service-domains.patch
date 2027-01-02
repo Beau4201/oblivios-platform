@@ -1,4 +1,4 @@
-From a2e07f709987604649fd01932245687aa41ad5c1 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Wed, 21 Oct 2026 22:40:33 +0200
 Subject: [PATCH] sepolicy: add the domains of the Compartments exit service
@@ -19,20 +19,19 @@ lets no other domain connect to them. The socket modes in the init definition ar
 check of the services reads the SELinux context of the connecting socket.
 
 No neverallow of the tree is changed.
+
+Patch-File: privacy/exit/0001-exit-service-domains
 ---
- contexts/file_contexts_test_data |  5 +++++
- private/exit_app.te              | 17 ++++++++++++++
- private/exitd.te                 | 38 ++++++++++++++++++++++++++++++++
- private/exitd_route.te           | 31 ++++++++++++++++++++++++++
- private/file_contexts            |  4 ++++
+ contexts/file_contexts_test_data |  5 ++++
+ private/exit_app.te              | 18 ++++++++++++++
+ private/exitd.te                 | 42 ++++++++++++++++++++++++++++++++
+ private/exitd_route.te           | 38 +++++++++++++++++++++++++++++
+ private/file_contexts            |  4 +++
  private/seapp_contexts           |  1 +
- 6 files changed, 96 insertions(+)
- create mode 100644 private/exit_app.te
- create mode 100644 private/exitd.te
- create mode 100644 private/exitd_route.te
+ 6 files changed, 108 insertions(+)
 
 diff --git a/contexts/file_contexts_test_data b/contexts/file_contexts_test_data
-index ca0c558..a1aa264 100644
+index ca0c558075cb320770d6dfc70fe10f92c9aa5eef..a1aa2642ef12238104698abae53d2d7380d5e601 100644
 --- a/contexts/file_contexts_test_data
 +++ b/contexts/file_contexts_test_data
 @@ -194,6 +194,11 @@
@@ -49,10 +48,10 @@ index ca0c558..a1aa264 100644
  /dev/socket/fwmarkd_dgram                                         fwmarkd_socket
 diff --git a/private/exit_app.te b/private/exit_app.te
 new file mode 100644
-index 0000000..280d068
+index 0000000000000000000000000000000000000000..2fcd08adc7f293899e1fc660269efd05acc52718
 --- /dev/null
 +++ b/private/exit_app.te
-@@ -0,0 +1,17 @@
+@@ -0,0 +1,18 @@
 +# SPDX-License-Identifier: Apache-2.0
 +# The exit app of Compartments (ADR-184, ADR-186): a platform-signed, privileged app that owns the policy. It registers a
 +# network for the daemon's tun, sets the network preference of the apps on Tor, and drives the daemon and the route helper
@@ -68,14 +67,15 @@ index 0000000..280d068
 +unix_socket_connect(exit_app, exitd_route, exitd_route)
 +
 +# Only the exit app may connect to them: no other app domain, privileged apps and the shell included.
-+neverallow { domain -exit_app } exitd:unix_stream_socket connectto;
-+neverallow { domain -exit_app } exitd_route:unix_stream_socket connectto;
++# (A service may use its own socket: every domain has connectto on itself.)
++neverallow { domain -exit_app -exitd } exitd:unix_stream_socket connectto;
++neverallow { domain -exit_app -exitd_route } exitd_route:unix_stream_socket connectto;
 diff --git a/private/exitd.te b/private/exitd.te
 new file mode 100644
-index 0000000..043e58e
+index 0000000000000000000000000000000000000000..a34efb126b8ea91f5308f4b73a7781d3c367727c
 --- /dev/null
 +++ b/private/exitd.te
-@@ -0,0 +1,38 @@
+@@ -0,0 +1,42 @@
 +# SPDX-License-Identifier: Apache-2.0
 +# The exit daemon of Compartments (ADR-184, ADR-186): Arti, the Tor client, and a user-space packet layer, in Rust. It
 +# creates the tun interface, finds the owner uid of a flow with sock_diag, talks to the Tor network over ordinary sockets
@@ -95,6 +95,10 @@ index 0000000..043e58e
 +allow exitd tun_device:chr_file rw_file_perms;
 +allowxperm exitd tun_device:chr_file ioctl { TUNGETIFF TUNSETIFF };
 +allow exitd self:capability net_admin;
++# TUNSETIFF of a new interface is checked by the kernel as `create` on the caller's own tun_socket; without it the daemon
++# dies with `tunnel could not be created` (NET-009, 2026-10-29: avc denied { create } tclass=tun_socket). netd, which makes
++# the tun of clat, has exactly this one permission.
++allow exitd self:tun_socket create;
 +
 +# sock_diag, to find the uid that owns a flow (the same rules as network_stack has for its tcp lookups).
 +allow exitd self:netlink_tcpdiag_socket create_socket_perms_no_ioctl;
@@ -110,16 +114,16 @@ index 0000000..043e58e
 +# The daemon reads the peer's SELinux context to check that it is the exit app.
 +allow exitd self:unix_stream_socket getopt;
 +
-+# What the daemon must never be able to do: change routing (it has the NETLINK_ROUTE socket of every network domain, which can
-+# read, and not nlmsg_write) or touch the packet filter.
-+neverallow exitd self:netlink_route_socket { nlmsg_write nlmsg_readpriv };
++# What the daemon must never be able to do: change routing (it has the NETLINK_ROUTE socket of every network domain, which
++# reads) or touch the packet filter.
++neverallow exitd self:netlink_route_socket nlmsg_write;
 +neverallow exitd self:netlink_netfilter_socket *;
 diff --git a/private/exitd_route.te b/private/exitd_route.te
 new file mode 100644
-index 0000000..5c0b930
+index 0000000000000000000000000000000000000000..0c68473fa4f8ecd0776f141b12c6210565babd60
 --- /dev/null
 +++ b/private/exitd_route.te
-@@ -0,0 +1,31 @@
+@@ -0,0 +1,38 @@
 +# SPDX-License-Identifier: Apache-2.0
 +# The route helper of Compartments (ADR-186): `exitd --routes`, the same binary as the exit daemon in its own domain. It
 +# is the only part of the exit service that writes policy rules and routes, and it can write only the closed language of
@@ -135,14 +139,21 @@ index 0000000..5c0b930
 +# One NETLINK_ROUTE socket, to add the tun address, bring the link up, and write the rules and the default routes.
 +allow exitd_route self:capability net_admin;
 +allow exitd_route self:netlink_route_socket create_socket_perms_no_ioctl;
-+# For kernel < 6.13
-+allow exitd_route self:netlink_route_socket { nlmsg_read nlmsg_write };
++# For kernel < 6.13. nlmsg_readpriv because the helper reads the index of its interface with an RTM_GETLINK, which needs it on
++# these kernels as well as the extended permission below (private/net.te: RTM_GETLINK is withheld from untrusted apps because it
++# can be abused to recover the MAC address; private/recovery.te grants both). Without it every apply failed with
++# `avc: denied { nlmsg_readpriv }` and the exit service never left Starting (NET-009, lynx image 2026102304, 2026-10-29). The
++# helper has no inet socket and no other way out than the control socket of the daemon.
++allow exitd_route self:netlink_route_socket { nlmsg_read nlmsg_readpriv nlmsg_write };
 +# For kernel >= 6.13
 +allow exitd_route self:netlink_route_socket nlmsg;
++# RTM_SETLINK brings the interface up (netlink.rs link_up_msg): without it the helper's first apply fails after the addresses are
++# set and the Tor network has no link (NET-009, 2026-10-29: the helper sends 0x13, the list had 0x10 and 0x12). RTM_GETLINK is
++# how the helper reads an interface index, so that it needs no AF_INET socket for if_nametoindex.
 +allowxperm exitd_route self:netlink_route_socket nlmsg {
 +  RTM_NEWRULE RTM_DELRULE RTM_GETRULE
 +  RTM_NEWROUTE RTM_DELROUTE RTM_GETROUTE
-+  RTM_NEWADDR RTM_NEWLINK RTM_GETLINK
++  RTM_NEWADDR RTM_NEWLINK RTM_SETLINK RTM_GETLINK
 +};
 +
 +# It reads the peer's SELinux context before it reads a byte.
@@ -152,7 +163,7 @@ index 0000000..5c0b930
 +neverallow exitd_route self:{ tcp_socket udp_socket rawip_socket packet_socket } *;
 +neverallow exitd_route self:netlink_tcpdiag_socket *;
 diff --git a/private/file_contexts b/private/file_contexts
-index 768a924..d3fdad0 100644
+index 768a924c65cf1786173faccec8768e9b1661fdb3..d3fdad00992dc3ae90df217092bb1f85676c17c6 100644
 --- a/private/file_contexts
 +++ b/private/file_contexts
 @@ -198,6 +198,8 @@ define(`ODM_DLKM', `/odm_dlkm$1 $2
@@ -181,7 +192,7 @@ index 768a924..d3fdad0 100644
  /data/misc/telephonyconfig(/.*)? u:object_r:radio_data_file:s0
  /data/misc/nfc/logs(/.*)?       u:object_r:nfc_logs_data_file:s0
 diff --git a/private/seapp_contexts b/private/seapp_contexts
-index 8d0956f..f85b727 100644
+index 8d0956f98c9e7af6799f5aa759124a95ba4540ed..f85b727d08d4610659541c18e6ade36a563aec32 100644
 --- a/private/seapp_contexts
 +++ b/private/seapp_contexts
 @@ -195,6 +195,7 @@ user=_app isPrivApp=true domain=priv_app_36 type=privapp_data_file levelFrom=use
@@ -192,6 +203,3 @@ index 8d0956f..f85b727 100644
  user=_app isPrivApp=true name=com.android.rkpdapp domain=rkpdapp type=privapp_data_file levelFrom=all
  user=_app isPrivApp=true name=app.grapheneos.logviewer domain=logviewer_app type=app_data_file levelFrom=all
  user=_app isPrivApp=true name=org.oblivios.datamap domain=datamap_app type=app_data_file levelFrom=all
--- 
-2.47.3
-

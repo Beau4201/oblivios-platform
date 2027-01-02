@@ -1,16 +1,18 @@
-From f18707c3dce50ba2750c2d73d6c3a84a483df80e Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Sun, 1 Nov 2026 21:25:18 +0100
 Subject: [PATCH] telephony: bring the copy of CellSubset up to its source
 
 CellSubset gained placeIds (frameworks-base/0018, for the automatic place); the copy in the Telephony
 app stays equal to its source, as tools/check-copies.py requires. The app does not call the method.
+
+Patch-File: privacy/compartments-profiles/0006-update-cell-subset-copy
 ---
  src/com/android/phone/CellSubset.java | 6 ++++++
  1 file changed, 6 insertions(+)
 
 diff --git a/src/com/android/phone/CellSubset.java b/src/com/android/phone/CellSubset.java
-index 6cd2209..28b9fc4 100644
+index 6cd22090bc5eaa5ef28c60765e26d90155bd1d5d..28b9fc4fea69257bc3f0d294e372e737472f00bc 100644
 --- a/src/com/android/phone/CellSubset.java
 +++ b/src/com/android/phone/CellSubset.java
 @@ -6,6 +6,7 @@ import java.util.Collections;
@@ -33,6 +35,3 @@ index 6cd2209..28b9fc4 100644
      /** At most 8 cells of the place in file order; empty for a place without cells. */
      List<Cell> cellsFor(int placeId) {
          List<Cell> all = byPlace.get(placeId);
--- 
-2.56.0
-

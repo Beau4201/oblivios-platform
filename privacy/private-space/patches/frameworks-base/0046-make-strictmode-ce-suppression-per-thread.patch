@@ -1,16 +1,18 @@
-From 5ee8152b33161260b35815f393d0434254411a44 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 20 Dec 2026 20:29:57 +0100
 Subject: [PATCH] Scope StrictMode CE-while-locked suppression per thread
  (PS-REV-49)
 
 Replace the non-nested process-wide sVmPolicy mask toggle in getAndDisableCredentialProtectedWhileLocked/enableCredentialProtectedWhileLocked with a per-thread ThreadLocal<Boolean> suppression flag honored by vmCredentialProtectedWhileLockedEnabled(), preventing concurrent user-removal threads from prematurely re-enabling detection for each other, and update the comment in onCredentialProtectedPathAccess.
+
+Patch-File: privacy/private-space/0046-make-strictmode-ce-suppression-per-thread
 ---
  core/java/android/os/StrictMode.java | 42 ++++++++++++++++++----------
  1 file changed, 28 insertions(+), 14 deletions(-)
 
 diff --git a/core/java/android/os/StrictMode.java b/core/java/android/os/StrictMode.java
-index 032cb5c67..80fca0ac0 100644
+index 032cb5c67966ab369556c4264919d70875cab451..80fca0ac06f90b7e67267d62f933ab5da0668d24 100644
 --- a/core/java/android/os/StrictMode.java
 +++ b/core/java/android/os/StrictMode.java
 @@ -1781,6 +1781,11 @@ public final class StrictMode {
@@ -98,6 +100,3 @@ index 032cb5c67..80fca0ac0 100644
          if (!vmCredentialProtectedWhileLockedEnabled()) {
              return;
          }
--- 
-2.47.3
-

@@ -1995,3 +1995,115 @@ packages that name `2027-01-01`, are on the server branches `oblivios-2026122600
   computed at registration.
 
 Not compiled, not run.
+
+## Folded patches
+
+Folded by the conversion to git branches on 2026122600 (ADR-575); `-`: a later patch took all of it back, so neither
+is left. A number above that is listed here names a file that is gone; `retired-patches.tsv` holds the whole list.
+
+| Gone | Now in |
+|---|---|
+| `patches/frameworks-base/0009-user-switcher-reads-user-before-lock.patch` | `patches/frameworks-base/0001-decoy-user-type-and-routing.patch` |
+| `patches/frameworks-base/0011-release-stage-on-drawn-home.patch` | `patches/frameworks-base/0005-switch-stage-and-launcher-look.patch` |
+| `patches/frameworks-base/0012-decoy-home-gets-owner-layout.patch` | `patches/frameworks-base/0005-switch-stage-and-launcher-look.patch` |
+| `patches/frameworks-base/0014-stage-release-ignores-first-window-drawn.patch` | `patches/frameworks-base/0005-switch-stage-and-launcher-look.patch` |
+| `patches/frameworks-base/0016-layout-export-with-timeout.patch` | `patches/frameworks-base/0005-switch-stage-and-launcher-look.patch` |
+| `patches/frameworks-base/0017-reveal-home-picture-on-both-exits.patch` | `patches/frameworks-base/0013-stage-shows-incoming-home.patch` |
+| `patches/frameworks-base/0020-resolve-stored-picture-on-disk-thread.patch` | `patches/frameworks-base/0019-store-decoy-home-picture.patch` |
+| `patches/frameworks-base/0021-decoy-home-releases-stage.patch` | `patches/frameworks-base/0005-switch-stage-and-launcher-look.patch` |
+| `patches/frameworks-base/0022-translucent-stage-window.patch` | `patches/frameworks-base/0015-stage-black-without-wallpaper.patch` |
+| `patches/frameworks-base/0024-stage-uses-wrap-to-bitmap.patch` | `patches/frameworks-base/0013-stage-shows-incoming-home.patch` |
+| `patches/frameworks-base/0027-decoy-keeps-creation-as-login-time.patch` | `patches/frameworks-base/0025-switch-leaves-no-user-record-time.patch` |
+| `patches/frameworks-base/0035-kept-handle-at-surface-position.patch` | `patches/frameworks-base/0033-keep-gesture-handle-through-switch.patch` |
+| `patches/frameworks-base/0036-keep-return-handle-after-hold.patch` | `patches/frameworks-base/0033-keep-gesture-handle-through-switch.patch` |
+| `patches/frameworks-base/0037-kept-handle-in-overlay-container.patch` | `patches/frameworks-base/0033-keep-gesture-handle-through-switch.patch` |
+| `patches/frameworks-base/0038-hide-keyguard-at-end-of-hold.patch` | `patches/frameworks-base/0006-stage-life-and-keyguard-exit.patch` |
+| `patches/frameworks-base/0041-never-sample-region-without-stop-layer.patch` | - |
+| `patches/frameworks-base/0043-sample-regions-as-upstream.patch` | - |
+| `patches/frameworks-base/0044-hold-only-on-user-switching.patch` | `patches/frameworks-base/0042-systemui-takes-user-change-after-pad-flight.patch` |
+| `patches/frameworks-base/0047-restart-fingerprint-after-refused-finger.patch` | `patches/frameworks-base/0046-fewer-traces-from-finger-and-switch.patch` |
+| `patches/frameworks-base/0054-decoy-can-place-calls.patch` | `patches/frameworks-base/0052-decoy-own-message-store.patch` |
+| `patches/frameworks-base/0059-tighten-decoy-usage-row-checks.patch` | `patches/frameworks-base/0058-usage-stats-takes-decoy-restore.patch` |
+| `patches/frameworks-base/0060-decoy-usage-file-may-end-on-last-use.patch` | `patches/frameworks-base/0058-usage-stats-takes-decoy-restore.patch` |
+| `patches/frameworks-base/0066-app-ops-takes-ops-of-real-call.patch` | `patches/frameworks-base/0062-app-ops-takes-decoy-past-accesses.patch` |
+| `patches/frameworks-base/0069-name-earlier-boot-usage-hook.patch` | `patches/frameworks-base/0057-pending-usage-events-not-future-dated.patch` |
+| `patches/frameworks-base/0072-settings-mirror-removes-decoy-only-key.patch` | `patches/frameworks-base/0003-mirror-settings-and-wallpaper-to-decoy.patch` |
+| `patches/frameworks-base/0090-pass-callback-in-return-route-tests.patch` | `patches/frameworks-base/0001-decoy-user-type-and-routing.patch` |
+| `patches/frameworks-base/0092-job-store-offset-per-store.patch` | `patches/frameworks-base/0081-job-store-single-clock-offset.patch` |
+| `patches/frameworks-base/0101-wake-the-display-for-a-switch.patch` | `patches/frameworks-base/0098-unlock-a-switch-without-a-check.patch` |
+| `patches/frameworks-base/0105-name-the-decision-in-the-slot-comments.patch` | `patches/frameworks-base/0104-keep-the-slot-of-the-duress-dummy.patch` |
+| `patches/frameworks-base/0113-drop-the-pad-flight-mark-with-the-exit.patch` | `patches/frameworks-base/0112-hold-the-user-change-for-the-pad-flight.patch` |
+| `patches/frameworks-base/0123-mark-the-second-factor-screen-as-switched.patch` | `patches/frameworks-base/0108-ask-the-exit-for-the-second-factor-unlock.patch` |
+| `patches/frameworks-base/0132-cancel-the-wait-of-an-earlier-pad-flight.patch` | `patches/frameworks-base/0112-hold-the-user-change-for-the-pad-flight.patch` |
+| `patches/frameworks-base/0148-number-a-new-systemui-apart-from-a-lock.patch` | `patches/frameworks-base/0147-number-the-locks-and-the-switches.patch` |
+| `patches/frameworks-base/0155-take-the-outgoing-user-from-the-tracker.patch` | `patches/frameworks-base/0138-keep-the-exit-pair-in-one-state.patch` |
+| `patches/frameworks-base/0169-name-the-decision-at-a-held-exit.patch` | `patches/frameworks-base/0166-ask-which-switch-an-exit-awaits.patch` |
+| `patches/frameworks-base/0177-lock-nobody-for-a-systemui-that-has-died.patch` | `patches/frameworks-base/0170-count-no-report-of-a-systemui-that-is-gone.patch` |
+| `patches/frameworks-base/0181-answer-a-lock-without-a-lock-screen.patch` | `patches/frameworks-base/0179-answer-a-lock-only-once-it-is-carried-out.patch` |
+| `patches/frameworks-base/0184-let-one-owner-finish-each-exit.patch` | `patches/frameworks-base/0182-finish-an-exit-once-when-its-end-is-first.patch` |
+| `patches/frameworks-base/0190-answer-a-lock-that-trust-has-stopped.patch` | `patches/frameworks-base/0179-answer-a-lock-only-once-it-is-carried-out.patch` |
+| `patches/frameworks-base/0191-know-every-unlock-of-a-switch.patch` | `patches/frameworks-base/0189-open-nobody-for-a-switch-that-a-lock-ended.patch` |
+| `patches/frameworks-base/0196-read-the-boot-of-a-pending-event-file.patch` | `patches/frameworks-base/0057-pending-usage-events-not-future-dated.patch` |
+| `patches/frameworks-base/0201-older-lock-request-ends-no-newer-wait.patch` | `patches/frameworks-base/0179-answer-a-lock-only-once-it-is-carried-out.patch` |
+| `patches/frameworks-base/0202-say-what-a-return-ends.patch` | `patches/frameworks-base/0001-decoy-user-type-and-routing.patch` |
+| `patches/frameworks-base/0206-refuse-a-pin-that-could-not-be-compared.patch` | `patches/frameworks-base/0204-refuse-equal-second-factor-and-decoy-pins.patch` |
+| `patches/frameworks-base/0215-log-no-queued-silent-switch.patch` | `patches/frameworks-base/0001-decoy-user-type-and-routing.patch` |
+| `patches/frameworks-base/0217-give-no-routing-status-command.patch` | `patches/frameworks-base/0001-decoy-user-type-and-routing.patch` |
+| `patches/frameworks-base/0221-count-a-lock-during-a-check-only.patch` | `patches/frameworks-base/0220-open-nobody-after-a-lock-in-a-check.patch` |
+| `patches/frameworks-base/0224-veil-the-type-for-every-shell-user.patch` | `patches/frameworks-base/0212-tell-no-type-of-the-decoy-outside-the-system.patch` |
+| `patches/frameworks-base/0225-answer-the-switcher-as-with-a-secondary.patch` | `patches/frameworks-base/0001-decoy-user-type-and-routing.patch` |
+| `patches/frameworks-base/0226-dump-the-decoy-properties-as-ordinary.patch` | `patches/frameworks-base/0211-show-the-decoy-as-secondary-in-the-user-dump.patch` |
+| `patches/frameworks-base/0229-log-no-silent-switch-in-a-user-build.patch` | `patches/frameworks-base/0001-decoy-user-type-and-routing.patch` |
+| `patches/frameworks-base/0234-report-nobody-present-after-a-lock.patch` | `patches/frameworks-base/0156-give-one-check-one-answer.patch` |
+| `patches/frameworks-base/0250-tell-no-app-of-a-freeze.patch` | `patches/frameworks-base/0249-tell-a-shell-of-no-freeze.patch` |
+| `patches/frameworks-base/0252-read-window-owner-through-getuid.patch` | `patches/frameworks-base/0033-keep-gesture-handle-through-switch.patch` |
+| `patches/frameworks-opt-telephony/0002-unreadable-user-is-decoy-for-messages.patch` | `patches/frameworks-opt-telephony/0001-keep-owner-messages-and-sim-from-decoy.patch` |
+| `patches/packages-apps-deskclock/0002-clock-provider-stays-unexported.patch` | `patches/packages-apps-deskclock/0001-let-system-write-clock-alarms.patch` |
+| `patches/packages-apps-deskclock/0003-export-clock-provider-behind-permission.patch` | `patches/packages-apps-deskclock/0001-let-system-write-clock-alarms.patch` |
+| `patches/packages-apps-settings/0003-second-credential-may-be-password.patch` | `patches/packages-apps-settings/0002-duress-setup-flow-and-screens.patch` |
+| `patches/packages-apps-settings/0004-choose-and-remove-duress-finger.patch` | `patches/packages-apps-settings/0002-duress-setup-flow-and-screens.patch` |
+| `patches/packages-apps-settings/0005-warn-when-decoy-pin-length-differs.patch` | `patches/packages-apps-settings/0002-duress-setup-flow-and-screens.patch` |
+| `patches/packages-apps-settings/0006-seed-decoy-before-pin-and-resume.patch` | `patches/packages-apps-settings/0002-duress-setup-flow-and-screens.patch` |
+| `patches/packages-apps-settings/0010-decoy-person-screen.patch` | `patches/packages-apps-settings/0009-decoy-setup-answers-holder.patch` |
+| `patches/packages-apps-settings/0011-decoy-home-screen.patch` | `patches/packages-apps-settings/0009-decoy-setup-answers-holder.patch` |
+| `patches/packages-apps-settings/0012-decoy-week-screen.patch` | `patches/packages-apps-settings/0009-decoy-setup-answers-holder.patch` |
+| `patches/packages-apps-settings/0013-decoy-people-screen.patch` | `patches/packages-apps-settings/0009-decoy-setup-answers-holder.patch` |
+| `patches/packages-apps-settings/0014-decoy-money-and-phone-screen.patch` | `patches/packages-apps-settings/0009-decoy-setup-answers-holder.patch` |
+| `patches/packages-apps-settings/0015-decoy-who-may-look-screen.patch` | `patches/packages-apps-settings/0009-decoy-setup-answers-holder.patch` |
+| `patches/packages-apps-settings/0016-decoy-app-picker-screen.patch` | `patches/packages-apps-settings/0009-decoy-setup-answers-holder.patch` |
+| `patches/packages-apps-settings/0017-decoy-camera-photo-picker.patch` | `patches/packages-apps-settings/0009-decoy-setup-answers-holder.patch` |
+| `patches/packages-apps-settings/0018-decoy-mailbox-row.patch` | `patches/packages-apps-settings/0009-decoy-setup-answers-holder.patch` |
+| `patches/packages-apps-settings/0020-question-rows-from-answers-holder.patch` | `patches/packages-apps-settings/0009-decoy-setup-answers-holder.patch` |
+| `patches/packages-apps-settings/0023-review-picture-ringtone-layout-counts.patch` | `patches/packages-apps-settings/0022-review-decoy-before-pin.patch` |
+| `patches/packages-apps-settings/0025-ask-credential-after-photo-picker.patch` | `patches/packages-apps-settings/0019-start-decoy-questions-from-setup.patch` |
+| `patches/packages-apps-settings/0027-write-decoy-apps-ringtone-dictionary.patch` | `patches/packages-apps-settings/0026-write-decoy-contacts-calls-calendar.patch` |
+| `patches/packages-apps-settings/0028-write-decoy-alarms-switched-off.patch` | `patches/packages-apps-settings/0026-write-decoy-contacts-calls-calendar.patch` |
+| `patches/packages-apps-settings/0029-write-decoy-sms.patch` | `patches/packages-apps-settings/0026-write-decoy-contacts-calls-calendar.patch` |
+| `patches/packages-apps-settings/0030-write-decoy-group-messages-and-dates.patch` | `patches/packages-apps-settings/0026-write-decoy-contacts-calls-calendar.patch` |
+| `patches/packages-apps-settings/0031-roll-call-log-forward-at-start.patch` | `patches/packages-apps-settings/0026-write-decoy-contacts-calls-calendar.patch` |
+| `patches/packages-apps-settings/0032-decoy-adds-saved-networks-at-first-start.patch` | `patches/packages-apps-settings/0026-write-decoy-contacts-calls-calendar.patch` |
+| `patches/packages-apps-settings/0035-write-chosen-photos-in-camera-shape.patch` | `patches/packages-apps-settings/0026-write-decoy-contacts-calls-calendar.patch` |
+| `patches/packages-apps-settings/0037-make-orientation-test-able-to-fail.patch` | `patches/packages-apps-settings/0036-test-photo-rewrite-segment-checks.patch` |
+| `patches/packages-apps-settings/0038-draw-decoy-screenshots-like-system.patch` | `patches/packages-apps-settings/0026-write-decoy-contacts-calls-calendar.patch` |
+| `patches/packages-apps-settings/0048-call-use-follows-real-call.patch` | `patches/packages-apps-settings/0047-rolled-calls-bring-app-use-and-access.patch` |
+| `patches/packages-apps-settings/0049-test-call-use-per-call-kind.patch` | `patches/packages-apps-settings/0047-rolled-calls-bring-app-use-and-access.patch` |
+| `patches/packages-apps-settings/0051-name-content-generator-build-hook.patch` | `patches/packages-apps-settings/0008-link-decoy-content-generator.patch` |
+| `patches/packages-apps-settings/0052-roll-forward-drops-accesses-before-floor.patch` | `patches/packages-apps-settings/0047-rolled-calls-bring-app-use-and-access.patch` |
+| `patches/packages-apps-settings/0056-finger-dialog-field-and-error-line.patch` | `patches/packages-apps-settings/0002-duress-setup-flow-and-screens.patch` |
+| `patches/packages-apps-settings/0057-finger-field-default-typeface.patch` | `patches/packages-apps-settings/0002-duress-setup-flow-and-screens.patch` |
+| `patches/packages-apps-settings/0059-finger-list-stock-rows.patch` | `patches/packages-apps-settings/0002-duress-setup-flow-and-screens.patch` |
+| `patches/packages-apps-settings/0060-remove-duress-explains-finger.patch` | `patches/packages-apps-settings/0002-duress-setup-flow-and-screens.patch` |
+| `patches/packages-apps-settings/0062-one-line-choice-rows-lose-height.patch` | `patches/packages-apps-settings/0058-setup-lists-pickers-and-labels.patch` |
+| `patches/packages-apps-settings/0070-restore-write-sms-default.patch` | `patches/packages-apps-settings/0064-hold-sms-calendar-permissions-for-seeding.patch` |
+| `patches/packages-apps-settings/0071-keep-picked-app-without-version-name.patch` | `patches/packages-apps-settings/0022-review-decoy-before-pin.patch` |
+| `patches/packages-apps-settings/0072-screenshots-in-persona-language.patch` | `patches/packages-apps-settings/0026-write-decoy-contacts-calls-calendar.patch` |
+| `patches/packages-apps-settings/0075-take-network-country-without-sim.patch` | `patches/packages-apps-settings/0009-decoy-setup-answers-holder.patch` |
+| `patches/packages-apps-settings/0081-keep-credential-through-custom-instance.patch` | `patches/packages-apps-settings/0002-duress-setup-flow-and-screens.patch` |
+| `patches/packages-modules-appsearch/0003-persist-no-index-job-of-a-removed-user.patch` | `patches/packages-modules-appsearch/0001-indexer-jobs-not-persisted.patch` |
+| `patches/packages-modules-wifi/0002-read-decoy-type-with-is-user-of-type.patch` | `patches/packages-modules-wifi/0001-keep-owner-wifi-running-at-switch.patch` |
+| `patches/packages-modules-wifi/0005-decoy-network-by-creator.patch` | `patches/packages-modules-wifi/0004-keep-owner-networks-from-decoy.patch` |
+| `patches/packages-modules-wifi/0007-log-unreadable-type-on-debug-only.patch` | `patches/packages-modules-wifi/0004-keep-owner-networks-from-decoy.patch` |
+| `patches/packages-modules-wifi/0009-wifi-build-properties-for-log-names.patch` | `patches/packages-modules-wifi/0004-keep-owner-networks-from-decoy.patch` |
+| `patches/packages-services-telecomm/0003-log-unreadable-user-on-debug-only.patch` | `patches/packages-services-telecomm/0002-decoy-calls-stay-in-own-log.patch` |
+| `patches/packages-services-telecomm/0005-build-type-where-no-debuggable-field.patch` | `patches/packages-services-telecomm/0002-decoy-calls-stay-in-own-log.patch` |
+| `patches/packages-services-telephony/0004-name-ussd-decoy-hook.patch` | `patches/packages-services-telephony/0001-no-ussd-for-decoy.patch` |

@@ -1,4 +1,4 @@
-From b396cb020bf23dde58cf0c14f86ca3cb4deb65c4 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 23 Dec 2026 04:35:37 +0100
 Subject: [PATCH] security: tell no app the secure user id of another user
@@ -8,13 +8,15 @@ getSecureUserId had no caller test: any app read a non-zero value for a Private 
 
 Consumers: GateKeeper.getSecureUserId of an app asks its own user; LockSettingsService, BiometricService and Settings ask as the system.
 Same pattern: enroll, verify, clearSecureUserId and reportDeviceSetupComplete demand the keyguard permission already.
+
+Patch-File: privacy/private-space/0001-tell-no-app-another-users-secure-id
 ---
  gatekeeperd/Android.bp      |  2 ++
  gatekeeperd/gatekeeperd.cpp | 14 ++++++++++++++
  2 files changed, 16 insertions(+)
 
 diff --git a/gatekeeperd/Android.bp b/gatekeeperd/Android.bp
-index f37bb81..dd341cd 100644
+index f37bb81e2b18fd25cb8258ff4721dca18a61c91f..dd341cd5dc2211da765df99d6e97b2cd94e2434d 100644
 --- a/gatekeeperd/Android.bp
 +++ b/gatekeeperd/Android.bp
 @@ -41,6 +41,8 @@ cc_defaults {
@@ -27,7 +29,7 @@ index f37bb81..dd341cd 100644
          "libhidlbase",
          "android.hardware.gatekeeper-V1-ndk",
 diff --git a/gatekeeperd/gatekeeperd.cpp b/gatekeeperd/gatekeeperd.cpp
-index 7cea053..5fb15c9 100644
+index 7cea05313661778fa8f3993d7ac9333d791b8e13..5fb15c9cf92565d0d5d3434b3cc8678400de4e47 100644
 --- a/gatekeeperd/gatekeeperd.cpp
 +++ b/gatekeeperd/gatekeeperd.cpp
 @@ -30,10 +30,12 @@
@@ -62,6 +64,3 @@ index 7cea053..5fb15c9 100644
      *sid = read_sid(userId);
      return Status::ok();
  }
--- 
-2.47.3
-

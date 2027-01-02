@@ -1,4 +1,4 @@
-From 294b71fbc99185c3b7ebf3f0ce00aea973bfc703 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 11 Oct 2026 03:48:58 +0200
 Subject: [PATCH] wm: tell no app that the user took a screenshot
@@ -7,15 +7,17 @@ Upstream notifies the Activity.ScreenCaptureCallback of every visible
 activity that registered one, and SystemUI then shows the user which apps
 were told. Nothing is notified now and the empty list makes SystemUI show
 no notice. FLAG_SECURE is unaffected.
+
+Patch-File: privacy/screenshot-detection/0001-no-screenshot-notice-to-apps
 ---
  .../com/android/server/wm/WindowManagerService.java    | 10 ++++++++++
  1 file changed, 10 insertions(+)
 
 diff --git a/services/core/java/com/android/server/wm/WindowManagerService.java b/services/core/java/com/android/server/wm/WindowManagerService.java
-index 13fc8538688a..48211f73e218 100644
+index bf32835f05a6834f13ceeb247b2b974ff31a2a02..ea38ebdb3b15c8341884a126a66ee2da3339b0a0 100644
 --- a/services/core/java/com/android/server/wm/WindowManagerService.java
 +++ b/services/core/java/com/android/server/wm/WindowManagerService.java
-@@ -11164,6 +11164,9 @@ public class WindowManagerService extends IWindowManager.Stub
+@@ -11752,6 +11752,9 @@ public class WindowManagerService extends IWindowManager.Stub
      }
  
  
@@ -25,7 +27,7 @@ index 13fc8538688a..48211f73e218 100644
      /**
       * Must be called when a screenshot is taken via hardware chord.
       *
-@@ -11177,6 +11180,13 @@ public class WindowManagerService extends IWindowManager.Stub
+@@ -11765,6 +11768,13 @@ public class WindowManagerService extends IWindowManager.Stub
                  "notifyScreenshotListeners()")) {
              throw new SecurityException("Requires STATUS_BAR_SERVICE permission");
          }
@@ -39,6 +41,3 @@ index 13fc8538688a..48211f73e218 100644
          synchronized (mGlobalLock) {
              final DisplayContent displayContent = mRoot.getDisplayContent(displayId);
              if (displayContent == null) {
--- 
-2.39.5
-

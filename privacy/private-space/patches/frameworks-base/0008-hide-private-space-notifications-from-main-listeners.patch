@@ -1,20 +1,21 @@
-From eff59240d2cb0c9f589ace2706892ad8e8139243 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: oblivios <dev@invalid>
 Date: Wed, 16 Dec 2026 19:25:32 +0100
 Subject: [PATCH] hide private space notifications from main listeners
 
 ManagedServiceInfo.isPermittedForProfile asked only the DevicePolicyManager, which allows every listener of a profile without a profile owner, so a third-party listener of the main user received the notifications of an unlocked Private Space. A listener that is neither a system service nor SystemUI now gets nothing of a Private Space of another user. The decision is PrivateSpaceListenerGate.
+
+Patch-File: privacy/private-space/0008-hide-private-space-notifications-from-main-listeners
 ---
  .../server/notification/ManagedServices.java  | 15 +++++++++
  .../PrivateSpaceListenerGate.java             | 32 +++++++++++++++++++
  2 files changed, 47 insertions(+)
- create mode 100644 services/core/java/com/android/server/notification/PrivateSpaceListenerGate.java
 
 diff --git a/services/core/java/com/android/server/notification/ManagedServices.java b/services/core/java/com/android/server/notification/ManagedServices.java
-index 5029e77..2ceab1d 100644
+index 5e2172d18e30efcc233c4ee4ec7ae9d94956524d..fef061087ba55921f58c761c662ed5374e75f8e0 100644
 --- a/services/core/java/com/android/server/notification/ManagedServices.java
 +++ b/services/core/java/com/android/server/notification/ManagedServices.java
-@@ -2350,6 +2350,12 @@ abstract public class ManagedServices {
+@@ -2441,6 +2441,12 @@ abstract public class ManagedServices {
           * from receiving events from the profile.
           */
          public boolean isPermittedForProfile(int userId) {
@@ -27,7 +28,7 @@ index 5029e77..2ceab1d 100644
              if (!mUserProfiles.isProfileUser(userId, mContext)) {
                  return true;
              }
-@@ -2458,6 +2464,15 @@ abstract public class ManagedServices {
+@@ -2549,6 +2555,15 @@ abstract public class ManagedServices {
              }
          }
  
@@ -45,7 +46,7 @@ index 5029e77..2ceab1d 100644
                  UserInfo user = mCurrentProfiles.get(userId);
 diff --git a/services/core/java/com/android/server/notification/PrivateSpaceListenerGate.java b/services/core/java/com/android/server/notification/PrivateSpaceListenerGate.java
 new file mode 100644
-index 0000000..4549e1d
+index 0000000000000000000000000000000000000000..4549e1d7451b3d8bc80c047e690556c577d12808
 --- /dev/null
 +++ b/services/core/java/com/android/server/notification/PrivateSpaceListenerGate.java
 @@ -0,0 +1,32 @@
@@ -81,6 +82,3 @@ index 0000000..4549e1d
 +                && !listenerIsSystemUi;
 +    }
 +}
--- 
-2.47.3
-

@@ -1,8 +1,9 @@
-From 4c91324c6d66cfb91c7b373ad625b6d5b4391cc6 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: oblivios <dev@invalid>
 Date: Wed, 16 Dec 2026 19:58:07 +0100
 Subject: [PATCH] hide private space windows from main accessibility
 
+Patch-File: privacy/private-space/0011-hide-private-space-windows-from-main-accessibility
 ---
  ...bstractAccessibilityServiceConnection.java | 59 +++++++++++----
  .../AccessibilitySecurityPolicy.java          | 73 +++++++++++++++++++
@@ -12,10 +13,9 @@ Subject: [PATCH] hide private space windows from main accessibility
  .../server/wm/WindowManagerInternal.java      |  7 ++
  .../server/wm/WindowManagerService.java       | 25 +++++++
  7 files changed, 266 insertions(+), 13 deletions(-)
- create mode 100644 services/accessibility/java/com/android/server/accessibility/PrivateSpaceA11yGate.java
 
 diff --git a/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java b/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
-index d255975c6..0e3ae28e4 100644
+index d255975c660eabcbe9a82e1db29e4eb79c54834a..0e3ae28e4b687dcd99767722bf4a393be9109d35 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
 @@ -597,7 +597,8 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
@@ -114,7 +114,7 @@ index d255975c6..0e3ae28e4 100644
                      callback.sendAttachOverlayResult(
                              AccessibilityService.OVERLAY_RESULT_INVALID, interactionId);
 diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java b/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java
-index ac0872536..139a41557 100644
+index ac0872536c69c86f340209cb447474a8885572be..139a41557797aeed4cb47da4d941ccc0099a83be 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java
 @@ -33,6 +33,7 @@ import android.content.pm.PackageManagerInternal;
@@ -220,7 +220,7 @@ index ac0872536..139a41557 100644
          final long token = Binder.clearCallingIdentity();
          try {
 diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilityWindowManager.java b/services/accessibility/java/com/android/server/accessibility/AccessibilityWindowManager.java
-index c95f63b17..852f106bb 100644
+index c95f63b177c75452699d5cf099bbaf3653c6a975..852f106bb41e6ee9cae4b6fd7cb6c5860f5fa510 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AccessibilityWindowManager.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AccessibilityWindowManager.java
 @@ -156,6 +156,13 @@ public class AccessibilityWindowManager {
@@ -329,7 +329,7 @@ index c95f63b17..852f106bb 100644
          if (!isTrackingWindowsLocked() && windowId >= 0) {
 diff --git a/services/accessibility/java/com/android/server/accessibility/PrivateSpaceA11yGate.java b/services/accessibility/java/com/android/server/accessibility/PrivateSpaceA11yGate.java
 new file mode 100644
-index 000000000..9a81fa0ae
+index 0000000000000000000000000000000000000000..9a81fa0ae8457f27aa2c3a6b25b432edbb05794a
 --- /dev/null
 +++ b/services/accessibility/java/com/android/server/accessibility/PrivateSpaceA11yGate.java
 @@ -0,0 +1,37 @@
@@ -371,7 +371,7 @@ index 000000000..9a81fa0ae
 +    }
 +}
 diff --git a/services/core/java/com/android/server/notification/NotificationAttentionHelper.java b/services/core/java/com/android/server/notification/NotificationAttentionHelper.java
-index 04adc98f4..41f6a7f42 100644
+index 04adc98f4de8daf7de61257fba43ac55b649b83f..41f6a7f42c31cf45ac679383d06550c023cca3d6 100644
 --- a/services/core/java/com/android/server/notification/NotificationAttentionHelper.java
 +++ b/services/core/java/com/android/server/notification/NotificationAttentionHelper.java
 @@ -53,6 +53,7 @@ import android.content.IntentFilter;
@@ -419,7 +419,7 @@ index 04adc98f4..41f6a7f42 100644
          final CharSequence packageName = record.getSbn().getPackageName();
          final AccessibilityEvent event =
 diff --git a/services/core/java/com/android/server/wm/WindowManagerInternal.java b/services/core/java/com/android/server/wm/WindowManagerInternal.java
-index 8d7be20ed..4b52d9e63 100644
+index 8d7be20edd254dfa18354bc2862493e5af5149d3..4b52d9e630ce305d88069576fa179513707cbf82 100644
 --- a/services/core/java/com/android/server/wm/WindowManagerInternal.java
 +++ b/services/core/java/com/android/server/wm/WindowManagerInternal.java
 @@ -1212,6 +1212,13 @@ public abstract class WindowManagerInternal {
@@ -437,7 +437,7 @@ index 8d7be20ed..4b52d9e63 100644
       * Device has a software navigation bar (separate from the status bar) on specific display.
       *
 diff --git a/services/core/java/com/android/server/wm/WindowManagerService.java b/services/core/java/com/android/server/wm/WindowManagerService.java
-index 2313c2ffc..38d75828c 100644
+index 2313c2ffc5bf8ad7fd982f46ace608632ad91892..38d75828cc813570eea1b36a00732bf1add490f0 100644
 --- a/services/core/java/com/android/server/wm/WindowManagerService.java
 +++ b/services/core/java/com/android/server/wm/WindowManagerService.java
 @@ -354,6 +354,7 @@ import com.android.internal.protolog.WmProtoLogGroups;
@@ -479,6 +479,3 @@ index 2313c2ffc..38d75828c 100644
          @Override
          public boolean hasNavigationBar(int displayId) {
              return WindowManagerService.this.hasNavigationBar(displayId);
--- 
-2.47.3
-

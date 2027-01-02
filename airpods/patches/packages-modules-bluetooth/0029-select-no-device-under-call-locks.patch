@@ -1,4 +1,4 @@
-From 567d2453183eb2a9d27d301a8b7b5e389ac05552 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: rebase <rebase@invalid>
 Date: Wed, 30 Dec 2026 21:41:35 +0100
 Subject: [PATCH] fix: select no device under the locks of call control
@@ -8,15 +8,17 @@ Consumers: TbsGeneric is the only receiver of the posted request; TbsGattTest wa
 Same pattern: the other callers of AdapterService.setActiveDevice hold no lock.
 Doors: accept and originate, direct and after an authorization.
 States: a call that ends before its request leaves the device selected and the request refused.
+
+Patch-File: airpods/0029-select-no-device-under-call-locks
 ---
- .../btservice/ActiveDeviceManager.java        |  7 ++--
- .../com/android/bluetooth/tbs/TbsGatt.java    |  7 ++--
- .../com/android/bluetooth/tbs/TbsGeneric.java | 34 +++++++++++++++----
- .../android/bluetooth/tbs/TbsGattTest.java    |  3 +-
- 4 files changed, 38 insertions(+), 13 deletions(-)
+ .../btservice/ActiveDeviceManager.java        |  7 +++---
+ .../com/android/bluetooth/tbs/TbsGatt.java    |  7 ++++--
+ .../com/android/bluetooth/tbs/TbsGeneric.java | 22 +++++++++++++------
+ .../android/bluetooth/tbs/TbsGattTest.java    |  3 ++-
+ 4 files changed, 26 insertions(+), 13 deletions(-)
 
 diff --git a/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java b/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
-index c8c5911..196e3f2 100644
+index c8c5911f19659c744ffc18b9ae4e0714943ecc9e..196e3f22da70b9f921fb4d70eb1bf855a47174be 100644
 --- a/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
 +++ b/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
 @@ -129,9 +129,10 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
@@ -34,7 +36,7 @@ index c8c5911..196e3f2 100644
      // Restores waiting for mAirPodsDuckLock: a fade down in progress stops for them.
      private final java.util.concurrent.atomic.AtomicInteger mAirPodsRestoreWaiting =
 diff --git a/android/app/src/com/android/bluetooth/tbs/TbsGatt.java b/android/app/src/com/android/bluetooth/tbs/TbsGatt.java
-index a276bbb..0996d5d 100644
+index a276bbb82ea6a921b1324ec12f0304eed9fe3ffc..0996d5d2e59172c444ead79c540ae4f045e7a62e 100644
 --- a/android/app/src/com/android/bluetooth/tbs/TbsGatt.java
 +++ b/android/app/src/com/android/bluetooth/tbs/TbsGatt.java
 @@ -627,8 +627,11 @@ public class TbsGatt {
@@ -52,7 +54,7 @@ index a276bbb..0996d5d 100644
  
          void setResult(
 diff --git a/android/app/src/com/android/bluetooth/tbs/TbsGeneric.java b/android/app/src/com/android/bluetooth/tbs/TbsGeneric.java
-index 3d37b7a..4399014 100644
+index 3d37b7ad2aefa12bf65ea5dfd25df557c5fca059..fdac1e2a8c2e02a48f4a577bc9a28bb97768f67f 100644
 --- a/android/app/src/com/android/bluetooth/tbs/TbsGeneric.java
 +++ b/android/app/src/com/android/bluetooth/tbs/TbsGeneric.java
 @@ -731,7 +731,6 @@ public class TbsGeneric {
@@ -63,22 +65,19 @@ index 3d37b7a..4399014 100644
          return TbsGatt.CALL_CONTROL_POINT_RESULT_SUCCESS;
      }
  
-@@ -759,6 +758,14 @@ public class TbsGeneric {
+@@ -759,6 +758,11 @@ public class TbsGeneric {
                  @Override
                  public void onCallControlPointRequest(
                          BluetoothDevice device, int opcode, byte[] args) {
 +                    // ObliviOS (ADR-372): the device is selected outside this lock. A selection
 +                    // waits for the locks of ActiveDeviceManager, and under those the headset or
-+                    // LE audio profile calls into this class (REB-212).
-+                    if (opcode == TbsGatt.CALL_CONTROL_POINT_OPCODE_ACCEPT
-+                            && mayAccept(device, args)) {
-+                        setActiveLeDevice(device);
-+                    }
-+                    boolean originated = false;
++                    // LE audio profile calls into this class (REB-212). It follows the judgment,
++                    // so a refused request selects nothing (REB-228).
++                    boolean selects = false;
                      synchronized (TbsGeneric.this) {
                          Log.d(
                                  TAG,
-@@ -823,7 +830,6 @@ public class TbsGeneric {
+@@ -823,7 +827,6 @@ public class TbsGeneric {
                                  int requestId = mLastRequestIdAssigned + 1;
                                  Request request = new Request(device, callId, opcode, callIndex);
                                  if (opcode == TbsGatt.CALL_CONTROL_POINT_OPCODE_ACCEPT) {
@@ -86,15 +85,7 @@ index 3d37b7a..4399014 100644
                                      bearer.callback.onAcceptCall(requestId, callId);
                                  } else if (opcode == TbsGatt.CALL_CONTROL_POINT_OPCODE_TERMINATE) {
                                      bearer.callback.onTerminateCall(requestId, callId);
-@@ -867,6 +873,7 @@ public class TbsGeneric {
- 
-                             case TbsGatt.CALL_CONTROL_POINT_OPCODE_ORIGINATE -> {
-                                 result = processOriginateCall(device, new String(args));
-+                                originated = result == TbsGatt.CALL_CONTROL_POINT_RESULT_SUCCESS;
-                             }
- 
-                             case TbsGatt.CALL_CONTROL_POINT_OPCODE_JOIN -> {
-@@ -933,16 +940,29 @@ public class TbsGeneric {
+@@ -933,12 +936,17 @@ public class TbsGeneric {
                              }
                          }
  
@@ -104,33 +95,21 @@ index 3d37b7a..4399014 100644
 +                        // on success, wait for the request completion from application
 +                        if (result != TbsGatt.CALL_CONTROL_POINT_RESULT_SUCCESS) {
 +                            mTbsGatt.setCallControlPointResult(device, opcode, 0, result);
++                        } else {
++                            selects =
++                                    opcode == TbsGatt.CALL_CONTROL_POINT_OPCODE_ACCEPT
++                                            || opcode == TbsGatt.CALL_CONTROL_POINT_OPCODE_ORIGINATE;
                          }
 -
 -                        mTbsGatt.setCallControlPointResult(device, opcode, 0, result);
 +                    }
-+                    if (originated) {
++                    if (selects) {
 +                        setActiveLeDevice(device);
                      }
                  }
              };
- 
-+    /** Whether a request to accept a call passes the checks of the request itself. */
-+    private synchronized boolean mayAccept(BluetoothDevice device, byte[] args) {
-+        if (!mIsInitialized || args.length == 0 || shouldBlockTbsForBroadcastReceiver(device)) {
-+            return false;
-+        }
-+        TbsCall call = mCurrentCallsList.get((int) args[0]);
-+        return call != null
-+                && getCallIdByIndex(args[0]) != null
-+                && isCallStateTransitionValid(
-+                        call.getState(), TbsGatt.CALL_CONTROL_POINT_OPCODE_ACCEPT);
-+    }
-+
-     private static String callControlRequestOpcodeStr(int opcode) {
-         return switch (opcode) {
-             case TbsGatt.CALL_CONTROL_POINT_OPCODE_ACCEPT -> "ACCEPT";
 diff --git a/android/app/tests/unit/src/com/android/bluetooth/tbs/TbsGattTest.java b/android/app/tests/unit/src/com/android/bluetooth/tbs/TbsGattTest.java
-index 5014108..ea116c6 100644
+index 50141085e614983892840ab34f655d30a723021f..ea116c6621b7c9e9dbb14c4db7e20e3951696675 100644
 --- a/android/app/tests/unit/src/com/android/bluetooth/tbs/TbsGattTest.java
 +++ b/android/app/tests/unit/src/com/android/bluetooth/tbs/TbsGattTest.java
 @@ -32,6 +32,7 @@ import static org.mockito.Mockito.after;
@@ -150,6 +129,3 @@ index 5014108..ea116c6 100644
                  .onCallControlPointRequest(eq(mFirstDevice), eq(0x00), aryEq(new byte[] {0x0A}));
      }
  
--- 
-2.47.3
-

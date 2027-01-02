@@ -1,10 +1,11 @@
-From 86559e19f1c7fd23d0eca605717da90ff5eb2055 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 17 Dec 2026 13:42:52 +0100
 Subject: [PATCH] app-profiles: harden uninstall, perms, Contacts flow,
  accounts/chooser, overview, validation, lifecycle, and Dutch badge arrays
  (AP-06, AP-08, AP-12..16)
 
+Patch-File: privacy/app-profiles/0008-audit-fixes-uninstall-perms-contacts-lifecycle-nl
 ---
  AndroidManifest.xml                           | 18 ++--
  res/values-nl/strings_app_profiles.xml        | 32 ++++++-
@@ -23,13 +24,12 @@ Subject: [PATCH] app-profiles: harden uninstall, perms, Contacts flow,
  .../spa/app/appinfo/AppProfilesPreference.kt  | 23 ++++-
  .../spa/app/appinfo/AppUninstallButton.kt     | 77 +++++++++++++---
  16 files changed, 485 insertions(+), 72 deletions(-)
- create mode 100644 src/com/android/settings/appprofiles/AppProfilesPreferenceController.java
 
 diff --git a/AndroidManifest.xml b/AndroidManifest.xml
-index 638ce14..14a74bd 100644
+index 1be325f7ac8584dbfe773b447c980eec38acc09c..7b1feaca64f2b373b0de4256dafb148519650739 100644
 --- a/AndroidManifest.xml
 +++ b/AndroidManifest.xml
-@@ -6514,32 +6514,34 @@
+@@ -6932,32 +6932,34 @@
              android:theme="@style/Theme.AppProfiles.Setup"
              android:exported="false" />
  
@@ -73,7 +73,7 @@ index 638ce14..14a74bd 100644
      </application>
  </manifest>
 diff --git a/res/values-nl/strings_app_profiles.xml b/res/values-nl/strings_app_profiles.xml
-index b8069a2..508f79f 100644
+index b8069a283c84806a54284933ea6f2337bc69d9f1..508f79f645b2e42fc50e48162a91ec6fa3720a5f 100644
 --- a/res/values-nl/strings_app_profiles.xml
 +++ b/res/values-nl/strings_app_profiles.xml
 @@ -31,6 +31,7 @@
@@ -137,7 +137,7 @@ index b8069a2..508f79f 100644
      <string name="app_profile_error_install">De app kon niet in het profiel worden geïnstalleerd.</string>
      <string name="app_profile_edit_title">Naam en badge bewerken</string>
 diff --git a/res/values/strings_app_profiles.xml b/res/values/strings_app_profiles.xml
-index 9f1fd66..226b834 100644
+index 9f1fd66e4a157e06f2adb6e3a65ba4525b644f39..226b834c567327c6c30c620f46a95c517933d295 100644
 --- a/res/values/strings_app_profiles.xml
 +++ b/res/values/strings_app_profiles.xml
 @@ -38,6 +38,7 @@
@@ -175,7 +175,7 @@ index 9f1fd66..226b834 100644
      <string name="app_profile_error_install">The app could not be installed in the profile.</string>
  
 diff --git a/res/xml/apps.xml b/res/xml/apps.xml
-index 8233a1f..0c72f25 100644
+index 8233a1f8a728835a452943b250e2f1bb34b63fe7..0c72f25387baab283e35d54f4f8a8ae36b6b5ab4 100644
 --- a/res/xml/apps.xml
 +++ b/res/xml/apps.xml
 @@ -75,6 +75,13 @@
@@ -193,7 +193,7 @@ index 8233a1f..0c72f25 100644
          android:key="dashboard_tile_placeholder"
          android:order="10"/>
 diff --git a/src/com/android/settings/accounts/AccountPreferenceController.java b/src/com/android/settings/accounts/AccountPreferenceController.java
-index ee8825c..bf76afa 100644
+index ee8825c6a4c9dba3b7bd3788c859c97d93fb93ad..bf76afad3834be66b9934feddd4ddd8a3e847dea 100644
 --- a/src/com/android/settings/accounts/AccountPreferenceController.java
 +++ b/src/com/android/settings/accounts/AccountPreferenceController.java
 @@ -345,8 +345,9 @@ public class AccountPreferenceController extends AbstractPreferenceController
@@ -227,7 +227,7 @@ index ee8825c..bf76afa 100644
                  mHelper.enforceRestrictionOnPreference(profileData.addAccountPreference,
                          DISALLOW_MODIFY_ACCOUNTS, userInfo.id);
 diff --git a/src/com/android/settings/appprofiles/AddAppProfileActivity.java b/src/com/android/settings/appprofiles/AddAppProfileActivity.java
-index 0ee756a..97848f7 100644
+index 0ee756a02fa8fa4690eaf0e751dfc2d381be2712..97848f778f9d163eb908e83400f64400e46f7027 100644
 --- a/src/com/android/settings/appprofiles/AddAppProfileActivity.java
 +++ b/src/com/android/settings/appprofiles/AddAppProfileActivity.java
 @@ -10,6 +10,7 @@ import android.content.Context;
@@ -390,7 +390,7 @@ index 0ee756a..97848f7 100644
  
          @Override
 diff --git a/src/com/android/settings/appprofiles/AppProfileDraft.java b/src/com/android/settings/appprofiles/AppProfileDraft.java
-index c8e2f9a..90c290f 100644
+index c8e2f9a73e9a1bd664a824694ae03ce762c66307..90c290f42d777003ae65f35d61ba671ae16e84dc 100644
 --- a/src/com/android/settings/appprofiles/AppProfileDraft.java
 +++ b/src/com/android/settings/appprofiles/AppProfileDraft.java
 @@ -45,7 +45,11 @@ final class AppProfileDraft {
@@ -407,7 +407,7 @@ index c8e2f9a..90c290f 100644
  
      boolean labelTooLong() {
 diff --git a/src/com/android/settings/appprofiles/AppProfiles.java b/src/com/android/settings/appprofiles/AppProfiles.java
-index 7ceeeb4..6df4865 100644
+index 7ceeeb4723666a6ab932da4e8ddc42f3b3bd42a7..6df4865846e0e7b321b8d27b8acc1c8b4000d201 100644
 --- a/src/com/android/settings/appprofiles/AppProfiles.java
 +++ b/src/com/android/settings/appprofiles/AppProfiles.java
 @@ -8,6 +8,7 @@ import android.app.appprofiles.AppProfileInfo;
@@ -512,7 +512,7 @@ index 7ceeeb4..6df4865 100644
                  return R.string.app_profile_error_play;
              }
 diff --git a/src/com/android/settings/appprofiles/AppProfilesOverviewActivity.java b/src/com/android/settings/appprofiles/AppProfilesOverviewActivity.java
-index eef1c38..d0eeca9 100644
+index eef1c384f92c36ca9b4803b8f09bb46d0b7cd305..d0eeca9a07277fedd6351c13e9e4152bd8999d60 100644
 --- a/src/com/android/settings/appprofiles/AppProfilesOverviewActivity.java
 +++ b/src/com/android/settings/appprofiles/AppProfilesOverviewActivity.java
 @@ -33,9 +33,11 @@ import com.android.settings.spa.app.appinfo.AppInfoSettingsProvider;
@@ -630,7 +630,7 @@ index eef1c38..d0eeca9 100644
              }
 diff --git a/src/com/android/settings/appprofiles/AppProfilesPreferenceController.java b/src/com/android/settings/appprofiles/AppProfilesPreferenceController.java
 new file mode 100644
-index 0000000..86e00f6
+index 0000000000000000000000000000000000000000..86e00f62f2c4823b6a077811ee8d3474634cfc5a
 --- /dev/null
 +++ b/src/com/android/settings/appprofiles/AppProfilesPreferenceController.java
 @@ -0,0 +1,37 @@
@@ -672,7 +672,7 @@ index 0000000..86e00f6
 +    }
 +}
 diff --git a/src/com/android/settings/appprofiles/DeleteAppProfileActivity.java b/src/com/android/settings/appprofiles/DeleteAppProfileActivity.java
-index 16c96a1..27214bb 100644
+index 96f611f3a4e4bfd4fdd5f2eca4e30fbfbd5b3528..91e85833477abac744d3ec2c918672b4fc9202ca 100644
 --- a/src/com/android/settings/appprofiles/DeleteAppProfileActivity.java
 +++ b/src/com/android/settings/appprofiles/DeleteAppProfileActivity.java
 @@ -13,6 +13,8 @@ import android.util.Log;
@@ -684,7 +684,7 @@ index 16c96a1..27214bb 100644
  import androidx.fragment.app.FragmentActivity;
  import androidx.preference.PreferenceCategory;
  import androidx.preference.PreferenceScreen;
-@@ -49,6 +51,14 @@ public class DeleteAppProfileActivity extends FragmentActivity {
+@@ -50,6 +52,14 @@ public class DeleteAppProfileActivity extends FragmentActivity {
          } catch (PackageManager.NameNotFoundException e) {
              mAppLabel = p.packageName;
          }
@@ -699,7 +699,7 @@ index 16c96a1..27214bb 100644
          if (savedInstanceState == null) {
              getSupportFragmentManager().beginTransaction()
                      .replace(android.R.id.content, new ConfirmFragment()).commit();
-@@ -63,11 +73,18 @@ public class DeleteAppProfileActivity extends FragmentActivity {
+@@ -64,11 +74,18 @@ public class DeleteAppProfileActivity extends FragmentActivity {
          return AppProfiles.badgedLabel(this, mAppLabel, mProfileLabel);
      }
  
@@ -718,7 +718,7 @@ index 16c96a1..27214bb 100644
          new Thread(() -> {
              boolean ok = false;
              try {
-@@ -82,15 +99,26 @@ public class DeleteAppProfileActivity extends FragmentActivity {
+@@ -83,15 +100,26 @@ public class DeleteAppProfileActivity extends FragmentActivity {
              final boolean deleted = ok;
              runOnUiThread(() -> {
                  mDeleting = false;
@@ -745,7 +745,7 @@ index 16c96a1..27214bb 100644
      /** The confirmation: what is erased, what stays, and a bar with Cancel and Delete profile. */
      public static final class ConfirmFragment extends AppProfileSetupFragment {
          @Override
-@@ -114,7 +142,12 @@ public class DeleteAppProfileActivity extends FragmentActivity {
+@@ -115,7 +143,12 @@ public class DeleteAppProfileActivity extends FragmentActivity {
              header(requireContext().getDrawable(R.drawable.ic_delete_accent),
                      getString(R.string.app_profile_delete_headline, host.badgedLabel()));
              description(getText(R.string.app_profile_delete_intro));
@@ -760,7 +760,7 @@ index 16c96a1..27214bb 100644
      }
  }
 diff --git a/src/com/android/settings/appprofiles/EditAppProfileActivity.java b/src/com/android/settings/appprofiles/EditAppProfileActivity.java
-index d7dbd03..f4accfb 100644
+index 3b1538cac43a36c65799bd194afed66b84ad3a5f..c9a6a5830ec5ebeeb9d2860189b612d658a7f1e9 100644
 --- a/src/com/android/settings/appprofiles/EditAppProfileActivity.java
 +++ b/src/com/android/settings/appprofiles/EditAppProfileActivity.java
 @@ -11,7 +11,9 @@ import android.os.Bundle;
@@ -832,7 +832,7 @@ index d7dbd03..f4accfb 100644
 +    }
  }
 diff --git a/src/com/android/settings/appprofiles/ProfileNameFragment.java b/src/com/android/settings/appprofiles/ProfileNameFragment.java
-index 26d9218..07e5061 100644
+index 26d921861ef4c1243d490d479435c7996a487602..07e50618a846ee9537a4db7f187e595db560fca7 100644
 --- a/src/com/android/settings/appprofiles/ProfileNameFragment.java
 +++ b/src/com/android/settings/appprofiles/ProfileNameFragment.java
 @@ -17,6 +17,7 @@ import android.widget.ImageView;
@@ -973,7 +973,7 @@ index 26d9218..07e5061 100644
                  dot.setShape(GradientDrawable.OVAL);
                  dot.setColor(AppProfiles.color(ctx, color));
 diff --git a/src/com/android/settings/dashboard/profileselector/ProfileSelectDialog.java b/src/com/android/settings/dashboard/profileselector/ProfileSelectDialog.java
-index b276a39..cb184bb 100644
+index b276a39dffd9201b98fdf3990f3221951fb79e40..cb184bb2594035d446c5e3d6793e33e603d990f2 100644
 --- a/src/com/android/settings/dashboard/profileselector/ProfileSelectDialog.java
 +++ b/src/com/android/settings/dashboard/profileselector/ProfileSelectDialog.java
 @@ -185,7 +185,7 @@ public class ProfileSelectDialog extends DialogFragment implements UserAdapter.O
@@ -995,7 +995,7 @@ index b276a39..cb184bb 100644
                  if (DEBUG) {
                      Log.d(TAG, "Delete the user: " + userHandle.getIdentifier());
 diff --git a/src/com/android/settings/spa/app/appinfo/AppProfilesPreference.kt b/src/com/android/settings/spa/app/appinfo/AppProfilesPreference.kt
-index 9a2715d..a53b424 100644
+index 9a2715d9525fea8cd355a03b9ead09f1df62dac8..a53b4247f4b30146712829f7a15ecefbfa79083a 100644
 --- a/src/com/android/settings/spa/app/appinfo/AppProfilesPreference.kt
 +++ b/src/com/android/settings/spa/app/appinfo/AppProfilesPreference.kt
 @@ -22,6 +22,7 @@ import com.android.settings.appprofiles.AppProfiles
@@ -1059,7 +1059,7 @@ index 9a2715d..a53b424 100644
  }
  
 diff --git a/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt b/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt
-index 4290072..0170009 100644
+index 429007241590342c4a3f0f8f728157a26fd68bde..017000906756461cb1b551585a7bc3247d470542 100644
 --- a/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt
 +++ b/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt
 @@ -21,11 +21,17 @@ import android.app.appprofiles.AppProfileInfo
@@ -1187,5 +1187,3 @@ index 4290072..0170009 100644
      private fun isCloneApp(app: ApplicationInfo): Boolean {
          val userInfo = userManager.getUserInfo(UserHandle.getUserId(app.uid))
          return userInfo != null && userInfo.isCloneProfile
--- 
-2.47.3

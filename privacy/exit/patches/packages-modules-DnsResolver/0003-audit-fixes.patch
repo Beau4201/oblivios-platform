@@ -1,4 +1,4 @@
-From 5c1699671efe243d1c3a7aba3776a4d5472a3e73 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Mon, 30 Nov 2026 18:00:18 +0100
 Subject: [PATCH] resolver: fix audit findings C2, C4, H3
@@ -7,6 +7,8 @@ Skips Private DNS for names of the exit mask list unless the mode is strict, so
 that Masked Destinations take the per-uid port-53 path of exitd (C2), never
 caches on TorNet and rejects fake-range answers (C4), and accepts underscores
 in query names (H3).
+
+Patch-File: privacy/exit/0003-audit-fixes
 ---
  ExitMaskList.cpp | 25 +++++++++++++++++++---
  res_cache.cpp    | 55 ++++++++++++++++++++++++++++++++++++++++++++++--
@@ -14,7 +16,7 @@ in query names (H3).
  3 files changed, 96 insertions(+), 8 deletions(-)
 
 diff --git a/ExitMaskList.cpp b/ExitMaskList.cpp
-index 6c44969..a148345 100644
+index 6c449695059dfecd55a6b4d571e288a70f4fe3cd..a1483450c85dcb9bc4d8f800e8226c4a3758718e 100644
 --- a/ExitMaskList.cpp
 +++ b/ExitMaskList.cpp
 @@ -1,6 +1,6 @@
@@ -69,7 +71,7 @@ index 6c44969..a148345 100644
          if (const Row* row = find(rest)) return row->company != 0;
          const size_t dot = rest.find('.');
 diff --git a/res_cache.cpp b/res_cache.cpp
-index bcad926..27741bf 100644
+index bcad926b215f2f0b87abd8cb8c5877346a3ea54d..27741bf70d192ac3ce65077766970da385067316 100644
 --- a/res_cache.cpp
 +++ b/res_cache.cpp
 @@ -1268,8 +1268,47 @@ const android::net::ExitMaskList& exitMaskList() {
@@ -154,7 +156,7 @@ index bcad926..27741bf 100644
      if (cache == nullptr) {
          return -ENONET;
 diff --git a/res_send.cpp b/res_send.cpp
-index 83dec26..afedf92 100644
+index 83dec26b01a48e18975c435157dea8d1ced9310e..afedf92dbaa6372ec09207969f7215b119ce1c12 100644
 --- a/res_send.cpp
 +++ b/res_send.cpp
 @@ -76,6 +76,7 @@
@@ -210,6 +212,3 @@ index 83dec26..afedf92 100644
          bool fallback = false;
          int resplen = res_private_dns_send(statp, kLegacyConfigId,
                                             Slice(const_cast<uint8_t*>(msg.data()), msg.size()),
--- 
-2.47.3
-

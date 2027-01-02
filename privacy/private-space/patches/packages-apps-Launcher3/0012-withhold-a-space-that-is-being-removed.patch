@@ -14,6 +14,8 @@ Doors: the node, the events and the counts of the list ask the same method.
 Kept: a view that was bound with null stays withheld until it is bound again. The items exist only while the cache knows the profile's apps, so a space that is in use is not bound with null.
 Failures: closed.
 States: a space in use (as before), being removed (withheld), no space (no such item).
+
+Patch-File: privacy/private-space/0012-withhold-a-space-that-is-being-removed
 ---
  .../launcher3/uioverrides/SystemApiWrapper.kt        | 12 +++++++-----
  src/com/android/launcher3/BubbleTextView.java        |  2 +-
@@ -23,7 +25,7 @@ States: a space in use (as before), being removed (withheld), no space (no such 
  5 files changed, 16 insertions(+), 15 deletions(-)
 
 diff --git a/quickstep/src/com/android/launcher3/uioverrides/SystemApiWrapper.kt b/quickstep/src/com/android/launcher3/uioverrides/SystemApiWrapper.kt
-index c662337..6de7247 100644
+index c662337354228f4c0ee0e02777a4b9cbfb59ade2..6de724747758dc491eaacf36f05f9945555708ef 100644
 --- a/quickstep/src/com/android/launcher3/uioverrides/SystemApiWrapper.kt
 +++ b/quickstep/src/com/android/launcher3/uioverrides/SystemApiWrapper.kt
 @@ -71,7 +71,8 @@ open class SystemApiWrapper @Inject constructor(@ApplicationContext context: Con
@@ -72,7 +74,7 @@ index c662337..6de7247 100644
          answers[user]?.let { (answered, withheld) -> if (answered == generation) return withheld }
          val withheld =
 diff --git a/src/com/android/launcher3/BubbleTextView.java b/src/com/android/launcher3/BubbleTextView.java
-index 69b9194..7acd03b 100644
+index 69b9194e7726b633e35085f89893d28725a837fa..7acd03b4d8e9d2db5f40d29bffc40d5301f86ee0 100644
 --- a/src/com/android/launcher3/BubbleTextView.java
 +++ b/src/com/android/launcher3/BubbleTextView.java
 @@ -599,7 +599,7 @@ public class BubbleTextView extends TextView implements ItemInfoUpdateReceiver,
@@ -85,7 +87,7 @@ index 69b9194..7acd03b 100644
          }
          ApiWrapper.INSTANCE.get(getContext()).withholdForProfiles(
 diff --git a/src/com/android/launcher3/allapps/AllAppsGridAdapter.java b/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
-index 2ab2063..dd71daa 100644
+index 2ab2063120af8dc3066376c3dfa45029bfae2293..dd71daad484c144eb6ed19d212c72f4a5ee29841 100644
 --- a/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
 +++ b/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
 @@ -158,7 +158,8 @@ public class AllAppsGridAdapter extends BaseAllAppsAdapter {
@@ -111,7 +113,7 @@ index 2ab2063..dd71daa 100644
          }
  
 diff --git a/src/com/android/launcher3/allapps/PrivateProfileManager.java b/src/com/android/launcher3/allapps/PrivateProfileManager.java
-index f6b5dce..42af49c 100644
+index f6b5dceeca4d19a8cc923ba803f0f0746fdbf146..42af49cb96a0a1eceb166a7bcfde4529bf5999ba 100644
 --- a/src/com/android/launcher3/allapps/PrivateProfileManager.java
 +++ b/src/com/android/launcher3/allapps/PrivateProfileManager.java
 @@ -410,11 +410,8 @@ public class PrivateProfileManager extends UserProfileManager {
@@ -128,7 +130,7 @@ index f6b5dce..42af49c 100644
          if (mOnPSHeaderAdded != null) {
              mUiExecutor.execute(mOnPSHeaderAdded);
 diff --git a/src/com/android/launcher3/util/ApiWrapper.java b/src/com/android/launcher3/util/ApiWrapper.java
-index 101d0f9..df278b7 100644
+index 101d0f95e56f89b9a7cf8f2483e01df60a246539..df278b73e46df080d96ef3e4de445da163eadb17 100644
 --- a/src/com/android/launcher3/util/ApiWrapper.java
 +++ b/src/com/android/launcher3/util/ApiWrapper.java
 @@ -118,6 +118,7 @@ public class ApiWrapper {
@@ -151,6 +153,3 @@ index 101d0f9..df278b7 100644
          return false;
      }
  
--- 
-2.47.3
-

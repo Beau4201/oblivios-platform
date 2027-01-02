@@ -1,4 +1,4 @@
-From 72ad4bf8d7afc234d9e3196e3dcbdee46d41e817 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 23 Dec 2026 04:06:57 +0100
 Subject: [PATCH] security: answer permission questions on a hidden profile as
@@ -13,6 +13,8 @@ Same pattern: the AppOps check, proxy and checkPackage methods and the permissio
 
 The permission checker's interface has no transaction names, so all its
 transactions are marked and each method takes the mark first.
+
+Patch-File: privacy/private-space/0063-answer-permission-questions-as-no-user
 ---
  .../server/am/ActivityManagerService.java     |  21 ++++
  .../server/am/ActivityManagerStructured.java  |  16 +++
@@ -21,10 +23,9 @@ transactions are marked and each method takes the mark first.
  .../com/android/server/pm/RemoteUidQuery.java | 112 ++++++++++++++++++
  .../permission/PermissionManagerService.java  |  41 +++++++
  6 files changed, 226 insertions(+)
- create mode 100644 services/core/java/com/android/server/pm/RemoteUidQuery.java
 
 diff --git a/services/core/java/com/android/server/am/ActivityManagerService.java b/services/core/java/com/android/server/am/ActivityManagerService.java
-index 6afbb9cfe..12bd93374 100644
+index 6afbb9cfe01dec98ceffb014482d07cb3b4c66a7..12bd933747172477deaa0d2bea53855536dfa5ba 100644
 --- a/services/core/java/com/android/server/am/ActivityManagerService.java
 +++ b/services/core/java/com/android/server/am/ActivityManagerService.java
 @@ -572,6 +572,7 @@ import com.android.server.modes.ContextualModeManagerInternal;
@@ -77,7 +78,7 @@ index 6afbb9cfe..12bd93374 100644
          public boolean checkPermission(String permission, int pid, int uid) {
              return ActivityManagerService.this.checkPermission(permission, pid, uid)
 diff --git a/services/core/java/com/android/server/am/ActivityManagerStructured.java b/services/core/java/com/android/server/am/ActivityManagerStructured.java
-index 2c4185f3b..6aa63985e 100644
+index 2c4185f3ba601f8bb8bdc9394dde67965f4008ad..6aa63985e576f537582aeca2de2dcf518101cf50 100644
 --- a/services/core/java/com/android/server/am/ActivityManagerStructured.java
 +++ b/services/core/java/com/android/server/am/ActivityManagerStructured.java
 @@ -23,9 +23,12 @@ import android.app.IActivityManagerStructured;
@@ -114,7 +115,7 @@ index 2c4185f3b..6aa63985e 100644
      public ParcelFileDescriptor openContentUri(String uriString) throws RemoteException {
          return mAm.openContentUri(uriString);
 diff --git a/services/core/java/com/android/server/appop/AppOpsService.java b/services/core/java/com/android/server/appop/AppOpsService.java
-index dad6b5158..b9b27eb52 100644
+index dad6b5158fa5d8ba95c2e1a9e73b862931f08cb1..b9b27eb52471dcfb9f23710912cdac1f963bb248 100644
 --- a/services/core/java/com/android/server/appop/AppOpsService.java
 +++ b/services/core/java/com/android/server/appop/AppOpsService.java
 @@ -125,6 +125,7 @@ import android.os.Handler;
@@ -234,7 +235,7 @@ index dad6b5158..b9b27eb52 100644
          return mCheckOpsDelegateDispatcher.startProxyOperation(clientId, code, attributionSource,
                  startIfModeDefault, shouldCollectAsyncNotedOp, message, shouldCollectMessage,
 diff --git a/services/core/java/com/android/server/pm/PackageManagerService.java b/services/core/java/com/android/server/pm/PackageManagerService.java
-index d346fc9c5..a1cf20902 100644
+index d346fc9c5477d6928eea64d6be9d3044d88d0da9..a1cf20902590c664c4375fde566441716d936aad 100644
 --- a/services/core/java/com/android/server/pm/PackageManagerService.java
 +++ b/services/core/java/com/android/server/pm/PackageManagerService.java
 @@ -7453,6 +7453,11 @@ public class PackageManagerService implements PackageSender, TestUtilityService
@@ -260,7 +261,7 @@ index d346fc9c5..a1cf20902 100644
  
 diff --git a/services/core/java/com/android/server/pm/RemoteUidQuery.java b/services/core/java/com/android/server/pm/RemoteUidQuery.java
 new file mode 100644
-index 000000000..92c5f44ae
+index 0000000000000000000000000000000000000000..92c5f44ae2c2595ed5168761c32f8c083aa41ed0
 --- /dev/null
 +++ b/services/core/java/com/android/server/pm/RemoteUidQuery.java
 @@ -0,0 +1,112 @@
@@ -377,7 +378,7 @@ index 000000000..92c5f44ae
 +    }
 +}
 diff --git a/services/core/java/com/android/server/pm/permission/PermissionManagerService.java b/services/core/java/com/android/server/pm/permission/PermissionManagerService.java
-index 6d89d9e9e..d6a48de86 100644
+index 6d89d9e9e1768651d768700238629f1cd368485e..d6a48de86d42fd44a67da17d8b4913b26b8bb303 100644
 --- a/services/core/java/com/android/server/pm/permission/PermissionManagerService.java
 +++ b/services/core/java/com/android/server/pm/permission/PermissionManagerService.java
 @@ -58,6 +58,7 @@ import android.content.pm.permission.SplitPermissionInfoParcelable;
@@ -481,6 +482,3 @@ index 6d89d9e9e..d6a48de86 100644
              int result = checkOp(mContext, op, mPermissionManagerServiceInternal,
                      new AttributionSource(attributionSource), message, forDataDelivery,
                      startDataDelivery);
--- 
-2.47.3
-

@@ -1,4 +1,4 @@
-From a39caaa998ce0996ebb7e6da9237b50c94f7bb00 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 16:04:01 +0100
 Subject: [PATCH] app-profiles: badge and name a profile in Recents, taskbar
@@ -8,6 +8,8 @@ Running-app icons of Recents, the taskbar and the switcher all come from TaskIco
 
 Consumers: TaskIconCache.getIcon, getIconInBackground and getBitmapInfoInBackground (TasksRepository, TaskbarRecentAppsController, KeyboardQuickSwitchController, SplitWithKeyboardShortcutController) get the badged entry; getBadgedContentDescription has one caller, TaskIconCache.
 Same pattern: notification bubbles draw their own badge and are not changed.
+
+Patch-File: privacy/app-profiles/0004-profile-badge-in-recents-and-taskbar
 ---
  .../com/android/quickstep/TaskIconCache.kt    | 29 ++++++++++++++++---
  .../split/SplitToWorkspaceController.java     |  5 ++--
@@ -15,7 +17,7 @@ Same pattern: notification bubbles draw their own badge and are not changed.
  3 files changed, 41 insertions(+), 11 deletions(-)
 
 diff --git a/quickstep/src/com/android/quickstep/TaskIconCache.kt b/quickstep/src/com/android/quickstep/TaskIconCache.kt
-index f7dd471..8762cf7 100644
+index f7dd47134619d981350a7c27a024049ad81cfa5b..8762cf72fcae5ef55bc563a83d17110b8b22b205 100644
 --- a/quickstep/src/com/android/quickstep/TaskIconCache.kt
 +++ b/quickstep/src/com/android/quickstep/TaskIconCache.kt
 @@ -27,6 +27,7 @@ import androidx.core.graphics.drawable.toDrawable
@@ -103,7 +105,7 @@ index f7dd471..8762cf7 100644
          fun toTaskCacheEntry(context: Context): TaskCacheEntry {
              return TaskCacheEntry(bitmapInfo.newIcon(context), contentDescription, title)
 diff --git a/quickstep/src/com/android/quickstep/split/SplitToWorkspaceController.java b/quickstep/src/com/android/quickstep/split/SplitToWorkspaceController.java
-index 7a29214..bfac252 100644
+index 7a29214970aed04e1c7413c18e52265941c2dceb..bfac252dd2f3ff8acb0a8578edcad8293a2df1c1 100644
 --- a/quickstep/src/com/android/quickstep/split/SplitToWorkspaceController.java
 +++ b/quickstep/src/com/android/quickstep/split/SplitToWorkspaceController.java
 @@ -127,7 +127,8 @@ public class SplitToWorkspaceController {
@@ -126,7 +128,7 @@ index 7a29214..bfac252 100644
              // Prompt the user to select something else by wiggling the instructions view
              mController.getSplitInstructionsView().goBoing();
 diff --git a/quickstep/src/com/android/quickstep/util/IconLabelUtil.kt b/quickstep/src/com/android/quickstep/util/IconLabelUtil.kt
-index a876bca..01f5d07 100644
+index a876bca98205c52de6a366a51e13bea789ea0f80..01f5d0797badb1a0b5f5616f63de449828944640 100644
 --- a/quickstep/src/com/android/quickstep/util/IconLabelUtil.kt
 +++ b/quickstep/src/com/android/quickstep/util/IconLabelUtil.kt
 @@ -20,7 +20,9 @@ import android.app.ActivityManager
@@ -163,6 +165,3 @@ index a876bca..01f5d07 100644
          return if (applicationLabel == taskLabel) badgedApplicationLabel
          else "$badgedApplicationLabel $taskLabel"
      }
--- 
-2.47.3
-

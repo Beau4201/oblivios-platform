@@ -1,8 +1,8 @@
-From 0d08badcbcaa620c01adf626079867dc5f81de8e Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: rebase <rebase@invalid>
 Date: Mon, 28 Dec 2026 22:56:29 +0100
-Subject: [PATCH 165/168] fix: order the answers on the decoy photo by question
- and tell every list (REB-97, REB-98, ADR-472)
+Subject: [PATCH] fix: order the answers on the decoy photo by question and
+ tell every list (REB-97, REB-98, ADR-472)
 
 Two threads may ask MediaProvider at once. The times of an answer and of a failure were compared, so a
 late failure of an older question hid every picture after a newer answer, a failure in the same
@@ -25,13 +25,15 @@ last question then counts as failed, every picture is left out, and the backgrou
 States: an answer to an older question than one that has ended is dropped, also when the newer failed.
 A cancelled search or list is not handed out and not told.
 Tests: FilesAnswersTest (random orders of concurrent questions) and FilesTest on this class, red before.
+
+Patch-File: privacy/tripwire/0069-order-the-answers-by-question
 ---
  .../content/storage/FileSystemProvider.java   |  19 ++
  .../ExternalStorageProvider.java              | 216 ++++++++++--------
  2 files changed, 141 insertions(+), 94 deletions(-)
 
 diff --git a/core/java/com/android/internal/content/storage/FileSystemProvider.java b/core/java/com/android/internal/content/storage/FileSystemProvider.java
-index dbae72cfe..175c5226f 100644
+index dbae72cfe2dbdbdbb1bcca168756d9fb3fa15942..175c5226f7102c2184799578284bf087a561c6f0 100644
 --- a/core/java/com/android/internal/content/storage/FileSystemProvider.java
 +++ b/core/java/com/android/internal/content/storage/FileSystemProvider.java
 @@ -197,6 +197,7 @@ public abstract class FileSystemProvider extends DocumentsProvider {
@@ -96,7 +98,7 @@ index dbae72cfe..175c5226f 100644
              throws FileNotFoundException {
          return false;
 diff --git a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
-index 41491f36e..2cc1350ad 100644
+index 41491f36e128eceadbeb32a59a9284825f9db086..2cc1350adca383397b4a179e6f0a23f583928f7c 100644
 --- a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
 +++ b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
 @@ -88,7 +88,6 @@ import java.util.List;
@@ -387,6 +389,3 @@ index 41491f36e..2cc1350ad 100644
      }
  
      @Override
--- 
-2.47.3
-

@@ -1,4 +1,4 @@
-From 70053bd7b1977f74052cafdf743c4ebd02c1206f Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 1 Jan 2027 07:31:42 +0100
 Subject: [PATCH] fix(app-profiles): hide the added APIs with @Hide
@@ -7,6 +7,8 @@ Upstream 2026122600 hides an API with @Hide and refuses the javadoc tag in the A
 
 Consumers: the API check only; no runtime change.
 Same pattern: this build flagged no other @hide line of this package.
+
+Patch-File: privacy/app-profiles/0101-hide-added-apis-with-the-annotation
 ---
  core/java/android/app/appprofiles/AppProfileInfo.java |  3 ++-
  core/java/android/app/appprofiles/SlotInfo.java       |  3 ++-
@@ -15,7 +17,7 @@ Same pattern: this build flagged no other @hide line of this package.
  4 files changed, 10 insertions(+), 10 deletions(-)
 
 diff --git a/core/java/android/app/appprofiles/AppProfileInfo.java b/core/java/android/app/appprofiles/AppProfileInfo.java
-index 8d48f30..04a45b5 100644
+index 8d48f3045d20f3a97e054e030c2aebea377de84f..04a45b5a6d6d40ff4102692b3a69ce2babae7590 100644
 --- a/core/java/android/app/appprofiles/AppProfileInfo.java
 +++ b/core/java/android/app/appprofiles/AppProfileInfo.java
 @@ -4,14 +4,15 @@
@@ -36,7 +38,7 @@ index 8d48f30..04a45b5 100644
      public final long profileId;
      public final @NonNull String packageName;
 diff --git a/core/java/android/app/appprofiles/SlotInfo.java b/core/java/android/app/appprofiles/SlotInfo.java
-index 4c5210c..9a105c7 100644
+index 4c5210ccc14900b00d62bb48c0bc3cc25fde414a..9a105c71d4f9affa31ad771ff043dcaafebdda42 100644
 --- a/core/java/android/app/appprofiles/SlotInfo.java
 +++ b/core/java/android/app/appprofiles/SlotInfo.java
 @@ -4,14 +4,15 @@
@@ -57,7 +59,7 @@ index 4c5210c..9a105c7 100644
      public final int slotUserId;
      public final boolean gmsEnabled;
 diff --git a/core/java/android/content/pm/UserInfo.java b/core/java/android/content/pm/UserInfo.java
-index 37114ff..560e71f 100644
+index 37114ffbe2d0b1795684bd8c2e4df9cb0052ea6f..560e71f245935f600bf23d9adc33c5222ca2382d 100644
 --- a/core/java/android/content/pm/UserInfo.java
 +++ b/core/java/android/content/pm/UserInfo.java
 @@ -408,8 +408,8 @@ public class UserInfo implements Parcelable {
@@ -81,7 +83,7 @@ index 37114ff..560e71f 100644
          return isCloneProfile() || isAppSlotProfile();
      }
 diff --git a/core/java/android/os/UserManager.java b/core/java/android/os/UserManager.java
-index b62259f..5221413 100644
+index b62259f6c346f1cdf973a0d8d9d77b7b11d580df..5221413e69b091a97184954311ad8727a1425e0b 100644
 --- a/core/java/android/os/UserManager.java
 +++ b/core/java/android/os/UserManager.java
 @@ -224,7 +224,6 @@ public class UserManager {
@@ -142,6 +144,3 @@ index b62259f..5221413 100644
      @RequiresPermission(android.Manifest.permission.MANAGE_USERS)
      public boolean isMainForUiDisplay(@UserIdInt int userId) {
          try {
--- 
-2.47.3
-

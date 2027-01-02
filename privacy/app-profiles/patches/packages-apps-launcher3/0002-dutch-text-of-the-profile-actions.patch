@@ -1,16 +1,16 @@
-From 78f0bbce10dee877a75b479be7d64b23a16b6f5c Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Tue, 15 Dec 2026 17:24:08 +0100
 Subject: [PATCH] app-profiles: Dutch text of the Launcher3 profile actions
 
+Patch-File: privacy/app-profiles/0002-dutch-text-of-the-profile-actions
 ---
  res/values-nl/oblivios_app_profiles.xml | 9 +++++++++
  1 file changed, 9 insertions(+)
- create mode 100644 res/values-nl/oblivios_app_profiles.xml
 
 diff --git a/res/values-nl/oblivios_app_profiles.xml b/res/values-nl/oblivios_app_profiles.xml
 new file mode 100644
-index 0000000..b06acdf
+index 0000000000000000000000000000000000000000..b06acdf55aeb1faad7007b4e20c2d5519244a37f
 --- /dev/null
 +++ b/res/values-nl/oblivios_app_profiles.xml
 @@ -0,0 +1,9 @@
@@ -23,6 +23,3 @@ index 0000000..b06acdf
 +    <string name="app_profile_shortcut_delete">Profiel verwijderen</string>
 +    <string name="app_profile_label_format"><xliff:g id="profile" example="Werk">%2$s</xliff:g> <xliff:g id="app" example="Messenger">%1$s</xliff:g></string>
 +</resources>
--- 
-2.47.3
-

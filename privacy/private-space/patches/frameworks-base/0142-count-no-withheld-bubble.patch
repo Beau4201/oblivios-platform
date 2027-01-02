@@ -1,4 +1,4 @@
-From 80eb2c9504394abb4b2dbfc8067a3d696c3464c5 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: rebase <rebase@invalid>
 Date: Tue, 29 Dec 2026 13:48:29 +0100
 Subject: [PATCH] fix: count and order no withheld bubble for services
@@ -23,6 +23,8 @@ withheld, none withheld, the withheld one first, between and last.
 Open: the gap that a withheld icon leaves in the open row; the overflow icon itself if
 enable_optional_bubble_overflow is ever turned on.
 Tests: none; no build of the shell holds this tree yet.
+
+Patch-File: privacy/private-space/0142-count-no-withheld-bubble
 ---
  .../bubbles/BubbleOverflowContainerView.java  | 33 +++++++++++--
  .../shell/bubbles/BubblePrivateSpaceA11y.java | 45 ++++++++++++++++++
@@ -30,7 +32,7 @@ Tests: none; no build of the shell holds this tree yet.
  3 files changed, 112 insertions(+), 13 deletions(-)
 
 diff --git a/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubbleOverflowContainerView.java b/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubbleOverflowContainerView.java
-index 213c5def5..cba46fe53 100644
+index 213c5def5f22f943afcfa9b316308ffe0d22482a..cba46fe5382209574f4a96f7817724da5e396f1a 100644
 --- a/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubbleOverflowContainerView.java
 +++ b/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubbleOverflowContainerView.java
 @@ -54,7 +54,8 @@ import java.util.function.Consumer;
@@ -108,7 +110,7 @@ index 213c5def5..cba46fe53 100644
                  if (indexToAdd > 0) {
                      mOverflowBubbles.remove(toAdd);
 diff --git a/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubblePrivateSpaceA11y.java b/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubblePrivateSpaceA11y.java
-index fedd63feb..4ea4c74dd 100644
+index fedd63feb7082685a75c1af1743e608466f58dd7..4ea4c74dd611b7c23f7bf6fbe98c8fa138a5983b 100644
 --- a/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubblePrivateSpaceA11y.java
 +++ b/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubblePrivateSpaceA11y.java
 @@ -16,6 +16,7 @@
@@ -194,7 +196,7 @@ index fedd63feb..4ea4c74dd 100644
      }
  }
 diff --git a/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubbleStackView.java b/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubbleStackView.java
-index 17135afec..0043854f3 100644
+index 17135afec22f5db21f80050f5b186b052327333b..0043854f388e43d9e2931bed4f46c975189c89ac 100644
 --- a/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubbleStackView.java
 +++ b/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubbleStackView.java
 @@ -127,7 +127,7 @@ import java.util.stream.Collectors;
@@ -316,6 +318,3 @@ index 17135afec..0043854f3 100644
          }
  
          @Override
--- 
-2.47.3
-

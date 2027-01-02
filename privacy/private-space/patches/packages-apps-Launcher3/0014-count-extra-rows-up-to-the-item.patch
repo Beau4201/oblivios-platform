@@ -13,13 +13,15 @@ Doors: the row of a node, the row count of the list, the indexes of a scroll eve
 Kept: no field.
 Failures: a position of -1 (an item that is going) counts nothing.
 States: no space and a closed one give the same rows; without a space the row of an app in the list by letter is one more than upstream gives, since the bottom view is below it.
+
+Patch-File: privacy/private-space/0014-count-extra-rows-up-to-the-item
 ---
  .../launcher3/allapps/AllAppsGridAdapter.java | 16 ++++++-----
  .../allapps/AlphabeticalAppsListTest.java     | 27 +++++++++++++++++++
  2 files changed, 36 insertions(+), 7 deletions(-)
 
 diff --git a/src/com/android/launcher3/allapps/AllAppsGridAdapter.java b/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
-index 8c94132..9a91c31 100644
+index 8c941327a87a68f335762d1b55b54d75c0ddcfc1..9a91c315bba34ebb48ba01144572bda270fa1e5f 100644
 --- a/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
 +++ b/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
 @@ -23,6 +23,7 @@ import android.view.ViewGroup;
@@ -55,7 +57,7 @@ index 8c94132..9a91c31 100644
                  }
              }
 diff --git a/tests/multivalentTests/src/com/android/launcher3/allapps/AlphabeticalAppsListTest.java b/tests/multivalentTests/src/com/android/launcher3/allapps/AlphabeticalAppsListTest.java
-index 25637cf..c5575fb 100644
+index 25637cf13ba41fd5604ae0ca86e59b5c5369396f..c5575fbc2b6431b0564892aafb536f2b7630e229 100644
 --- a/tests/multivalentTests/src/com/android/launcher3/allapps/AlphabeticalAppsListTest.java
 +++ b/tests/multivalentTests/src/com/android/launcher3/allapps/AlphabeticalAppsListTest.java
 @@ -29,6 +29,7 @@ import static com.android.launcher3.allapps.UserProfileManager.STATE_TRANSITION;
@@ -111,6 +113,3 @@ index 25637cf..c5575fb 100644
      // ObliviOS (ADR-497): else the view keeps the withholding of the list before (PS-REV-121).
      @Test
      public void bottomView_isBoundAgainWhenItsReasonChanges() {
--- 
-2.47.3
-

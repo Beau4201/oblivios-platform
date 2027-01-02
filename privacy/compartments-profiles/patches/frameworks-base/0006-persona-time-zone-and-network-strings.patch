@@ -1,4 +1,4 @@
-From 6bde80700dfa49227d6509c8af35404fe7263ade Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 30 Oct 2026 18:28:52 +0100
 Subject: [PATCH] compartments: time zone and network strings of a persona app
@@ -9,6 +9,8 @@ reads them once into PersonaProcess and TelephonyManager answers with them. The
 service loads the cell data for the operator, and the telephony registry treats
 such an app as one without location access, so no real cell or area reaches it
 through a listener.
+
+Patch-File: privacy/compartments-profiles/0006-persona-time-zone-and-network-strings
 ---
  core/java/android/app/ActivityThread.java     |  13 +++
  .../internal/compartments/PersonaProcess.java |  99 ++++++++++++++++
@@ -19,11 +21,9 @@ through a listener.
  .../CompartmentsPolicyService.java            |  39 ++++++-
  .../android/telephony/TelephonyManager.java   |  15 +++
  8 files changed, 309 insertions(+), 7 deletions(-)
- create mode 100644 core/java/com/android/internal/compartments/PersonaProcess.java
- create mode 100644 services/core/java/com/android/server/compartments/CellSubset.java
 
 diff --git a/core/java/android/app/ActivityThread.java b/core/java/android/app/ActivityThread.java
-index b76e340a7..e473f612d 100644
+index b76e340a73894c687d0fbfb6e92f7cccd6b12076..e473f612dc6487f6ec8ea759c5101fd4c4e38569 100644
 --- a/core/java/android/app/ActivityThread.java
 +++ b/core/java/android/app/ActivityThread.java
 @@ -251,6 +251,7 @@ import com.android.internal.R;
@@ -62,7 +62,7 @@ index b76e340a7..e473f612d 100644
           */
 diff --git a/core/java/com/android/internal/compartments/PersonaProcess.java b/core/java/com/android/internal/compartments/PersonaProcess.java
 new file mode 100644
-index 000000000..fc66dbc22
+index 0000000000000000000000000000000000000000..fc66dbc2202842b2ec5f66719b64f3069a85e131
 --- /dev/null
 +++ b/core/java/com/android/internal/compartments/PersonaProcess.java
 @@ -0,0 +1,99 @@
@@ -166,7 +166,7 @@ index 000000000..fc66dbc22
 +    }
 +}
 diff --git a/services/core/java/com/android/server/TelephonyRegistry.java b/services/core/java/com/android/server/TelephonyRegistry.java
-index 149cdbf06..e61de0dc8 100644
+index 149cdbf06216d24183487a0355a968d5208fd1a8..e61de0dc8450e7f9e02f7c0760937eedbf2d63a1 100644
 --- a/services/core/java/com/android/server/TelephonyRegistry.java
 +++ b/services/core/java/com/android/server/TelephonyRegistry.java
 @@ -118,6 +118,7 @@ import com.android.internal.util.DumpUtils;
@@ -212,7 +212,7 @@ index 149cdbf06..e61de0dc8 100644
          }
          LocationAccessPolicy.LocationPermissionQuery query =
 diff --git a/services/core/java/com/android/server/am/ActivityManagerService.java b/services/core/java/com/android/server/am/ActivityManagerService.java
-index 5c4ad4b54..4b0295398 100644
+index 5c4ad4b5416b12220149ac70fd622383cae01553..4b02953982106b2b1b134b2db5950f444312eec0 100644
 --- a/services/core/java/com/android/server/am/ActivityManagerService.java
 +++ b/services/core/java/com/android/server/am/ActivityManagerService.java
 @@ -500,6 +500,7 @@ import com.android.internal.app.ProcessMap;
@@ -266,7 +266,7 @@ index 5c4ad4b54..4b0295398 100644
                          contentCaptureOptions,
 diff --git a/services/core/java/com/android/server/compartments/CellSubset.java b/services/core/java/com/android/server/compartments/CellSubset.java
 new file mode 100644
-index 000000000..b570e684e
+index 0000000000000000000000000000000000000000..b570e684e90c7eb7a4a7ffd95d0b48f0c1e8d9a7
 --- /dev/null
 +++ b/services/core/java/com/android/server/compartments/CellSubset.java
 @@ -0,0 +1,108 @@
@@ -379,7 +379,7 @@ index 000000000..b570e684e
 +    }
 +}
 diff --git a/services/core/java/com/android/server/compartments/CompartmentsInternal.java b/services/core/java/com/android/server/compartments/CompartmentsInternal.java
-index 85f396bf9..ed9aff312 100644
+index 85f396bf9952424c6b6f57ed5b2ec1b79158c6e8..ed9aff312c5e4af4f4325c556bdbf7b8eec4d894 100644
 --- a/services/core/java/com/android/server/compartments/CompartmentsInternal.java
 +++ b/services/core/java/com/android/server/compartments/CompartmentsInternal.java
 @@ -20,16 +20,20 @@ public interface CompartmentsInternal {
@@ -405,7 +405,7 @@ index 85f396bf9..ed9aff312 100644
          }
      }
 diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
-index 2547da373..357d352ea 100644
+index 2547da373e01140e0d14d772bf59758df04dd66c..357d352ea15ed4e1c6a91a566a23c8cdbe2437cb 100644
 --- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 +++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 @@ -72,6 +72,7 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
@@ -486,7 +486,7 @@ index 2547da373..357d352ea 100644
      }
  
 diff --git a/telephony/java/android/telephony/TelephonyManager.java b/telephony/java/android/telephony/TelephonyManager.java
-index 53153dba6..afb2a584a 100644
+index 53153dba60610e8a04617be058731d0ae10a3d2a..afb2a584a28ec5771ad07404f429a57188971269 100644
 --- a/telephony/java/android/telephony/TelephonyManager.java
 +++ b/telephony/java/android/telephony/TelephonyManager.java
 @@ -122,6 +122,7 @@ import android.util.Pair;
@@ -532,6 +532,3 @@ index 53153dba6..afb2a584a 100644
          try {
              if (slotIndex != SubscriptionManager.DEFAULT_SIM_SLOT_INDEX
                      && !SubscriptionManager.isValidSlotIndex(slotIndex)) {
--- 
-2.47.3
-

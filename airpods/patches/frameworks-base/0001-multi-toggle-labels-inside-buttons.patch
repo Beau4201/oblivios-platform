@@ -1,4 +1,4 @@
-From 0a8bd532338a878fa3a9d3c901d07c6490f4b586 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Thu, 1 Oct 2026 17:34:33 +0200
 Subject: [PATCH] oblivios: let a device-settings provider draw multi-toggle
@@ -23,6 +23,8 @@ At font scale 1.3 "Transparency" was cut to "Transparen..." and at 2.0 to "Trans
 a button in labelInsideButton mode was single-line. It may now use two lines, hyphenate a word
 that is wider than the button, and the buttons of the row take the height of the tallest one so
 the row stays even. Stock icon-only rendering is unchanged.
+
+Patch-File: airpods/0001-multi-toggle-labels-inside-buttons
 ---
  .../widget/SegmentedButtonPreference.kt       | 58 +++++++++++++++++--
  .../devicesettings/DeviceSettingContract.kt   |  7 +++
@@ -32,7 +34,7 @@ the row stays even. Stock icon-only rendering is unchanged.
  5 files changed, 88 insertions(+), 8 deletions(-)
 
 diff --git a/packages/SettingsLib/SegmentedButtonPreference/src/com/android/settingslib/widget/SegmentedButtonPreference.kt b/packages/SettingsLib/SegmentedButtonPreference/src/com/android/settingslib/widget/SegmentedButtonPreference.kt
-index 9e1843eb7..49997d15d 100644
+index 9e1843eb7edc9f8516162d2794948d94cfced256..49997d15d699a3fb5625265d5b56887ebe73fb89 100644
 --- a/packages/SettingsLib/SegmentedButtonPreference/src/com/android/settingslib/widget/SegmentedButtonPreference.kt
 +++ b/packages/SettingsLib/SegmentedButtonPreference/src/com/android/settingslib/widget/SegmentedButtonPreference.kt
 @@ -19,8 +19,10 @@ package com.android.settingslib.widget
@@ -136,7 +138,7 @@ index 9e1843eb7..49997d15d 100644
 +    }
  }
 diff --git a/packages/SettingsLib/src/com/android/settingslib/bluetooth/devicesettings/DeviceSettingContract.kt b/packages/SettingsLib/src/com/android/settingslib/bluetooth/devicesettings/DeviceSettingContract.kt
-index 65adec4a7..8840e0047 100644
+index 65adec4a71a8d36020f28a385cfd85d3b52ce9af..8840e0047b5a982403343df3e3ca88192682fb89 100644
 --- a/packages/SettingsLib/src/com/android/settingslib/bluetooth/devicesettings/DeviceSettingContract.kt
 +++ b/packages/SettingsLib/src/com/android/settingslib/bluetooth/devicesettings/DeviceSettingContract.kt
 @@ -19,4 +19,11 @@ package com.android.settingslib.bluetooth.devicesettings
@@ -152,7 +154,7 @@ index 65adec4a7..8840e0047 100644
 +    const val TOGGLE_LABEL_IN_BUTTON = "TOGGLE_LABEL_IN_BUTTON"
  }
 diff --git a/packages/SettingsLib/src/com/android/settingslib/bluetooth/devicesettings/data/repository/DeviceSettingRepository.kt b/packages/SettingsLib/src/com/android/settingslib/bluetooth/devicesettings/data/repository/DeviceSettingRepository.kt
-index ce2cdbb0a..2ae6e223d 100644
+index ce2cdbb0a5b049e34499a916de4e840bb90fa181..2ae6e223d6a767e33071815172678bd1281b2194 100644
 --- a/packages/SettingsLib/src/com/android/settingslib/bluetooth/devicesettings/data/repository/DeviceSettingRepository.kt
 +++ b/packages/SettingsLib/src/com/android/settingslib/bluetooth/devicesettings/data/repository/DeviceSettingRepository.kt
 @@ -272,7 +272,11 @@ class DeviceSettingRepositoryImpl(
@@ -169,7 +171,7 @@ index ce2cdbb0a..2ae6e223d 100644
      private fun com.android.settingslib.bluetooth.devicesettings.DeviceSettingIcon.toModel():
          DeviceSettingIcon? {
 diff --git a/packages/SettingsLib/src/com/android/settingslib/bluetooth/devicesettings/shared/model/DeviceSettingModel.kt b/packages/SettingsLib/src/com/android/settingslib/bluetooth/devicesettings/shared/model/DeviceSettingModel.kt
-index c657c7bb9..57fde8969 100644
+index c657c7bb9b8ee87efda7280d622328f3ddd5cc83..57fde89690addac4f1b30c91c73729bb770ef596 100644
 --- a/packages/SettingsLib/src/com/android/settingslib/bluetooth/devicesettings/shared/model/DeviceSettingModel.kt
 +++ b/packages/SettingsLib/src/com/android/settingslib/bluetooth/devicesettings/shared/model/DeviceSettingModel.kt
 @@ -86,7 +86,13 @@ sealed interface DeviceSettingModel {
@@ -188,7 +190,7 @@ index c657c7bb9..57fde8969 100644
  /** Models a button in [DeviceSettingModel.BannerPreference]. */
  data class ButtonModel(val label: String, val action: DeviceSettingActionModel?)
 diff --git a/packages/SettingsLib/tests/robotests/src/com/android/settingslib/bluetooth/devicesettings/data/repository/DeviceSettingRepositoryTest.kt b/packages/SettingsLib/tests/robotests/src/com/android/settingslib/bluetooth/devicesettings/data/repository/DeviceSettingRepositoryTest.kt
-index 23c8cb330..cdb9a6975 100644
+index 23c8cb330db66f9abe9471d45929663a01ba6d3d..cdb9a6975dd29d71dc2e8064ff39946651b323c3 100644
 --- a/packages/SettingsLib/tests/robotests/src/com/android/settingslib/bluetooth/devicesettings/data/repository/DeviceSettingRepositoryTest.kt
 +++ b/packages/SettingsLib/tests/robotests/src/com/android/settingslib/bluetooth/devicesettings/data/repository/DeviceSettingRepositoryTest.kt
 @@ -22,6 +22,7 @@ import android.content.Context
@@ -236,6 +238,3 @@ index 23c8cb330..cdb9a6975 100644
                                  .build()
                          )
                          .addToggleInfo(
--- 
-2.47.3
-

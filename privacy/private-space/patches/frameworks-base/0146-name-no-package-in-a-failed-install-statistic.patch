@@ -1,4 +1,4 @@
-From 68095ab863a6924e1a8fa745bebd7127150f8f9f Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: rebase <rebase@invalid>
 Date: Wed, 30 Dec 2026 18:40:21 +0100
 Subject: [PATCH] fix(private-space): name no package in the statistics of a
@@ -11,13 +11,15 @@ Consumers: mayFailInPrivateSpace is now also read by
 PackageInstallerSession.logDataLoaderInstallationSession.
 Same pattern: the verification atom carries no name; the security log already
 asks mayFailInPrivateSpace.
+
+Patch-File: privacy/private-space/0146-name-no-package-in-a-failed-install-statistic
 ---
  .../com/android/server/pm/PackageInstallerSession.java     | 5 ++++-
  .../core/java/com/android/server/pm/PackageMetrics.java    | 7 +++++--
  2 files changed, 9 insertions(+), 3 deletions(-)
 
 diff --git a/services/core/java/com/android/server/pm/PackageInstallerSession.java b/services/core/java/com/android/server/pm/PackageInstallerSession.java
-index d9eca0030..2200fb1a6 100644
+index d9eca0030de94c76302cf8c42331014433225c40..2200fb1a6f870193bd615694d1de2035d5a1855d 100644
 --- a/services/core/java/com/android/server/pm/PackageInstallerSession.java
 +++ b/services/core/java/com/android/server/pm/PackageInstallerSession.java
 @@ -4583,7 +4583,10 @@ public class PackageInstallerSession extends IPackageInstallerSession.Stub {
@@ -33,7 +35,7 @@ index d9eca0030..2200fb1a6 100644
          final int packageUid;
          if (returnCode != INSTALL_SUCCEEDED) {
 diff --git a/services/core/java/com/android/server/pm/PackageMetrics.java b/services/core/java/com/android/server/pm/PackageMetrics.java
-index 45c253e22..71410e1e4 100644
+index 2db659c9d090422cc5f5af2f35be896b7689c397..4e6bf38be7981089e5f8ac4a9694566e6de7a8ce 100644
 --- a/services/core/java/com/android/server/pm/PackageMetrics.java
 +++ b/services/core/java/com/android/server/pm/PackageMetrics.java
 @@ -313,7 +313,10 @@ public final class PackageMetrics {
@@ -57,6 +59,3 @@ index 45c253e22..71410e1e4 100644
          if (umi == null) {
              return true;
          }
--- 
-2.47.3
-

@@ -1,4 +1,4 @@
-From 54208c76253e863fce10742cb5b5d9a58bda5c30 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 20:35:54 +0100
 Subject: [PATCH] tripwire: answer a served app from a call log of its decoy
@@ -48,6 +48,8 @@ Failures: a decoy that cannot be made or asked throws to the app, and no real
 call is told.
 Tests: decoy-provider/test/CallsTwinTest in the package, on the real providers:
 12 tests, 134 questions without a difference.
+
+Patch-File: privacy/tripwire/0013-answer-calls-from-a-database-of-the-decoy
 ---
  .../CallComposerLocationProvider.java         |  21 +--
  .../providers/contacts/CallLogProvider.java   |  54 +++-----
@@ -55,7 +57,7 @@ Tests: decoy-provider/test/CallsTwinTest in the package, on the real providers:
  3 files changed, 137 insertions(+), 59 deletions(-)
 
 diff --git a/src/com/android/providers/contacts/CallComposerLocationProvider.java b/src/com/android/providers/contacts/CallComposerLocationProvider.java
-index c39f176..7ca8a9a 100644
+index c39f176bb984396d3b350cde41c1dc7e7573627c..7ca8a9a2647947ba055a996d573c01943c6c1a7e 100644
 --- a/src/com/android/providers/contacts/CallComposerLocationProvider.java
 +++ b/src/com/android/providers/contacts/CallComposerLocationProvider.java
 @@ -27,7 +27,6 @@ import android.content.ContentValues;
@@ -126,7 +128,7 @@ index c39f176..7ca8a9a 100644
          long id = mOpenHelper.getWritableDatabase().insert(TABLE_NAME, null, values);
          return ContentUris.withAppendedId(CallLog.Locations.CONTENT_URI, id);
 diff --git a/src/com/android/providers/contacts/CallLogProvider.java b/src/com/android/providers/contacts/CallLogProvider.java
-index 5c28d97..48287f3 100644
+index 5c28d975a74e2873b48da848ad4cc1e9182966a0..48287f33d6fd3b7a4a8c36ed1aee87f6243b11a9 100644
 --- a/src/com/android/providers/contacts/CallLogProvider.java
 +++ b/src/com/android/providers/contacts/CallLogProvider.java
 @@ -39,7 +39,6 @@ import android.content.OperationApplicationException;
@@ -240,7 +242,7 @@ index 5c28d97..48287f3 100644
                          + " does not correspond to a valid file.");
              }
 diff --git a/src/com/android/providers/contacts/TripwireCallLog.java b/src/com/android/providers/contacts/TripwireCallLog.java
-index ace4b98..65b8fc0 100644
+index ace4b98af299dff48bdf8253a3f620dccdda8925..65b8fc05119d154e048d3fd7075301ea10e41f79 100644
 --- a/src/com/android/providers/contacts/TripwireCallLog.java
 +++ b/src/com/android/providers/contacts/TripwireCallLog.java
 @@ -6,36 +6,67 @@ package com.android.providers.contacts;
@@ -397,6 +399,3 @@ index ace4b98..65b8fc0 100644
 +        }
      }
  }
--- 
-2.47.3
-

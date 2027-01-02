@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 23 Dec 2026 17:56:44 +0100
-Subject: [PATCH 96/98] security: treat a reply typed for a closed Private
- Space as the space's (PS-REV-93)
+Subject: [PATCH] security: treat a reply typed for a closed Private Space as
+ the space's (PS-REV-93)
 
 Consumers: isClientOfClosedPrivateSpaceLocked has six callers in InputMethodManagerService: the
 keyboard gate, both accessibility attach paths, the session request, the restart and the session
@@ -10,14 +10,16 @@ callback. All read the client, which now also carries the editor's user. isImeIn
 read by the accessibility window list, the keyboard event test and the overlay detach.
 Same pattern: the notification row of the space is withheld by PrivateSpaceA11y already.
 States: a client whose next editor is its own is open again. Not run: needs a module build.
+
+Patch-File: privacy/private-space/0096-reply-to-a-space-is-its-client
 ---
- .../android/server/inputmethod/ClientState.java  |  8 ++++++++
- .../inputmethod/InputMethodManagerService.java   | 16 ++++++++++++----
- .../android/server/wm/WindowManagerService.java  | 15 ++++++++++++---
- 3 files changed, 32 insertions(+), 7 deletions(-)
+ .../server/inputmethod/ClientState.java       |  8 ++++++++
+ .../InputMethodManagerService.java            | 20 +++++++++++++++----
+ .../server/wm/WindowManagerService.java       | 15 +++++++++++---
+ 3 files changed, 36 insertions(+), 7 deletions(-)
 
 diff --git a/services/core/java/com/android/server/inputmethod/ClientState.java b/services/core/java/com/android/server/inputmethod/ClientState.java
-index 97489e7..f1f27cb 100644
+index 97489e7733afe6c1ad798b4291c692a9ed41bee2..f1f27cbe7d0a575de7d42f7247b7985d3f0bd4d1 100644
 --- a/services/core/java/com/android/server/inputmethod/ClientState.java
 +++ b/services/core/java/com/android/server/inputmethod/ClientState.java
 @@ -39,6 +39,14 @@ final class ClientState {
@@ -36,22 +38,26 @@ index 97489e7..f1f27cb 100644
      boolean mSessionRequested;
  
 diff --git a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
-index 11c341f..1f83025 100644
+index 260c7d9064432ad80b842305d7ae0b7f0f7c11d8..efde3677afeb8433b72a4525b59c19ab99d9aa05 100644
 --- a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
 +++ b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
-@@ -2259,6 +2259,11 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+@@ -2165,6 +2165,15 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
          final var userData = getUserData(userId);
          final var visibilityStateComputer = userData.mVisibilityStateComputer;
  
 +        // ObliviOS (ADR-462): recorded before anything below asks whether the client is a closed
-+        // space's: SystemUI types into the reply to a space's notification (PS-REV-93).
++        // space's: SystemUI types into the reply to a space's notification (PS-REV-93). Taken only
++        // where it names the user of this request, whom another user names with
++        // INTERACT_ACROSS_USERS_FULL: an app may write any number in the field, and the keyboard
++        // it then gets would tell it which number is a Private Space.
 +        cs.mEditorUserId = editorInfo.targetInputMethodUser != null
-+                ? editorInfo.targetInputMethodUser.getIdentifier() : UserHandle.USER_NULL;
++                && editorInfo.targetInputMethodUser.getIdentifier() == userId
++                ? userId : UserHandle.USER_NULL;
 +
          // Compute the final shown display ID with validated cs.selfReportedDisplayId for this
          // session & other conditions.
          final int imeDisplayId =
-@@ -2775,10 +2780,13 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+@@ -2689,10 +2698,13 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
       */
      @GuardedBy("ImfLock.class")
      private boolean isClientOfClosedPrivateSpaceLocked(@Nullable ClientState cs) {
@@ -70,10 +76,10 @@ index 11c341f..1f83025 100644
              return false;
          }
 diff --git a/services/core/java/com/android/server/wm/WindowManagerService.java b/services/core/java/com/android/server/wm/WindowManagerService.java
-index a21e539..8e873a8 100644
+index 269c8f3da800dbb5baa96c2c9d21fc6841314f44..52b7f37635d0f6b1d9f34cca4c91dcb4113763fb 100644
 --- a/services/core/java/com/android/server/wm/WindowManagerService.java
 +++ b/services/core/java/com/android/server/wm/WindowManagerService.java
-@@ -705,7 +705,10 @@ public class WindowManagerService extends IWindowManager.Stub
+@@ -716,7 +716,10 @@ public class WindowManagerService extends IWindowManager.Stub
      /** ObliviOS (ADR-462): fail-closed until AccessibilityManagerService reports toggle state. */
      private boolean mPrivateSpaceAccessibilityClosed = true;
      private volatile Runnable mPrivateSpaceVisibilityChangedCallback;
@@ -85,7 +91,7 @@ index a21e539..8e873a8 100644
      private volatile int[] mImeInputTargetUsers = new int[0];
      /** ObliviOS (ADR-462): the keyboard itself, while its surface is shown. */
      private final ArraySet<WindowState> mShownKeyboards = new ArraySet<>();
-@@ -10010,6 +10013,11 @@ public class WindowManagerService extends IWindowManager.Stub
+@@ -10303,6 +10306,11 @@ public class WindowManagerService extends IWindowManager.Stub
                  users.add(UserHandle.USER_ALL);
              }
          });
@@ -97,7 +103,7 @@ index a21e539..8e873a8 100644
          // A keyboard that stays shown can still hold the suggestions and extract text of the
          // earlier target, so those users are kept until it is hidden: it starts its views anew
          // before it shows again.
-@@ -10057,8 +10065,9 @@ public class WindowManagerService extends IWindowManager.Stub
+@@ -10350,8 +10358,9 @@ public class WindowManagerService extends IWindowManager.Stub
                  if (mShownKeyboards.remove(win) && mShownKeyboards.isEmpty()) {
                      updateImeInputTargetUsersLocked();
                  }

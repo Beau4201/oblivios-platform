@@ -1,4 +1,4 @@
-From 32f21b7fe51c09f65f07ed5b30c1edd0f872135c Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 23 Dec 2026 20:23:29 +0100
 Subject: [PATCH] tripwire: hold the storage lock over an update entry and
@@ -13,6 +13,8 @@ Consumers: Entry is built by UpdateLog.entry, forgetStored and the
 decoder; snapshot has one caller, flushHistoryForUserLocked.
 Same pattern: dismissUpdate, clearApp, clearAll and removeAppOnWorker
 change the log under the same lock or on the worker that adds entries.
+
+Patch-File: privacy/tripwire/0011-never-write-an-update-made-with-history-off
 ---
  .../android/server/tripwire/HistoryCodec.java |  2 +-
  .../server/tripwire/TripwireService.java      | 24 ++++++++++++-------
@@ -20,7 +22,7 @@ change the log under the same lock or on the worker that adds entries.
  3 files changed, 27 insertions(+), 13 deletions(-)
 
 diff --git a/services/core/java/com/android/server/tripwire/HistoryCodec.java b/services/core/java/com/android/server/tripwire/HistoryCodec.java
-index d6348a3..9fa7742 100644
+index d6348a3343ff971ddd79f71841ae27cfb6be40d4..9fa7742963e569d0291e995c628a97822edeb253 100644
 --- a/services/core/java/com/android/server/tripwire/HistoryCodec.java
 +++ b/services/core/java/com/android/server/tripwire/HistoryCodec.java
 @@ -206,7 +206,7 @@ public final class HistoryCodec {
@@ -33,7 +35,7 @@ index d6348a3..9fa7742 100644
              return bais.available() == 0 ? out : Collections.emptyMap();
          } catch (IOException e) {
 diff --git a/services/core/java/com/android/server/tripwire/TripwireService.java b/services/core/java/com/android/server/tripwire/TripwireService.java
-index b2ba806..862e285 100644
+index b2ba806edd5cd1194a299be9cf618b7d85dd656b..862e2857aedb5dd2de955f28933ddfb8ea444816 100644
 --- a/services/core/java/com/android/server/tripwire/TripwireService.java
 +++ b/services/core/java/com/android/server/tripwire/TripwireService.java
 @@ -1268,14 +1268,22 @@ public final class TripwireService extends ITripwireService.Stub {
@@ -68,7 +70,7 @@ index b2ba806..862e285 100644
  
      /** A permission the user grants or a special access; a normal permission is not listed. */
 diff --git a/services/core/java/com/android/server/tripwire/UpdateLog.java b/services/core/java/com/android/server/tripwire/UpdateLog.java
-index a70cb27..4bba66c 100644
+index a70cb2781f3fe12a668b2bec2515e142c5642826..4bba66ce2246bf02dab3573ec540ebb0da3c91fe 100644
 --- a/services/core/java/com/android/server/tripwire/UpdateLog.java
 +++ b/services/core/java/com/android/server/tripwire/UpdateLog.java
 @@ -31,9 +31,11 @@ public final class UpdateLog {

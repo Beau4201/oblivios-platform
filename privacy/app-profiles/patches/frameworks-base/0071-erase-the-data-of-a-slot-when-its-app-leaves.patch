@@ -1,4 +1,4 @@
-From 1cbb66b132ff2f6b17b6179aa19fe1e92b9b52ad Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 19:54:40 +0100
 Subject: [PATCH] app-profiles: erase the data of a slot when its app leaves
@@ -31,14 +31,16 @@ keepsNoData are called here only. UninstallRepository changes in a comment: Unin
 Same pattern: createProfile still erases data without its app before an install, for what an older image left there.
 Test: SlotKeepsNoDataTest on the real DeletePackageHelper, RemovePackageHelper and PackageSetting, red on the code before it.
 Not landed, not built.
+
+Patch-File: privacy/app-profiles/0071-erase-the-data-of-a-slot-when-its-app-leaves
 ---
  .../v2/model/UninstallRepository.kt           |  4 +-
  .../appprofiles/AppProfilesController.java    |  4 +-
- .../server/pm/DeletePackageHelper.java        | 59 +++++++++++++++++++
- 3 files changed, 63 insertions(+), 4 deletions(-)
+ .../server/pm/DeletePackageHelper.java        | 65 +++++++++++++++++++
+ 3 files changed, 69 insertions(+), 4 deletions(-)
 
 diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
-index 202f9e122..5c22f69f6 100644
+index 202f9e12216a35d0686e73d172f7d93d6d1927af..5c22f69f6391f3ff68dbae7cb2b986730f748c66 100644
 --- a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
 +++ b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
 @@ -523,8 +523,8 @@ class UninstallRepository(private val context: Context) {
@@ -53,7 +55,7 @@ index 202f9e122..5c22f69f6 100644
      private fun removesFromAppSlot(): Boolean =
          usersOfUninstall().any { isAppSlot(it) && holdsTargetPackage(it) }
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
-index aeb691b3e..b63c79e1b 100644
+index aeb691b3e8af970bc886e3f9b32c1378b842c91f..b63c79e1b460ff46ddd4acd2f1300cc22f0fba89 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
 @@ -281,8 +281,8 @@ public final class AppProfilesController {
@@ -68,21 +70,10 @@ index aeb691b3e..b63c79e1b 100644
              throw new ServiceException(ERROR_INSTALL_FAILED,
                      "Failed to erase the data left of " + packageName + " in slot " + slotUserId);
 diff --git a/services/core/java/com/android/server/pm/DeletePackageHelper.java b/services/core/java/com/android/server/pm/DeletePackageHelper.java
-index 863f088fa..738550948 100644
+index 863f088fa5abbf8c3752e97f7b7415c70a69f91c..9513fa08cea655e4988aa69452d625501b1350e9 100644
 --- a/services/core/java/com/android/server/pm/DeletePackageHelper.java
 +++ b/services/core/java/com/android/server/pm/DeletePackageHelper.java
-@@ -124,6 +124,10 @@ final class DeletePackageHelper {
- 
-         final int removeUser = (deleteFlags & PackageManager.DELETE_ALL_USERS) != 0
-                 ? USER_ALL : userId;
-+        // ObliviOS (ADR-534): an app slot keeps no data of an app that leaves it.
-+        if (removeUser != USER_ALL && keepsNoData(userId, deleteFlags)) {
-+            deleteFlags &= ~DELETE_KEEP_DATA;
-+        }
- 
-         final PackageSetting uninstalledPs;
-         final PackageSetting disabledSystemPs;
-@@ -137,6 +141,7 @@ final class DeletePackageHelper {
+@@ -137,6 +137,7 @@ final class DeletePackageHelper {
  
          final boolean isInstallerPackage;
          final boolean isUninstallingRegisteredAppStore;
@@ -90,6 +81,17 @@ index 863f088fa..738550948 100644
          /** enabled state of the uninstalled application */
          synchronized (mPm.mLock) {
              final Computer computer = mPm.snapshotComputer();
+@@ -153,6 +154,10 @@ final class DeletePackageHelper {
+                     computer.checkUidPermission(
+                             Manifest.permission.INSTALL_PACKAGES_AS_REGISTERED_APP_STORE,
+                             uninstalledUid) == PackageManager.PERMISSION_GRANTED;
++            // ObliviOS (ADR-534): an app slot keeps no data of an app that leaves it.
++            if (removeUser != USER_ALL && keepsNoData(uninstalledPs, userId, deleteFlags)) {
++                deleteFlags &= ~(DELETE_KEEP_DATA | PackageManager.DELETE_ARCHIVE);
++            }
+ 
+             if (versionCode != PackageManager.VERSION_CODE_HIGHEST
+                     && uninstalledPs.getVersionCode() != versionCode) {
 @@ -261,6 +266,27 @@ final class DeletePackageHelper {
              }
  
@@ -118,18 +120,23 @@ index 863f088fa..738550948 100644
          }
          mPm.maybeCacheAppLockState(packageName,
                  removeUser == USER_ALL ? allUsers : new int[]{userId});
-@@ -1029,6 +1055,39 @@ final class DeletePackageHelper {
+@@ -1029,6 +1055,45 @@ final class DeletePackageHelper {
          });
      }
  
 +    /**
 +     * ObliviOS (ADR-534): whether the data goes although the caller asks to keep it. An app slot
 +     * keeps no data of an app that leaves it: the next App Profile of the app would start with what
-+     * an earlier one left there (AP-AUD-50). An archived app comes back to its own data.
++     * an earlier one left there (AP-AUD-50). An archived app comes back to its own data. The flag of
++     * an archive is no proof of one, because any app can ask for it: PackageArchiver stores the
++     * archive before it uninstalls the app (AP-AUD-61).
 +     */
-+    private boolean keepsNoData(@UserIdInt int userId, int deleteFlags) {
-+        if ((deleteFlags & (DELETE_KEEP_DATA | PackageManager.DELETE_ARCHIVE))
-+                != DELETE_KEEP_DATA) {
++    private boolean keepsNoData(PackageSetting ps, @UserIdInt int userId, int deleteFlags) {
++        if ((deleteFlags & DELETE_KEEP_DATA) == 0) {
++            return false;
++        }
++        if ((deleteFlags & PackageManager.DELETE_ARCHIVE) != 0
++                && ps.readUserState(userId).getArchiveState() != null) {
 +            return false;
 +        }
 +        final UserInfo user = mUserManagerInternal.getUserInfo(userId);
@@ -148,7 +155,8 @@ index 863f088fa..738550948 100644
 +        }
 +        for (int user : users) {
 +            final PackageUserState state = ps.readUserState(user);
-+            if ((state.isInstalled() || state.dataExists()) && keepsNoData(user, deleteFlags)) {
++            if ((state.isInstalled() || state.dataExists())
++                    && keepsNoData(ps, user, deleteFlags)) {
 +                slots = ArrayUtils.appendInt(slots, user);
 +            }
 +        }
@@ -158,6 +166,3 @@ index 863f088fa..738550948 100644
      private boolean isOrphaned(@NonNull Computer snapshot, String packageName) {
          final PackageStateInternal packageState = snapshot.getPackageStateInternal(packageName);
          return packageState != null && packageState.getInstallSource().mIsOrphaned;
--- 
-2.47.3
-

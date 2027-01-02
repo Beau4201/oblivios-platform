@@ -5,14 +5,17 @@ Subject: [PATCH] compartments: ship the persona place data on every Pixel
  target via device-common.mk
 
 ADR-208. The offline place data (places.tsv, cells.tsv) goes to /product/etc/compartments through the two prebuilt_etc modules of vendor/oblivios/compartments-data. Kept in the common file like the Data Map address data, so every Pixel target carries it.
+
+Patch-File: privacy/compartments-profiles/0001-ship-persona-place-data
 ---
  config/mk/google_devices/common/device-common.mk | 8 ++++++++
  1 file changed, 8 insertions(+)
 
 diff --git a/config/mk/google_devices/common/device-common.mk b/config/mk/google_devices/common/device-common.mk
+index ecd798602403c4561f64b633d43e1fe436b5d590..a19a3625405d0b7ecea5e43f6c24b83b19dac9e4 100644
 --- a/config/mk/google_devices/common/device-common.mk
 +++ b/config/mk/google_devices/common/device-common.mk
-@@ -147,6 +147,14 @@ PRODUCT_PACKAGES += \
+@@ -106,6 +106,14 @@ PRODUCT_PACKAGES += \
      exitd \
      ExitApp
  
@@ -27,6 +30,3 @@ diff --git a/config/mk/google_devices/common/device-common.mk b/config/mk/google
  # ObliviOS Passwords app (ADR-185): the local password manager, autofill service and credential provider. It is
  # unprivileged. The module is defined in vendor/oblivios/passwords and pulls in the prebuilt Rust core libvault_core.
  # Kept in the common file like AirPods and the Data Map, so every Pixel target carries it.
--- 
-2.56.0
-

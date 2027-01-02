@@ -1,4 +1,4 @@
-From 27d77c0486d72c33b4a2832b952a2c9d27f4fb2f Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 20:42:57 +0100
 Subject: [PATCH] tripwire: hide the decoy photo in the manage mode of Files
@@ -26,16 +26,18 @@ preVisitDirectory, visitFileFailed, postVisitDirectory: count nothing.
 Failures: the new catch hides the file, as shouldHideDocument does.
 Tests: none reaches the providers. Type-checked against the emulator jars;
 with the old FileSystemProvider the override is refused.
+
+Patch-File: privacy/tripwire/0039-hide-the-decoy-photo-in-manage-mode
 ---
  .../content/storage/FileSystemProvider.java       | 15 ++++++++++++++-
  .../externalstorage/ExternalStorageProvider.java  | 15 +++++++++++++++
  2 files changed, 29 insertions(+), 1 deletion(-)
 
 diff --git a/core/java/com/android/internal/content/storage/FileSystemProvider.java b/core/java/com/android/internal/content/storage/FileSystemProvider.java
-index e34fc4e..c93525e 100644
+index d65ad132b0e42616cba7c2a9ffa9c0ad7282d153..4baf89d77b239db244a801f0cdc242968d487953 100644
 --- a/core/java/com/android/internal/content/storage/FileSystemProvider.java
 +++ b/core/java/com/android/internal/content/storage/FileSystemProvider.java
-@@ -192,6 +192,10 @@ public abstract class FileSystemProvider extends DocumentsProvider {
+@@ -360,6 +360,10 @@ public abstract class FileSystemProvider extends DocumentsProvider {
  
                      @Override
                      public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
@@ -46,7 +48,7 @@ index e34fc4e..c93525e 100644
                          treeCount.value += 1;
                          treeSize.value += attrs.size();
                          return FileVisitResult.CONTINUE;
-@@ -448,7 +452,8 @@ public abstract class FileSystemProvider extends DocumentsProvider {
+@@ -672,7 +676,8 @@ public abstract class FileSystemProvider extends DocumentsProvider {
          }
  
          for (File file : FileUtils.listFilesOrEmpty(parent)) {
@@ -56,7 +58,7 @@ index e34fc4e..c93525e 100644
  
              includeFile(result, null, file);
          }
-@@ -877,6 +882,14 @@ public abstract class FileSystemProvider extends DocumentsProvider {
+@@ -1329,6 +1334,14 @@ public abstract class FileSystemProvider extends DocumentsProvider {
       * privacy reasons.
       * Such providers should override this method.
       */
@@ -72,10 +74,10 @@ index e34fc4e..c93525e 100644
              throws FileNotFoundException {
          return false;
 diff --git a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
-index 62d9608..96fce9e 100644
+index a26e015b6a2f6b8904a6eee399b34436cbd38af6..5a98ec487c115b7cce40ff7e8d11ce4e3ec4abbc 100644
 --- a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
 +++ b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
-@@ -377,6 +377,21 @@ public class ExternalStorageProvider extends FileSystemProvider {
+@@ -453,6 +453,21 @@ public class ExternalStorageProvider extends FileSystemProvider {
          }
      }
  
@@ -95,8 +97,5 @@ index 62d9608..96fce9e 100644
 +    }
 +
      // ObliviOS (ADR-472): Files never lists the decoy photo of Tripwire; MediaProvider knows it.
-     private volatile String mDecoyPath;
-     private volatile long mDecoyPathAskedAt;
--- 
-2.47.3
-
+     // One value, so that a path is never read with the number of another photo.
+     private record Decoy(String path, long number, long size, String sha256) {}

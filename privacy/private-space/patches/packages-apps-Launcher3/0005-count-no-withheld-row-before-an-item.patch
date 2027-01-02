@@ -1,4 +1,4 @@
-From c2a1502b5bd62eb8c1fab3d7ccd41901be76f598 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 23 Dec 2026 18:27:42 +0100
 Subject: [PATCH] security: count no withheld row before an item of the drawer
@@ -10,15 +10,17 @@ below the space is an item of the collection too, so its index named more rows t
 Consumers: getNumWithheldRows is read by getRowCountForAccessibility and by the item's node info.
 Same pattern: the two other positions a service reads, the event's from and to, are already over the
 list without the withheld items.
+
+Patch-File: privacy/private-space/0005-count-no-withheld-row-before-an-item
 ---
  .../launcher3/allapps/AllAppsGridAdapter.java       | 13 ++++++++-----
  1 file changed, 8 insertions(+), 5 deletions(-)
 
 diff --git a/src/com/android/launcher3/allapps/AllAppsGridAdapter.java b/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
-index 72a49c3..0eddad9 100644
+index 69e31fb99d2b1d4b3ed3dd413498ad033a806acd..2ab2063120af8dc3066376c3dfa45029bfae2293 100644
 --- a/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
 +++ b/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
-@@ -126,7 +126,7 @@ public class AllAppsGridAdapter extends BaseAllAppsAdapter {
+@@ -152,7 +152,7 @@ public class AllAppsGridAdapter extends BaseAllAppsAdapter {
                  RecyclerView.State state) {
              return super.getRowCountForAccessibility(recycler, state) -
                      getRowsNotForAccessibility(mApps.getAdapterItems().size() - 1)
@@ -27,7 +29,7 @@ index 72a49c3..0eddad9 100644
          }
  
          /**
-@@ -164,12 +164,13 @@ public class AllAppsGridAdapter extends BaseAllAppsAdapter {
+@@ -193,12 +193,13 @@ public class AllAppsGridAdapter extends BaseAllAppsAdapter {
              return Math.min(getReportedItems(adapterPosition).size(), reported.size() - 1);
          }
  
@@ -44,7 +46,7 @@ index 72a49c3..0eddad9 100644
                  if (isWithheld(items.get(i))) {
                      first = first < 0 ? i : first;
                      last = i;
-@@ -206,7 +207,9 @@ public class AllAppsGridAdapter extends BaseAllAppsAdapter {
+@@ -235,7 +236,9 @@ public class AllAppsGridAdapter extends BaseAllAppsAdapter {
              }
              LayoutParams glp = (LayoutParams) lp;
              info.setCollectionItemInfo(AccessibilityNodeInfoCompat.CollectionItemInfoCompat.obtain(
@@ -55,6 +57,3 @@ index 72a49c3..0eddad9 100644
                      cic.getRowSpan(),
                      cic.getColumnIndex(),
                      cic.getColumnSpan(),
--- 
-2.47.3
-

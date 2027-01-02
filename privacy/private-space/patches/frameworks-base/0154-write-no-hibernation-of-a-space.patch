@@ -1,4 +1,4 @@
-From 9821c15269c5cca679b12f3b18823ae72b456448 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: rebase <rebase@invalid>
 Date: Wed, 30 Dec 2026 21:45:32 +0100
 Subject: [PATCH] fix: write no hibernation of a Private Space to statsd
@@ -6,12 +6,14 @@ Subject: [PATCH] fix: write no hibernation of a Private Space to statsd
 
 Consumers: statsd only.
 Same pattern: the pushed and the pulled atom of the service.
+
+Patch-File: privacy/private-space/0154-write-no-hibernation-of-a-space
 ---
  .../server/apphibernation/AppHibernationService.java     | 9 ++++++++-
  1 file changed, 8 insertions(+), 1 deletion(-)
 
 diff --git a/services/core/java/com/android/server/apphibernation/AppHibernationService.java b/services/core/java/com/android/server/apphibernation/AppHibernationService.java
-index fb6895b8f..79b4f7223 100644
+index fb6895b8f234c0f3ce4dc41f040f08fd1394acc2..79b4f7223b34ec3e6cdce6d206fb574bec593dd3 100644
 --- a/services/core/java/com/android/server/apphibernation/AppHibernationService.java
 +++ b/services/core/java/com/android/server/apphibernation/AppHibernationService.java
 @@ -77,6 +77,7 @@ import com.android.internal.util.FrameworkStatsLog;
@@ -44,6 +46,3 @@ index fb6895b8f..79b4f7223 100644
                              data.add(
                                      FrameworkStatsLog.buildStatsEvent(
                                              atomTag,
--- 
-2.47.3
-

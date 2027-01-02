@@ -1,4 +1,4 @@
-From 5e17f69199a6355e48dbab849b325efcf873566c Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 27 Dec 2026 15:50:29 +0100
 Subject: [PATCH] security: clear the log when a locked Private Space is
@@ -28,23 +28,25 @@ States: locked, open and half removed: cleared; work profile, decoy, slot
 and secondary user: kept, as at their stop.
 Tests: RemovedSpaceLogTest of the package, on the real UserManagerService,
 with removals, deaths and restarts in any order.
+
+Patch-File: privacy/private-space/0120-empty-log-when-a-locked-space-goes
 ---
  .../java/com/android/server/pm/UserManagerService.java    | 8 ++++++++
  1 file changed, 8 insertions(+)
 
 diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
-index 01fa4d9df..c74d84fa6 100644
+index f77d0a7910daf1c5c0d99aa613ab1e582ead011e..945e62b168ebf276bdc9998e0ca5355734ae3dcb 100644
 --- a/services/core/java/com/android/server/pm/UserManagerService.java
 +++ b/services/core/java/com/android/server/pm/UserManagerService.java
-@@ -199,6 +199,7 @@ import com.android.server.StorageManagerInternal;
- import com.android.server.SystemService;
+@@ -200,6 +200,7 @@ import com.android.server.SystemService;
+ import com.android.server.SystemServiceManager;
  import com.android.server.am.ActivityManagerService;
  import com.android.server.am.StackTracesDumpHelper;
 +import com.android.server.am.SystemLogs;
  import com.android.server.am.UserState;
  import com.android.server.criticalevents.CriticalEventLog;
  import com.android.server.locksettings.LockSettingsInternal;
-@@ -8429,6 +8430,13 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -8454,6 +8455,13 @@ public class UserManagerService extends IUserManager.Stub {
          // Cleanup package manager settings
          mPm.cleanUpUser(this, userId);
  
@@ -58,6 +60,3 @@ index 01fa4d9df..c74d84fa6 100644
          // Clean up all data before removing metadata
          mUserDataPreparer.destroyUserData(userId,
                  StorageManager.FLAG_STORAGE_DE | StorageManager.FLAG_STORAGE_CE);
--- 
-2.47.3
-

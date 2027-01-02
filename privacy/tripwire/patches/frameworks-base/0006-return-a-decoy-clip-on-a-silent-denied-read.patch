@@ -1,4 +1,4 @@
-From 46ae4260a6a6dd1383f6007a71b4c9b901e4f7ec Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 17 Dec 2026 21:47:54 +0100
 Subject: [PATCH] return a decoy clip on a silent denied read
@@ -7,6 +7,8 @@ Tripwire (ADR-471): a silent clipboard read that Android denies returns one
 sourced place name as plain text when the app is served the Secrets decoy,
 instead of nothing. A read that is allowed or holds a paste grant returns the
 real clip, and a copy is never altered. The hit is counted once per read.
+
+Patch-File: privacy/tripwire/0006-return-a-decoy-clip-on-a-silent-denied-read
 ---
  .../server/clipboard/ClipboardService.java    |  33 +-
  .../android/server/tripwire/ClipDecoy.java    |  33 ++
@@ -14,11 +16,9 @@ real clip, and a copy is never altered. The hit is counted once per read.
  .../server/tripwire/TripwireInternal.java     |   7 +
  .../server/tripwire/TripwireService.java      |  10 +
  5 files changed, 439 insertions(+), 6 deletions(-)
- create mode 100644 services/core/java/com/android/server/tripwire/ClipDecoy.java
- create mode 100644 services/core/java/com/android/server/tripwire/ClipDecoyPlaces.java
 
 diff --git a/services/core/java/com/android/server/clipboard/ClipboardService.java b/services/core/java/com/android/server/clipboard/ClipboardService.java
-index 8ec5c569d..879881382 100644
+index 8ec5c569dc6018cf9b5699721588ac40e4f498c0..87988138298424bc632ded6b9c0199d5317667bf 100644
 --- a/services/core/java/com/android/server/clipboard/ClipboardService.java
 +++ b/services/core/java/com/android/server/clipboard/ClipboardService.java
 @@ -803,10 +803,9 @@ public class ClipboardService extends SystemService {
@@ -81,7 +81,7 @@ index 8ec5c569d..879881382 100644
          if (UserHandle.getAppId(uid) >= Process.FIRST_APPLICATION_UID) {
 diff --git a/services/core/java/com/android/server/tripwire/ClipDecoy.java b/services/core/java/com/android/server/tripwire/ClipDecoy.java
 new file mode 100644
-index 000000000..6743dd16b
+index 0000000000000000000000000000000000000000..6743dd16bd7df338298b343095b9a0f4284a5d75
 --- /dev/null
 +++ b/services/core/java/com/android/server/tripwire/ClipDecoy.java
 @@ -0,0 +1,33 @@
@@ -120,7 +120,7 @@ index 000000000..6743dd16b
 +}
 diff --git a/services/core/java/com/android/server/tripwire/ClipDecoyPlaces.java b/services/core/java/com/android/server/tripwire/ClipDecoyPlaces.java
 new file mode 100644
-index 000000000..742102b1f
+index 0000000000000000000000000000000000000000..742102b1fada863e282fe371407328ce00cd4cb4
 --- /dev/null
 +++ b/services/core/java/com/android/server/tripwire/ClipDecoyPlaces.java
 @@ -0,0 +1,362 @@
@@ -487,7 +487,7 @@ index 000000000..742102b1f
 +    }
 +}
 diff --git a/services/core/java/com/android/server/tripwire/TripwireInternal.java b/services/core/java/com/android/server/tripwire/TripwireInternal.java
-index 4ccba87c8..e4a789656 100644
+index 4ccba87c8f1d3168675fde6e6145c3bceea3c414..e4a789656b31f5351ea99ee5592ba7d3d697b156 100644
 --- a/services/core/java/com/android/server/tripwire/TripwireInternal.java
 +++ b/services/core/java/com/android/server/tripwire/TripwireInternal.java
 @@ -36,4 +36,11 @@ public interface TripwireInternal {
@@ -503,7 +503,7 @@ index 4ccba87c8..e4a789656 100644
 +    @Nullable String decoyClipText(int uid);
  }
 diff --git a/services/core/java/com/android/server/tripwire/TripwireService.java b/services/core/java/com/android/server/tripwire/TripwireService.java
-index 9ac8cfd54..5339f5dba 100644
+index 9ac8cfd5455b39b03d71085213fa971b2546c716..5339f5dba073bb721624d324e8a3e9e2d150146e 100644
 --- a/services/core/java/com/android/server/tripwire/TripwireService.java
 +++ b/services/core/java/com/android/server/tripwire/TripwireService.java
 @@ -20,6 +20,7 @@ import android.os.Environment;
@@ -537,6 +537,3 @@ index 9ac8cfd54..5339f5dba 100644
      };
  
      private final Runnable mFlushRunnable = () -> {
--- 
-2.47.3
-

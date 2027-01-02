@@ -1,4 +1,4 @@
-From 9c294273d8bba86ecd825f2683b9499ec2a53eee Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Sun, 1 Nov 2026 20:56:56 +0100
 Subject: [PATCH] connectivity: let the apps that the user trusts onto the
@@ -10,15 +10,16 @@ it (almost all) stayed refused (CMP-005). The policy service of Compartments now
 ids of the Trusted apps in the global setting oblivios_loopback_app_ids, and PermissionMonitor
 adds the loopback bit to the uid of those apps in every user, when the permission service sends
 the bits and when the setting changes. A missing, unreadable or damaged setting is an empty list.
+
+Patch-File: privacy/compartments-profiles/0001-trusted-apps-use-loopback-without-permission
 ---
  .../server/connectivity/LoopbackAppIds.java   |  77 ++++++++++++
  .../connectivity/PermissionMonitor.java       | 110 ++++++++++++++++--
  2 files changed, 178 insertions(+), 9 deletions(-)
- create mode 100644 service/src/com/android/server/connectivity/LoopbackAppIds.java
 
 diff --git a/service/src/com/android/server/connectivity/LoopbackAppIds.java b/service/src/com/android/server/connectivity/LoopbackAppIds.java
 new file mode 100644
-index 0000000..7375c03
+index 0000000000000000000000000000000000000000..7375c03e277c5fe59e75be7869957c745e5f912b
 --- /dev/null
 +++ b/service/src/com/android/server/connectivity/LoopbackAppIds.java
 @@ -0,0 +1,77 @@
@@ -100,7 +101,7 @@ index 0000000..7375c03
 +    }
 +}
 diff --git a/service/src/com/android/server/connectivity/PermissionMonitor.java b/service/src/com/android/server/connectivity/PermissionMonitor.java
-index 1013d91..dd1764b 100755
+index 1013d91adca06844e4c18adb982394c6952ed6be..dd1764b1f5a7c8e58625a5eb69ec0ea737efc777 100755
 --- a/service/src/com/android/server/connectivity/PermissionMonitor.java
 +++ b/service/src/com/android/server/connectivity/PermissionMonitor.java
 @@ -100,6 +100,7 @@ import com.android.server.permission.PermissionBpfMap;
@@ -264,6 +265,3 @@ index 1013d91..dd1764b 100755
          // The UIDS_ALLOWED_ON_RESTRICTED_NETWORKS setting is ignored on automotive devices to
          // ensure only privileged apps can access restricted networks.
          if (!isAutomotiveDevice()) {
--- 
-2.47.3
-

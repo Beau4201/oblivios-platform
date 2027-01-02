@@ -1,4 +1,4 @@
-From 3d3e57b3f64a0f8350d4b5143ce3e3027f70abb8 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: rebase <rebase@invalid>
 Date: Tue, 29 Dec 2026 16:52:24 +0100
 Subject: [PATCH] fix: log no failed install of a user that is gone (REB-154,
@@ -24,12 +24,14 @@ States: a space that runs, that is being removed and that is gone; an installer
 without a uid counts as user 0, as before.
 Tests: run-package-failures.sh of the package: 3 of 11 cases failed before, none
 after.
+
+Patch-File: privacy/private-space/0143-log-no-failed-install-of-a-removed-user
 ---
  .../com/android/server/pm/PackageMetrics.java     | 15 ++++++++++-----
  1 file changed, 10 insertions(+), 5 deletions(-)
 
 diff --git a/services/core/java/com/android/server/pm/PackageMetrics.java b/services/core/java/com/android/server/pm/PackageMetrics.java
-index 8dbf51b02..130ab31e5 100644
+index 8dbf51b0234c4cac7edcaa5b555592394ef015c1..130ab31e5f40b4cefecc62552fb2e2ca1381138c 100644
 --- a/services/core/java/com/android/server/pm/PackageMetrics.java
 +++ b/services/core/java/com/android/server/pm/PackageMetrics.java
 @@ -397,10 +397,15 @@ public final class PackageMetrics {
@@ -61,6 +63,3 @@ index 8dbf51b02..130ab31e5 100644
                          UserHandle.getUserId(mInstallRequest.getInstallerPackageUid()))) {
              return;
          }
--- 
-2.47.3
-

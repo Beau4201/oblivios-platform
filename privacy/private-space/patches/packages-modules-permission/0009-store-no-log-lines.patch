@@ -1,4 +1,4 @@
-From 6e940512685b291cf34067c7a04c2bed834e373a Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 27 Dec 2026 15:25:41 +0100
 Subject: [PATCH] security: store no log lines in the permission app
@@ -22,13 +22,15 @@ are gone from the dump too: a line does not say whose app it names, so
 they could not be told apart. They are in the log.
 Failures: a delete that fails is tried at the next start of the app.
 Tests: linesAreNotStoredForADump in NamesOfTheLockedSpaceTest.
+
+Patch-File: privacy/private-space/0009-store-no-log-lines
 ---
  .../permissioncontroller/DumpableLog.kt       | 87 +++----------------
  .../PermissionControllerApplication.java      |  2 +
  2 files changed, 12 insertions(+), 77 deletions(-)
 
 diff --git a/PermissionController/src/com/android/permissioncontroller/DumpableLog.kt b/PermissionController/src/com/android/permissioncontroller/DumpableLog.kt
-index 7f4e68a..7d69ad9 100644
+index 7f4e68a075ff6a7dd905fba4a6153d77d70b36cb..8ad06f257e564b6f229ac561823b86c46af64c52 100644
 --- a/PermissionController/src/com/android/permissioncontroller/DumpableLog.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/DumpableLog.kt
 @@ -18,109 +18,42 @@ package com.android.permissioncontroller
@@ -85,7 +87,7 @@ index 7f4e68a..7d69ad9 100644
 -        }
 -    }
 +    /** Upstream keeps the context here for the log file; there is no file. */
-+    fun initialize(context: Context) {}
++    fun initialize(@Suppress("UNUSED_PARAMETER") context: Context) {}
  
      /** Equivalent to {@link Log.v} */
      fun v(tag: String, message: String, exception: Throwable? = null) {
@@ -152,7 +154,7 @@ index 7f4e68a..7d69ad9 100644
 +    suspend fun get(): List<String> = emptyList()
  }
 diff --git a/PermissionController/src/com/android/permissioncontroller/PermissionControllerApplication.java b/PermissionController/src/com/android/permissioncontroller/PermissionControllerApplication.java
-index 14e5437..e0cfc59 100644
+index 14e5437be21f21a890ba69a1e79aab27522244c4..e0cfc59f6bb762bb4c359aff9c69e64e664b50a9 100644
 --- a/PermissionController/src/com/android/permissioncontroller/PermissionControllerApplication.java
 +++ b/PermissionController/src/com/android/permissioncontroller/PermissionControllerApplication.java
 @@ -52,6 +52,8 @@ public final class PermissionControllerApplication extends Application {
@@ -164,6 +166,3 @@ index 14e5437..e0cfc59 100644
  
          PackageItemInfo.forceSafeLabels();
          RoleParserInitializer.initialize();
--- 
-2.47.3
-

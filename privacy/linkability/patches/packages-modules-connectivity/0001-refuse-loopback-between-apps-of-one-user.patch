@@ -1,4 +1,4 @@
-From 64e7c72e86917de6e4efd07aa2d6f6d817881f78 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 18 Oct 2026 04:15:14 +0200
 Subject: [PATCH] bpf: refuse loopback traffic between two apps of one user
@@ -8,6 +8,8 @@ user always passed, so two apps could link themselves through 127.0.0.1
 without any permission. Two different app ids of one user now pass only
 if either side holds USE_LOOPBACK_INTERFACE. The global setting
 oblivios_loopback_open = 1 switches the check off at boot.
+
+Patch-File: privacy/linkability/0001-refuse-loopback-between-apps-of-one-user
 ---
  bpf/progs/netd.c                              | 24 +++++++++++++++++
  .../src/android/net/BpfNetMapsConstants.java  |  2 ++
@@ -16,7 +18,7 @@ oblivios_loopback_open = 1 switches the check off at boot.
  4 files changed, 58 insertions(+), 17 deletions(-)
 
 diff --git a/bpf/progs/netd.c b/bpf/progs/netd.c
-index ff2696e..9863be6 100644
+index ff2696ee4c801e66985ac66cee23687f206f7980..9863be61c7d513518cae804366142cae31e614ab 100644
 --- a/bpf/progs/netd.c
 +++ b/bpf/progs/netd.c
 @@ -154,6 +154,10 @@ DEFINE_BPF_MAP_NO_NETD_API(loopback_access_cache_map, LRU_HASH, LoopbackAccessEv
@@ -65,7 +67,7 @@ index ff2696e..9863be6 100644
      if (is_loopback_permission_enabled()) {
          if (!has_loopback_permission(sender_uid, sender_perms) ||
 diff --git a/framework/src/android/net/BpfNetMapsConstants.java b/framework/src/android/net/BpfNetMapsConstants.java
-index 458c8de..e31f3dd 100644
+index 458c8de0d519935a05682a9789bafadf047a6f44..e31f3ddf942cbc9e2ee23c3b454be43d4dac9530 100644
 --- a/framework/src/android/net/BpfNetMapsConstants.java
 +++ b/framework/src/android/net/BpfNetMapsConstants.java
 @@ -72,6 +72,8 @@ public class BpfNetMapsConstants {
@@ -78,7 +80,7 @@ index 458c8de..e31f3dd 100644
              "/sys/fs/bpf/netd_shared/map_netd_tcp_metrics_ringbuf";
  
 diff --git a/service/src/com/android/server/BpfNetMaps.java b/service/src/com/android/server/BpfNetMaps.java
-index 1e328e4..fc530d4 100644
+index 1e328e474b0e84fade24dc28101b9ce9fa07e76a..f6a3f85a52f28d36704313fe1a39da61ec436e06 100644
 --- a/service/src/com/android/server/BpfNetMaps.java
 +++ b/service/src/com/android/server/BpfNetMaps.java
 @@ -33,6 +33,7 @@ import static android.net.BpfNetMapsConstants.LOCAL_NET_CACHE_GENERATION_ID_MAP_
@@ -125,9 +127,9 @@ index 1e328e4..fc530d4 100644
      }
  
 +    /**
-+     * ObliviOS: netd.c refuses loopback traffic between two apps of one user. The global setting
-+     * oblivios_loopback_open = 1 switches that refusal off for the whole device (read once, at
-+     * boot), not Android's own loopback checks. Unset or unreadable means the refusal stays on.
++     * ObliviOS (ADR-174): netd.c refuses loopback traffic between two apps of one user. The global
++     * setting oblivios_loopback_open = 1 switches that refusal off for the whole device (read once,
++     * at boot), not Android's own loopback checks. Unset or unreadable means the refusal stays on.
 +     */
 +    private static boolean isLoopbackOpenSetting(final Context context) {
 +        try {
@@ -150,7 +152,7 @@ index 1e328e4..fc530d4 100644
              sL4sSupported = deps.isL4sProgramLoaded();
              initBpfMaps(deps);
 diff --git a/service/src/com/android/server/connectivity/PermissionMonitor.java b/service/src/com/android/server/connectivity/PermissionMonitor.java
-index ca3930a..1013d91 100755
+index ca3930aa956fd80aca567d21d4f24ef5d60017c5..1013d91adca06844e4c18adb982394c6952ed6be 100755
 --- a/service/src/com/android/server/connectivity/PermissionMonitor.java
 +++ b/service/src/com/android/server/connectivity/PermissionMonitor.java
 @@ -234,23 +234,12 @@ public class PermissionMonitor {
@@ -183,6 +185,3 @@ index ca3930a..1013d91 100755
          }
  
          return chunkPermissions;
--- 
-2.47.3
-

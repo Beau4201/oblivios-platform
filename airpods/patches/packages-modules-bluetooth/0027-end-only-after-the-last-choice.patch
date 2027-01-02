@@ -1,4 +1,4 @@
-From f64ef6fcac15ec8309058b7c7896b9f82a98bb30 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: rebase <rebase@invalid>
 Date: Wed, 30 Dec 2026 17:08:56 +0100
 Subject: [PATCH] fix(airpods): let only the selection that activated last end
@@ -11,6 +11,8 @@ Consumers: finishManualSelect is called by finishAirPodsSelection only; the new 
 Same pattern: finishManualSelect is the one place that removes and adds an override; upstream's own handler still moves a classic profile after the other one for any two devices, which reads no override.
 States: two selections crossing on one or both profiles, on none, a selection that fails, one ended by an ear report or a disconnect, the same device twice.
 Kept: mLast holds one Selection until the next activation, in memory only, under the tracker lock.
+
+Patch-File: airpods/0027-end-only-after-the-last-choice
 ---
  .../btservice/ActiveDeviceManager.java        | 52 +++++++++++--------
  .../btservice/AirPodsRouteTracker.java        | 35 +++++++++----
@@ -18,10 +20,10 @@ Kept: mLast holds one Selection until the next activation, in memory only, under
  3 files changed, 75 insertions(+), 30 deletions(-)
 
 diff --git a/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java b/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
-index 8e80faf..5b26431 100644
+index 3a6664011802065bfab64bdd2f8bda1db821dec5..c8c5911f19659c744ffc18b9ae4e0714943ecc9e 100644
 --- a/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
 +++ b/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
-@@ -255,14 +255,18 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -256,14 +256,18 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
                  if (mAirPodsRoute.isHeldAtConnect(address)) {
                      scheduleAirPodsConnectGateTimeoutLocked(device);
                  }
@@ -42,7 +44,7 @@ index 8e80faf..5b26431 100644
              }
          }
      }
-@@ -271,25 +275,31 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -272,25 +276,31 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
       * The ear gate held the other classic profile while the selection ran, as it could still fail:
       * its connect, or the switch that follows a device that becomes active. That is done now.
       */
@@ -94,7 +96,7 @@ index 8e80faf..5b26431 100644
          }
      }
 diff --git a/android/app/src/com/android/bluetooth/btservice/AirPodsRouteTracker.java b/android/app/src/com/android/bluetooth/btservice/AirPodsRouteTracker.java
-index eb76099..459fd18 100644
+index eb76099f00347b30804d5eb050ae6d5b858b97a2..459fd18eb4cfdf64d3243e7cb1bf370d3f5fad82 100644
 --- a/android/app/src/com/android/bluetooth/btservice/AirPodsRouteTracker.java
 +++ b/android/app/src/com/android/bluetooth/btservice/AirPodsRouteTracker.java
 @@ -65,8 +65,9 @@ final class AirPodsRouteTracker {
@@ -187,7 +189,7 @@ index eb76099..459fd18 100644
              mHeldAtConnect.remove(address);
              mAwayIntent.remove(address);
 diff --git a/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsRouteTrackerTest.java b/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsRouteTrackerTest.java
-index 3d0e3df..65b1435 100644
+index 3d0e3dfbc3ed9fd59c2acee2d6ae81dbe0949658..65b14354811d37ea810586d32278f68b5f010651 100644
 --- a/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsRouteTrackerTest.java
 +++ b/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsRouteTrackerTest.java
 @@ -314,6 +314,24 @@ public class AirPodsRouteTrackerTest {
@@ -215,6 +217,3 @@ index 3d0e3df..65b1435 100644
      @Test
      public void manualSelect_thatAnLeDeviceOrHearingAidOvertakesIsNoOverride() {
          final var first = start(A);
--- 
-2.47.3
-

@@ -1,4 +1,4 @@
-From bdfb961825bbbdf2f49486bbb5b78315f91682ac Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Mon, 28 Dec 2026 02:51:38 +0100
 Subject: [PATCH] fix: keep the SMS tokens of an app apart per user (AP-REV-44)
@@ -30,12 +30,14 @@ States: owner, secondary user, Private Space and a slot with SMS on get their
 text as upstream; a slot with SMS off gets none and its request waits.
 Failures: a user that cannot be read counts as SMS off, so the text goes on.
 Tests: AppSmsManagerWalk, kept in the patch package.
+
+Patch-File: privacy/app-profiles/0003-keep-sms-tokens-apart-per-user
 ---
  .../internal/telephony/AppSmsManager.java     | 76 ++++++++++---------
  1 file changed, 39 insertions(+), 37 deletions(-)
 
 diff --git a/src/java/com/android/internal/telephony/AppSmsManager.java b/src/java/com/android/internal/telephony/AppSmsManager.java
-index 318bd99..95ebe1d 100644
+index 318bd99508cdb45874ba5ca50bc6e1f5e378dc9f..95ebe1d4139900c5c0009c091f315ef979ba9d94 100644
 --- a/src/java/com/android/internal/telephony/AppSmsManager.java
 +++ b/src/java/com/android/internal/telephony/AppSmsManager.java
 @@ -31,7 +31,6 @@ import android.telephony.SmsManager;
@@ -218,6 +220,3 @@ index 318bd99..95ebe1d 100644
      }
  
  }
--- 
-2.47.3
-

@@ -1,4 +1,4 @@
-From 7dee8a448d218b11aa63d3c28973d5ca81518622 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: rebase <rebase@invalid>
 Date: Mon, 28 Dec 2026 20:33:49 +0100
 Subject: [PATCH] fix: close the picture gate while the decoy photo is not
@@ -17,12 +17,14 @@ Same pattern: the four list queries pass their start time.
 Kept: mDecoyAnsweredAt, memory only.
 Open: an asynchronous child query is not told of a later answer; it hides,
 it does not show.
+
+Patch-File: privacy/tripwire/0068-close-the-gate-while-unknown
 ---
  .../ExternalStorageProvider.java              | 47 ++++++++++++++-----
  1 file changed, 35 insertions(+), 12 deletions(-)
 
 diff --git a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
-index 5f70f73de..b79eb0725 100644
+index 5f70f73de3472997fdde8d901adcf8f2551bd40e..b79eb07254141a13af96f0fc734b048b89105bf5 100644
 --- a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
 +++ b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
 @@ -485,13 +485,15 @@ public class ExternalStorageProvider extends FileSystemProvider {
@@ -137,6 +139,3 @@ index 5f70f73de..b79eb0725 100644
                  querySearchDocuments(parent, projection, Collections.emptySet(), queryArgs));
      }
  
--- 
-2.47.3
-

@@ -1,4 +1,4 @@
-From d0815f8fd517488f457c0453509a0c1ff175795a Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 03:42:41 +0100
 Subject: [PATCH] tripwire: show a file that took the path of the photo
@@ -44,6 +44,8 @@ photo, it stays hidden and counted. A lookup that fails changes nothing.
 Cost: the committing thread reads the digest of a file at the path of the
 photo when its size is the same and its number is not; no lock is held.
 Tests: TripwireBaitTest in the platform package runs this class.
+
+Patch-File: privacy/tripwire/0028-show-a-file-that-took-the-path
 ---
  .../android/providers/media/DecoyFile.java    |  20 +--
  .../providers/media/MediaProvider.java        |  11 +-
@@ -52,7 +54,7 @@ Tests: TripwireBaitTest in the platform package runs this class.
  4 files changed, 117 insertions(+), 46 deletions(-)
 
 diff --git a/src/com/android/providers/media/DecoyFile.java b/src/com/android/providers/media/DecoyFile.java
-index 7fa3f2c..898d7b5 100644
+index 7fa3f2cbfcbc7f06826fbaeaeb40c496607fea98..898d7b56191911ea1114be7db8333c30d4fbbeb7 100644
 --- a/src/com/android/providers/media/DecoyFile.java
 +++ b/src/com/android/providers/media/DecoyFile.java
 @@ -113,19 +113,23 @@ final class DecoyFile {
@@ -88,10 +90,10 @@ index 7fa3f2c..898d7b5 100644
          if (identity == null) {
              return null;
 diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
-index a69b52b..ffc44b9 100644
+index 96dcf5a45c49e039e6c0dde475f55dc3c19d2631..7fa81bb3ffdd70d71c9ae25625e027e781fc3619 100644
 --- a/src/com/android/providers/media/MediaProvider.java
 +++ b/src/com/android/providers/media/MediaProvider.java
-@@ -1205,8 +1205,10 @@ public class MediaProvider extends ContentProvider {
+@@ -1210,8 +1210,10 @@ public class MediaProvider extends ContentProvider {
              handleUpdatedRowForFuse(helper, oldRow, newRow);
              handleOwnerPackageNameChange(oldRow.getPath(), oldRow.getOwnerPackageName(),
                      newRow.getOwnerPackageName());
@@ -103,7 +105,7 @@ index a69b52b..ffc44b9 100644
                  helper.postBackground(() -> mTripwireBait.rowChanged(oldRow.getId()));
              }
              acceptWithExpansion(helper::notifyUpdate, oldRow.getVolumeName(), oldRow.getId(),
-@@ -7385,7 +7387,7 @@ public class MediaProvider extends ContentProvider {
+@@ -7454,7 +7456,7 @@ public class MediaProvider extends ContentProvider {
  
          // ObliviOS (ADR-472): the decoy photo of Tripwire is not in what another app is answered
          String bait = TripwireBait.path();
@@ -112,7 +114,7 @@ index a69b52b..ffc44b9 100644
              switch (match) {
                  case IMAGES_MEDIA:
                  case IMAGES_MEDIA_ID:
-@@ -7400,7 +7402,10 @@ public class MediaProvider extends ContentProvider {
+@@ -7469,7 +7471,10 @@ public class MediaProvider extends ContentProvider {
                  case DOWNLOADS:
                  case DOWNLOADS_ID:
                      if (mTripwireBait.isHiddenFrom(mCallingIdentity.get().uid)) {
@@ -125,7 +127,7 @@ index a69b52b..ffc44b9 100644
                          // known here. The internal volume counts its ids by itself.
                          if (!MediaStore.VOLUME_INTERNAL.equals(volumeName)) {
 diff --git a/src/com/android/providers/media/TripwireBait.java b/src/com/android/providers/media/TripwireBait.java
-index e6b85c0..50b93b0 100644
+index e6b85c04924c47b5c5314412bf54e497f425c29b..50b93b099ec4e8f16c43b0ef9d100229d8857ecd 100644
 --- a/src/com/android/providers/media/TripwireBait.java
 +++ b/src/com/android/providers/media/TripwireBait.java
 @@ -134,7 +134,7 @@ public final class TripwireBait {
@@ -372,7 +374,7 @@ index e6b85c0..50b93b0 100644
      }
  
 diff --git a/src/com/android/providers/media/photopicker/data/ExternalDbFacade.java b/src/com/android/providers/media/photopicker/data/ExternalDbFacade.java
-index 7247893..e79fbf9 100644
+index 7247893a607460383662e4b42a5a8343b93b6fde..e79fbf982f4cb8d112d0676268d5db840955d96c 100644
 --- a/src/com/android/providers/media/photopicker/data/ExternalDbFacade.java
 +++ b/src/com/android/providers/media/photopicker/data/ExternalDbFacade.java
 @@ -848,10 +848,10 @@ public class ExternalDbFacade {
@@ -389,6 +391,3 @@ index 7247893..e79fbf9 100644
      }
  
      private SQLiteQueryBuilder createMediaQueryBuilder() {
--- 
-2.47.3
-

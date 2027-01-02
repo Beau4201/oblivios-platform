@@ -1,4 +1,4 @@
-From 53a773bebb9a9ff121b94b5989607e5fbe775c35 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sat, 26 Dec 2026 19:31:35 +0100
 Subject: [PATCH] tripwire: check the alerts of a decoy on time (TW2-REV-60)
@@ -47,6 +47,8 @@ while an alarm waits, a decoy that was dropped, a phone that is awake.
 Tests: alertIsListedWhileThePhoneSleeps, alertIsListedAfterTheClockWasSet,
 clockPassesAnAlarm, alarmInThePastGoesOffNow and manyAlarmsHoldNoCall in
 CalendarTwinTest.
+
+Patch-File: privacy/tripwire/0010-check-the-alerts-of-a-decoy-on-time
 ---
  .../calendar/CalendarAlarmManager.java        |   9 +-
  .../providers/calendar/CalendarProvider2.java |   2 +
@@ -54,7 +56,7 @@ CalendarTwinTest.
  3 files changed, 127 insertions(+), 23 deletions(-)
 
 diff --git a/src/com/android/providers/calendar/CalendarAlarmManager.java b/src/com/android/providers/calendar/CalendarAlarmManager.java
-index c8daec2..fc9fd8d 100644
+index c8daec2f038167e73634cf2445944aeb5b2a3244..fc9fd8dcedc214f07748b7ba738e85aa6b0aecb1 100644
 --- a/src/com/android/providers/calendar/CalendarAlarmManager.java
 +++ b/src/com/android/providers/calendar/CalendarAlarmManager.java
 @@ -196,6 +196,11 @@ public class CalendarAlarmManager {
@@ -88,7 +90,7 @@ index c8daec2..fc9fd8d 100644
          long localOffset = time.getGmtOffset() * 1000;
  
 diff --git a/src/com/android/providers/calendar/CalendarProvider2.java b/src/com/android/providers/calendar/CalendarProvider2.java
-index ba62e9d..df27c99 100644
+index a164c34f2286b6b60b58178ef9df4e944dc0728b..a16c093f2aec5282b582d86515f6c4829fd22231 100644
 --- a/src/com/android/providers/calendar/CalendarProvider2.java
 +++ b/src/com/android/providers/calendar/CalendarProvider2.java
 @@ -507,6 +507,8 @@ public class CalendarProvider2 extends SQLiteContentProvider implements OnAccoun
@@ -101,7 +103,7 @@ index ba62e9d..df27c99 100644
      };
  
 diff --git a/src/com/android/providers/calendar/TripwireCalendar.java b/src/com/android/providers/calendar/TripwireCalendar.java
-index 81f1beb..262e1dc 100644
+index bb3a146192d268b9fe1105c39309a239804f1f6d..7852f8ff3e164ddd66d750442ceaeacf39a73f44 100644
 --- a/src/com/android/providers/calendar/TripwireCalendar.java
 +++ b/src/com/android/providers/calendar/TripwireCalendar.java
 @@ -12,9 +12,12 @@ import android.content.Context;
@@ -193,8 +195,8 @@ index 81f1beb..262e1dc 100644
 +                return mCheckTime;
 +            }
          };
-         // It reports a check that is late, as one is on a phone that slept. A clock that stands still
-         // has none.
+         // It reports a phone that was unlocked long ago and had no check, as a decoy that is being filled.
+         // A clock that stands still has no such phone.
 @@ -182,29 +209,48 @@ final class TripwireCalendar extends CalendarProvider2 {
              handler.removeCallbacksAndMessages(self);
              handler.postDelayed(() -> {
@@ -330,6 +332,3 @@ index 81f1beb..262e1dc 100644
          }
      }
  
--- 
-2.47.3
-

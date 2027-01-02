@@ -1,27 +1,26 @@
-From f6132a5bf605e2df1e580bf6d24dbc484af2036d Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 30 Oct 2026 18:28:30 +0100
-Subject: [PATCH] telephony: answer an app with a persona with the cells of its place
+Subject: [PATCH] telephony: answer an app with a persona with the cells of its
+ place
 
 getAllCellInfo, requestCellInfoUpdate and getCellLocation return the cells of the place of an app that has a persona (the persona file of the system server, the cells of the image); its service state and network scan carry no location information of the real radio. ADR-208.
+
+Patch-File: privacy/compartments-profiles/0001-persona-gets-cells-of-its-place
 ---
- src/com/android/phone/CellSubset.java         | 108 ++++++++++++++++
- src/com/android/phone/PersonaCells.java       |  91 ++++++++++++++
- src/com/android/phone/PersonaFile.java        | 115 ++++++++++++++++++
- src/com/android/phone/PersonaReader.java      |  87 +++++++++++++
+ src/com/android/phone/CellSubset.java         | 121 ++++++++++++++++++
+ src/com/android/phone/PersonaCells.java       |  91 +++++++++++++
+ src/com/android/phone/PersonaFile.java        | 121 ++++++++++++++++++
+ src/com/android/phone/PersonaReader.java      |  91 +++++++++++++
  .../android/phone/PhoneInterfaceManager.java  |  36 ++++++
- 5 files changed, 437 insertions(+)
- create mode 100644 src/com/android/phone/CellSubset.java
- create mode 100644 src/com/android/phone/PersonaCells.java
- create mode 100644 src/com/android/phone/PersonaFile.java
- create mode 100644 src/com/android/phone/PersonaReader.java
+ 5 files changed, 460 insertions(+)
 
 diff --git a/src/com/android/phone/CellSubset.java b/src/com/android/phone/CellSubset.java
 new file mode 100644
-index 0000000..84f1c78
+index 0000000000000000000000000000000000000000..6cd22090bc5eaa5ef28c60765e26d90155bd1d5d
 --- /dev/null
 +++ b/src/com/android/phone/CellSubset.java
-@@ -0,0 +1,108 @@
+@@ -0,0 +1,121 @@
 +// SPDX-License-Identifier: Apache-2.0
 +package com.android.phone;
 +
@@ -30,7 +29,6 @@ index 0000000..84f1c78
 +import java.util.HashMap;
 +import java.util.List;
 +import java.util.Map;
-+import java.util.regex.Pattern;
 +
 +/**
 + * The cell towers of the persona (ADR-208): a few towers per place of {@link Places}, with the operator codes of the country,
@@ -39,12 +37,16 @@ index 0000000..84f1c78
 + * <p>Format: one line per cell, five tab-separated decimal fields and a newline after every line: {@code placeId mcc mnc tac
 + * cid}. The mcc is 200 to 799, the mnc 0 to 999, the tac 0 to 65535 and the cid 0 to 2^32-1. At most 64 lines belong to one
 + * place, and {@link #cellsFor} returns the first 8 of them.
++ *
++ * <p>The parse is one pass over the characters, without a regular expression and without a split: the file has 400,000 lines,
++ * and the first read of it ran under a system lock (the regex version took 10 s on a host in the interpreter, 15 s or more on
++ * the phone).
 + */
 +final class CellSubset {
 +    static final int MAX_LINES = 1000000;
 +    static final int MAX_PER_PLACE = 64;
 +    static final int RETURNED = 8;
-+    private static final Pattern NUMBER = Pattern.compile("0|[1-9][0-9]{0,9}");
++    private static final int MAX_DIGITS = 10;
 +
 +    static final class Cell {
 +        final int mcc;
@@ -72,23 +74,40 @@ index 0000000..84f1c78
 +            throw new IllegalArgumentException("not a cell file");
 +        }
 +        Map<Integer, List<Cell>> out = new HashMap<>();
-+        int start = 0;
++        long[] v = new long[5];
++        int p = 0;
 +        int lines = 0;
-+        while (start < tsv.length()) {
-+            int end = tsv.indexOf('\n', start);
++        while (p < tsv.length()) {
 +            if (++lines > MAX_LINES) {
 +                throw new IllegalArgumentException("too many lines");
 +            }
-+            String[] f = tsv.substring(start, end).split("\t", -1);
-+            start = end + 1;
-+            if (f.length != 5) {
-+                throw new IllegalArgumentException("a line has " + f.length + " fields");
++            // five fields, each of the grammar 0|[1-9][0-9]{0,9} (ASCII digits, no sign, no leading zero), the first four
++            // ended by a tab and the fifth by the newline; the file ends in a newline, so the inner loop always stops
++            for (int k = 0; k < 5; k++) {
++                int s = p;
++                long n = 0;
++                char c;
++                while ((c = tsv.charAt(p)) != '\t' && c != '\n') {
++                    if (c < '0' || c > '9' || p - s >= MAX_DIGITS) {
++                        throw new IllegalArgumentException("not a number");
++                    }
++                    n = n * 10 + (c - '0');
++                    p++;
++                }
++                if (p == s || (p - s > 1 && tsv.charAt(s) == '0')) {
++                    throw new IllegalArgumentException("not a number");
++                }
++                if (c != (k < 4 ? '\t' : '\n')) {
++                    throw new IllegalArgumentException("a line does not have 5 fields");
++                }
++                v[k] = n;
++                p++;
 +            }
-+            long place = number(f[0]);
-+            long mcc = number(f[1]);
-+            long mnc = number(f[2]);
-+            long tac = number(f[3]);
-+            long cid = number(f[4]);
++            long place = v[0];
++            long mcc = v[1];
++            long mnc = v[2];
++            long tac = v[3];
++            long cid = v[4];
 +            if (place < 1 || place > Integer.MAX_VALUE || mcc < 200 || mcc > 799 || mnc > 999 || tac > 65535 || cid > 4294967295L) {
 +                throw new IllegalArgumentException("a value is out of range");
 +            }
@@ -101,13 +120,6 @@ index 0000000..84f1c78
 +        return new CellSubset(out);
 +    }
 +
-+    private static long number(String s) {
-+        if (!NUMBER.matcher(s).matches()) {
-+            throw new IllegalArgumentException("not a number");
-+        }
-+        return Long.parseLong(s);
-+    }
-+
 +    /**
 +     * The numeric operator of the first cell of the place, as a real operator property holds it: the mcc and the mnc, the mnc
 +     * with two digits below 100 and three otherwise; "" for a place without cells.
@@ -118,7 +130,7 @@ index 0000000..84f1c78
 +            return "";
 +        }
 +        Cell first = all.get(0);
-+        return first.mcc + String.format("%02d", first.mnc);
++        return first.mcc + (first.mnc < 10 ? "0" : "") + first.mnc;  // not String.format: the digits would follow the locale
 +    }
 +
 +    /** At most 8 cells of the place in file order; empty for a place without cells. */
@@ -132,7 +144,7 @@ index 0000000..84f1c78
 +}
 diff --git a/src/com/android/phone/PersonaCells.java b/src/com/android/phone/PersonaCells.java
 new file mode 100644
-index 0000000..2e1191a
+index 0000000000000000000000000000000000000000..61424f441fc9d2fdcbe1c57990414fb52476115b
 --- /dev/null
 +++ b/src/com/android/phone/PersonaCells.java
 @@ -0,0 +1,91 @@
@@ -199,7 +211,7 @@ index 0000000..2e1191a
 +    private static CellIdentityLte identity(CellSubset.Cell c) {
 +        int ci = (int) (c.cid & LTE_CI_MASK);
 +        return new CellIdentityLte(ci, ci % LTE_PCI_COUNT, c.tac, CellInfo.UNAVAILABLE, new int[0], CellInfo.UNAVAILABLE,
-+                String.valueOf(c.mcc), String.format("%02d", c.mnc), "", "", Collections.<String>emptyList(), null);
++                String.valueOf(c.mcc), (c.mnc < 10 ? "0" : "") + c.mnc, "", "", Collections.<String>emptyList(), null);
 +    }
 +
 +    private List<CellSubset.Cell> cellsFor(int placeId) {
@@ -229,10 +241,10 @@ index 0000000..2e1191a
 +}
 diff --git a/src/com/android/phone/PersonaFile.java b/src/com/android/phone/PersonaFile.java
 new file mode 100644
-index 0000000..92d80ed
+index 0000000000000000000000000000000000000000..8964d57f8e090aa9f11ba8c94bef37da7e541182
 --- /dev/null
 +++ b/src/com/android/phone/PersonaFile.java
-@@ -0,0 +1,115 @@
+@@ -0,0 +1,121 @@
 +// SPDX-License-Identifier: Apache-2.0
 +package com.android.phone;
 +
@@ -282,7 +294,13 @@ index 0000000..92d80ed
 +            }
 +            sorted.put(appId, place);
 +        }
-+        StringBuilder b = new StringBuilder(String.format("s %016x\n", salt));
++        // Sixteen hex digits, padded with zeros: String.format is refused by the Bluetooth build (AndroidFrameworkEfficientStrings).
++        String hex = Long.toHexString(salt);
++        StringBuilder b = new StringBuilder("s ");
++        for (int i = hex.length(); i < 16; i++) {
++            b.append('0');
++        }
++        b.append(hex).append('\n');
 +        for (Map.Entry<Integer, Integer> e : sorted.entrySet()) {
 +            b.append("p ").append(e.getKey()).append(' ').append(e.getValue()).append('\n');
 +        }
@@ -350,10 +368,10 @@ index 0000000..92d80ed
 +}
 diff --git a/src/com/android/phone/PersonaReader.java b/src/com/android/phone/PersonaReader.java
 new file mode 100644
-index 0000000..03bc2d3
+index 0000000000000000000000000000000000000000..7a794d9497f30da43efdf2d9ca6586cc7938cab5
 --- /dev/null
 +++ b/src/com/android/phone/PersonaReader.java
-@@ -0,0 +1,87 @@
+@@ -0,0 +1,91 @@
 +// SPDX-License-Identifier: Apache-2.0
 +package com.android.phone;
 +
@@ -371,7 +389,8 @@ index 0000000..03bc2d3
 + * Bluetooth app each have a copy of this class and of {@link PersonaFile}, and ask which place an app is in. The rules are those
 + * of the sensor service for {@code sensor_modes}: the file is opened without following a link, it must be a regular file owned
 + * by the system user and not writable by group or others, it must not be larger than {@link #MAX_BYTES}, and it is parsed
-+ * strictly. A file that cannot be used means no persona for anyone (the answer is 0, the real data). The file is looked at
++ * strictly. A file that cannot be used keeps the table that was last read (a file that is unreadable for a moment must not
++ * give every Isolated app the real data); before a first table is read the answer is 0, no persona. The file is looked at
 + * again at most once a second, however often the question is asked.
 + */
 +public final class PersonaReader {
@@ -402,7 +421,10 @@ index 0000000..03bc2d3
 +
 +    synchronized int placeOf(int uid, long nowMs) {
 +        if (!mLoaded || nowMs - mLoadedAtMs >= INTERVAL_MS) {
-+            mFile = load();
++            PersonaFile fresh = load();
++            if (fresh != null) {
++                mFile = fresh;  // a file that cannot be used now leaves the last table in force: it is never read as "no persona"
++            }
 +            mLoadedAtMs = nowMs;
 +            mLoaded = true;
 +        }
@@ -442,7 +464,7 @@ index 0000000..03bc2d3
 +    }
 +}
 diff --git a/src/com/android/phone/PhoneInterfaceManager.java b/src/com/android/phone/PhoneInterfaceManager.java
-index c634fc0..d2cf61b 100644
+index c634fc09d0aa4eadc5c465dd197f699c5b906bf2..d2cf61bcd42feefceda90004d92d3b9b67ef814a 100644
 --- a/src/com/android/phone/PhoneInterfaceManager.java
 +++ b/src/com/android/phone/PhoneInterfaceManager.java
 @@ -462,6 +462,9 @@ public class PhoneInterfaceManager extends ITelephony.Stub {
@@ -523,6 +545,3 @@ index c634fc0..d2cf61b 100644
          int subId = phone.getSubId();
          if (!TelephonyPermissions.checkCallingOrSelfReadPhoneState(
                  mApp, subId, callingPackage, callingFeatureId, "getServiceStateForSubscriber")) {
--- 
-2.47.3
-

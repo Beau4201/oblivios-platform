@@ -1,4 +1,4 @@
-From 270d98e48a42f919b39319f927eb4871dac74f4d Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 03:48:35 +0100
 Subject: [PATCH] app-profiles: keep a removed slot's item out of reach
@@ -15,16 +15,18 @@ Kept: nothing new.
 Failures: an unknown profile type counts as a slot; a missing row is left to the query that follows.
 Consumers: isItemOfSeparatedUser has four callers, all with an item URI; each now also refuses a removed user's item.
 Same pattern: the path gates still ask isSeparated; a removed user's storage is deleted with it.
+
+Patch-File: privacy/app-profiles/0018-keep-removed-slot-items-out-of-reach
 ---
  .../providers/media/MediaProvider.java        | 19 ++++++++++++++-----
  .../providers/media/util/UserSeparation.java  | 10 ++++++++++
  2 files changed, 24 insertions(+), 5 deletions(-)
 
 diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
-index 4275c01..7f397df 100644
+index bd1b27800eba0743ebf9c5bd27299dd000460cc6..875d44961e9c5ee2707d5877761f7898a15a5264 100644
 --- a/src/com/android/providers/media/MediaProvider.java
 +++ b/src/com/android/providers/media/MediaProvider.java
-@@ -404,6 +404,7 @@ import java.util.concurrent.RejectedExecutionException;
+@@ -413,6 +413,7 @@ import java.util.concurrent.RejectedExecutionException;
  import java.util.concurrent.TimeUnit;
  import java.util.concurrent.TimeoutException;
  import java.util.function.Consumer;
@@ -32,7 +34,7 @@ index 4275c01..7f397df 100644
  import java.util.function.Supplier;
  import java.util.function.UnaryOperator;
  import java.util.regex.Matcher;
-@@ -7359,8 +7360,8 @@ public class MediaProvider extends ContentProvider {
+@@ -7617,8 +7618,8 @@ public class MediaProvider extends ContentProvider {
       * behind it holds nothing to guard: its queries carry the separation clause themselves.
       */
      private boolean isItemOfSeparatedUser(@NonNull Uri uri, boolean forWrite) {
@@ -42,7 +44,7 @@ index 4275c01..7f397df 100644
                  || MediaStore.VOLUME_INTERNAL.equals(MediaStore.getVolumeName(uri))
                  // An album is a view with no file column; ensureThumbnail asks per track.
                  || matchUri(uri, /* allowHidden= */ true) == AUDIO_ALBUMS_ID
-@@ -7379,8 +7380,15 @@ public class MediaProvider extends ContentProvider {
+@@ -7637,8 +7638,15 @@ public class MediaProvider extends ContentProvider {
              restoreLocalCallingIdentity(token);
          }
          final int pathUserId = FileUtils.extractUserId(path);
@@ -60,7 +62,7 @@ index 4275c01..7f397df 100644
      }
  
      /**
-@@ -11518,13 +11526,14 @@ public class MediaProvider extends ContentProvider {
+@@ -11936,13 +11944,14 @@ public class MediaProvider extends ContentProvider {
                      final String volumeName = MediaStore.getVolumeName(uri);
                      final Uri baseUri = MediaStore.Audio.Media.getContentUri(volumeName);
                      final long albumId = ContentUris.parseId(uri);
@@ -78,7 +80,7 @@ index 4275c01..7f397df 100644
                              }
                              final long audioId = c.getLong(0);
 diff --git a/src/com/android/providers/media/util/UserSeparation.java b/src/com/android/providers/media/util/UserSeparation.java
-index 0e99686..535227c 100644
+index 0e996865cd3a77d020d190e898ddcd6f4de85ad6..535227c92f401837d83948a4894c44a24dfb50ef 100644
 --- a/src/com/android/providers/media/util/UserSeparation.java
 +++ b/src/com/android/providers/media/util/UserSeparation.java
 @@ -17,6 +17,16 @@ public final class UserSeparation {
@@ -98,6 +100,3 @@ index 0e99686..535227c 100644
      /**
       * AP-AUD-02: the condition that keeps only the entries whose group (an album, for its art) holds a row the caller
       * may see. {@code rows} is {@link #rowClause}.
--- 
-2.47.3
-

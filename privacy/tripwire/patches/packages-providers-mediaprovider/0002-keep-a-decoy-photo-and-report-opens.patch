@@ -1,4 +1,4 @@
-From 72dd5dd67dddc7cbc4d98e3f4ad4381593656dd5 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 23 Dec 2026 20:53:56 +0100
 Subject: [PATCH] tripwire: keep a decoy photo in the camera folder and report
@@ -20,16 +20,17 @@ createMediaQueryBuilder and createMediaQueryBuilderForMediaSets of the
 picker leave the row out.
 Same pattern: the download cursor of the picker reads no images, and audio
 and video queries cannot hold the row.
+
+Patch-File: privacy/tripwire/0002-keep-a-decoy-photo-and-report-opens
 ---
  .../media/MediaDocumentsProvider.java         |  30 ++
- .../providers/media/MediaProvider.java        |  47 ++++
- .../android/providers/media/TripwireBait.java | 262 ++++++++++++++++++
+ .../providers/media/MediaProvider.java        |  69 ++++
+ .../android/providers/media/TripwireBait.java | 367 ++++++++++++++++++
  .../photopicker/data/ExternalDbFacade.java    |  12 +
- 4 files changed, 351 insertions(+)
- create mode 100644 src/com/android/providers/media/TripwireBait.java
+ 4 files changed, 478 insertions(+)
 
 diff --git a/src/com/android/providers/media/MediaDocumentsProvider.java b/src/com/android/providers/media/MediaDocumentsProvider.java
-index ebfee67..7817ad2 100644
+index ebfee6704421db3a55802ebee05972dec8acfd8b..7817ad297c3177a1b77ffa4bb8f5fa4de9c7d1ad 100644
 --- a/src/com/android/providers/media/MediaDocumentsProvider.java
 +++ b/src/com/android/providers/media/MediaDocumentsProvider.java
 @@ -699,8 +699,16 @@ public class MediaDocumentsProvider extends DocumentsProvider {
@@ -93,10 +94,10 @@ index ebfee67..7817ad2 100644
          final ContentResolver resolver = getContext().getContentResolver();
          final MatrixCursor result = new MatrixCursor(resolveDocumentProjection(projection));
 diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
-index bef7c76..b0c03f5 100644
+index 9b9463fbe6682509f9ca6b74046c76ae8b7fbb7f..a96a11f95da26ba24f535a6e2fbe89c541339a7e 100644
 --- a/src/com/android/providers/media/MediaProvider.java
 +++ b/src/com/android/providers/media/MediaProvider.java
-@@ -1746,6 +1746,8 @@ public class MediaProvider extends ContentProvider {
+@@ -1751,6 +1751,8 @@ public class MediaProvider extends ContentProvider {
          } else {
              mTranscodeHelper = new TranscodeHelperNoOp();
          }
@@ -105,16 +106,21 @@ index bef7c76..b0c03f5 100644
  
          final IntentFilter packageFilter = new IntentFilter();
          packageFilter.setPriority(10);
-@@ -7346,6 +7348,23 @@ public class MediaProvider extends ContentProvider {
+@@ -7415,6 +7417,28 @@ public class MediaProvider extends ContentProvider {
              }
          }
  
-+        // ObliviOS (ADR-472): the decoy photo of Tripwire is in the images and the files only
++        // ObliviOS (ADR-472): the decoy photo of Tripwire is not in what another app is answered
 +        String bait = TripwireBait.path();
 +        if (bait != null) {
 +            switch (match) {
 +                case IMAGES_MEDIA:
 +                case IMAGES_MEDIA_ID:
++                // a rename to another extension makes the row a video or an audio one
++                case VIDEO_MEDIA:
++                case VIDEO_MEDIA_ID:
++                case AUDIO_MEDIA:
++                case AUDIO_MEDIA_ID:
 +                case FILES:
 +                case FILES_ID:
 +                    if (mTripwireBait.isHiddenFrom(mCallingIdentity.get().uid)) {
@@ -129,7 +135,7 @@ index bef7c76..b0c03f5 100644
          return qb;
      }
  
-@@ -8039,6 +8058,26 @@ public class MediaProvider extends ContentProvider {
+@@ -8119,6 +8143,41 @@ public class MediaProvider extends ContentProvider {
  
      private Bundle callInternal(String method, String arg, Bundle extras) {
          switch (method) {
@@ -139,11 +145,26 @@ index bef7c76..b0c03f5 100644
 +                    throw new SecurityException("only the system arms the decoy");
 +                }
 +                final boolean arm = extras.getBoolean(TripwireBait.EXTRA_ARM);
++                final boolean remove = extras.getBoolean(TripwireBait.EXTRA_REMOVE);
 +                final String[] hidden = extras.getStringArray(TripwireBait.EXTRA_HIDDEN);
++                boolean stored = true;
 +                if (hidden != null) {
-+                    BackgroundThread.getHandler().post(() -> mTripwireBait.configure(arm, hidden));
++                    // taken before the list is stored: a word that only brings the list overtakes no plant
++                    final long word = arm || remove
++                            ? mTripwireBait.newWord() : mTripwireBait.newestWord();
++                    stored = mTripwireBait.setHidden(hidden);
++                    if (remove) {
++                        // here and not later: the answer says whether the picture is gone
++                        stored &= mTripwireBait.configure(arm, true, word);
++                    } else if (stored) {
++                        // a picture is planted only when the apps it is kept from are on disk
++                        BackgroundThread.getHandler()
++                                .post(() -> mTripwireBait.configure(arm, false, word));
++                    }
 +                }
-+                return null;
++                // ObliviOS (ADR-472): an answer, so that system_server does not say the word again, and none while the
++                // list of hidden apps is not on disk or a picture to remove is still there
++                return stored ? new Bundle() : null;
 +            }
 +            case TripwireBait.METHOD_PATH: {
 +                if (!mTripwireBait.mayKnowPath(Binder.getCallingUid())) {
@@ -156,17 +177,19 @@ index bef7c76..b0c03f5 100644
              case MediaStore.RESOLVE_PLAYLIST_MEMBERS_CALL: {
                  return getResultForResolvePlaylistMembers(extras);
              }
-@@ -11628,6 +11667,9 @@ public class MediaProvider extends ContentProvider {
+@@ -11737,6 +11796,11 @@ public class MediaProvider extends ContentProvider {
  
          Trace.beginSection("MP.ensureThumbnail");
          checkAccessForThumbnail(uri, match, signal);
-+        if (match == IMAGES_MEDIA_ID || match == FILES_ID) {
++        // ObliviOS (ADR-472): a thumbnail of the decoy photo is an open of it, by each address that names a file
++        if (match == IMAGES_MEDIA_ID || match == VIDEO_MEDIA_ID || match == AUDIO_MEDIA_ID || match == FILES_ID
++                || match == DOWNLOADS_ID) {
 +            mTripwireBait.noteRow(ContentUris.parseId(uri), Binder.getCallingUid());
 +        }
          final LocalCallingIdentity token = clearLocalCallingIdentity();
          try {
              switch (match) {
-@@ -12026,6 +12068,7 @@ public class MediaProvider extends ContentProvider {
+@@ -12135,6 +12199,7 @@ public class MediaProvider extends ContentProvider {
          } else {
              checkAccess(redactedUri, Bundle.EMPTY, file, false);
          }
@@ -174,7 +197,7 @@ index bef7c76..b0c03f5 100644
  
          // We don't check ownership for files with IS_PENDING set by FUSE
          if (isPending && !isPendingFromFuse(file)) {
-@@ -12793,6 +12836,9 @@ public class MediaProvider extends ContentProvider {
+@@ -12902,6 +12967,9 @@ public class MediaProvider extends ContentProvider {
              if (isSuccess && logTransformsMetrics) {
                  notifyTranscodeHelperOnFileOpen(path, ioPath, originalUid, transformsReason);
              }
@@ -184,7 +207,7 @@ index bef7c76..b0c03f5 100644
              restoreLocalCallingIdentity(token);
          }
      }
-@@ -14069,6 +14115,7 @@ public class MediaProvider extends ContentProvider {
+@@ -14178,6 +14246,7 @@ public class MediaProvider extends ContentProvider {
      private ConfigStore mConfigStore;
      private PickerSyncController mPickerSyncController;
      private TranscodeHelper mTranscodeHelper;
@@ -194,10 +217,10 @@ index bef7c76..b0c03f5 100644
      private FilesOwnershipUtils mFilesOwnershipUtils;
 diff --git a/src/com/android/providers/media/TripwireBait.java b/src/com/android/providers/media/TripwireBait.java
 new file mode 100644
-index 0000000..08a60bd
+index 0000000000000000000000000000000000000000..aa9d15505412090ccd8f66a38e7e60d81cba43ad
 --- /dev/null
 +++ b/src/com/android/providers/media/TripwireBait.java
-@@ -0,0 +1,262 @@
+@@ -0,0 +1,367 @@
 +/*
 + * Copyright (C) 2026 ObliviOS
 + *
@@ -237,9 +260,12 @@ index 0000000..08a60bd
 +import android.os.UserHandle;
 +import android.util.ArraySet;
 +import android.util.Log;
++import android.util.SparseBooleanArray;
 +import android.util.SparseLongArray;
 +
++import com.android.modules.utils.BackgroundThread;
 +import com.android.modules.utils.build.SdkLevel;
++import com.android.providers.media.util.FileUtils;
 +
 +import java.io.File;
 +import java.io.FileOutputStream;
@@ -252,6 +278,7 @@ index 0000000..08a60bd
 +import java.util.Locale;
 +import java.util.Random;
 +import java.util.Set;
++import java.util.concurrent.atomic.AtomicLong;
 +import java.util.function.Function;
 +
 +/**
@@ -265,6 +292,7 @@ index 0000000..08a60bd
 +    static final String METHOD_ARM = "oblivios_tripwire_arm";
 +    static final String METHOD_PATH = "oblivios_tripwire_path";
 +    static final String EXTRA_ARM = "arm";
++    static final String EXTRA_REMOVE = "remove";
 +    static final String EXTRA_HIDDEN = "hidden";
 +    static final String EXTRA_PATH = "path";
 +
@@ -285,6 +313,9 @@ index 0000000..08a60bd
 +    private final Function<File, Uri> mScan;
 +    private final SharedPreferences mPrefs;
 +    private final SparseLongArray mReported = new SparseLongArray();
++    private final SparseBooleanArray mHiddenUids = new SparseBooleanArray();
++    private final Object mHiddenStore = new Object();
++    private final AtomicLong mWords = new AtomicLong();
 +    private volatile long mId;
 +    private volatile Set<String> mHidden;
 +
@@ -306,8 +337,9 @@ index 0000000..08a60bd
 +
 +    /** While it is open, the queries of this thread are those of a platform screen, which never shows the picture. */
 +    static AutoScope platformView() {
++        Boolean before = sPlatformView.get();
 +        sPlatformView.set(Boolean.TRUE);
-+        return () -> sPlatformView.remove();
++        return () -> sPlatformView.set(before);
 +    }
 +
 +    interface AutoScope extends AutoCloseable {
@@ -324,6 +356,25 @@ index 0000000..08a60bd
 +        if (uid == Process.myUid() || UserHandle.getAppId(uid) < Process.FIRST_APPLICATION_UID) {
 +            return false;
 +        }
++        // Asked on every query of the images and files: the answer per uid is kept until the next word of the system.
++        synchronized (mHiddenUids) {
++            int known = mHiddenUids.indexOfKey(uid);
++            if (known >= 0) {
++                return mHiddenUids.valueAt(known);
++            }
++        }
++        final Set<String> named = mHidden;
++        boolean hidden = isSystemOrNamed(uid, named);
++        synchronized (mHiddenUids) {
++            // A newer word of the system came while this was asked: the answer is used once and not kept.
++            if (named == mHidden) {
++                mHiddenUids.put(uid, hidden);
++            }
++        }
++        return hidden;
++    }
++
++    private boolean isSystemOrNamed(int uid, Set<String> named) {
 +        PackageManager pm = mContext.getPackageManager();
 +        final long token = Binder.clearCallingIdentity();
 +        try {
@@ -332,7 +383,7 @@ index 0000000..08a60bd
 +                return false;
 +            }
 +            for (String name : packages) {
-+                if (mHidden.contains(name)) {
++                if (named.contains(name)) {
 +                    return true;
 +                }
 +                try {
@@ -355,23 +406,85 @@ index 0000000..08a60bd
 +            return true;
 +        }
 +        String[] packages = mContext.getPackageManager().getPackagesForUid(uid);
-+        return packages != null && Arrays.asList(packages).contains(STORAGE_PROVIDER) && isHiddenFrom(uid);
++        return packages != null && Arrays.asList(packages).contains(STORAGE_PROVIDER);
 +    }
 +
 +    /**
-+     * The word of system_server: the apps the picture is kept from, and with arm that it is to be there. Without arm a
-+     * device that never had it stays without it. Call on a background thread.
++     * The apps the picture is kept from, on disk before system_server is answered: a list that only this process knows is
++     * gone with it, and system_server does not say an answered word again. False when the list is not on disk. It has a
++     * lock of its own, so that the answer does not wait for a plant.
 +     */
-+    synchronized void configure(boolean arm, @NonNull String[] hidden) {
-+        mHidden = new ArraySet<>(hidden);
-+        mPrefs.edit().putStringSet(KEY_HIDDEN, mHidden).apply();
++    boolean setHidden(@NonNull String[] hidden) {
++        synchronized (mHiddenStore) {
++            Set<String> named = new ArraySet<>(hidden);
++            mHidden = named;
++            synchronized (mHiddenUids) {
++                mHiddenUids.clear();
++            }
++            return mPrefs.edit().putStringSet(KEY_HIDDEN, named).commit();
++        }
++    }
++
++    /**
++     * The number of a word that plants or removes, taken on the thread that receives it. It takes no lock, so that it
++     * does not wait for a plant.
++     */
++    long newWord() {
++        return mWords.incrementAndGet();
++    }
++
++    /** The number of the newest word that plants or removes, for a call that does neither. */
++    long newestWord() {
++        return mWords.get();
++    }
++
++    /**
++     * The word of system_server on the picture itself: with arm that it is to be there, and with remove that it is to be
++     * gone. Only arm plants: at an unlock the storage may not be there yet. A plant waits for the background thread, so
++     * it happens only while its word is the newest: the switch may have gone off since. Call a plant on a background
++     * thread.
++     */
++    synchronized boolean configure(boolean arm, boolean remove, long word) {
++        if (remove) {
++            return remove();
++        }
 +        String current = sPath;
-+        if (current == null && !arm) {
-+            return;
-+        }
-+        if (current == null || !new File(current).isFile()) {
++        if (arm && word == mWords.get() && (current == null || !new File(current).isFile())) {
 +            plant();
++        } else if (current != null && mId < 0 && new File(current).isFile()) {
++            // A death between the write and the scan: without its row id a thumbnail asked for by row is not counted.
++            scan(new File(current));
 +        }
++        return true;
++    }
++
++    /** The picture gets its row, and the id of that row is kept. */
++    private void scan(File file) {
++        Uri uri = mScan.apply(file);
++        mId = uri == null ? -1 : parseId(uri);
++        mPrefs.edit().putLong(KEY_ID, mId).commit();
++    }
++
++    /**
++     * The switch of the Tripwire settings is off. False when the picture is not gone: it stays known, and the call is
++     * not answered, so that system_server says it again.
++     */
++    private boolean remove() {
++        String current = sPath;
++        if (current == null) {
++            return true;
++        }
++        File file = new File(current);
++        if (!Environment.MEDIA_MOUNTED.equals(Environment.getExternalStorageState(file))
++                || (file.exists() && !file.delete())) {
++            Log.w(TAG, "decoy picture not removed");
++            return false;
++        }
++        // The scan of a file that is gone drops its row.
++        mScan.apply(file);
++        sPath = null;
++        mId = -1;
++        return mPrefs.edit().remove(KEY_PATH).remove(KEY_ID).commit();
 +    }
 +
 +    private void plant() {
@@ -386,9 +499,15 @@ index 0000000..08a60bd
 +        if (file.exists()) {
 +            return;
 +        }
-+        // Known as the decoy before it exists, so that no hidden caller sees it in between.
++        // Known as the decoy before it exists, so that no hidden caller sees it in between. It is on disk before the file
++        // is: a picture that this process cannot name after it dies would stay in the gallery as one of the owner's.
 +        sPath = file.getAbsolutePath();
 +        mId = -1;
++        if (!mPrefs.edit().putString(KEY_PATH, sPath).remove(KEY_ID).commit()) {
++            Log.w(TAG, "decoy picture not recorded");
++            sPath = null;
++            return;
++        }
 +        Bitmap bitmap = Bitmap.createBitmap(1024, 768, Bitmap.Config.ARGB_8888);
 +        Paint paint = new Paint();
 +        paint.setShader(new LinearGradient(0, 0, random.nextInt(1024), 768,
@@ -400,15 +519,16 @@ index 0000000..08a60bd
 +            bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out);
 +        } catch (IOException e) {
 +            Log.w(TAG, "decoy picture not written", e);
-+            file.delete();
-+            sPath = null;
++            // A half file that stays is still the decoy: it keeps its name, and remove() finds it.
++            if (file.delete() || !file.exists()) {
++                sPath = null;
++                mPrefs.edit().remove(KEY_PATH).apply();
++            }
 +            return;
 +        } finally {
 +            bitmap.recycle();
 +        }
-+        Uri uri = mScan.apply(file);
-+        mId = uri == null ? -1 : parseId(uri);
-+        mPrefs.edit().putString(KEY_PATH, sPath).putLong(KEY_ID, mId).apply();
++        scan(file);
 +    }
 +
 +    private static long parseId(Uri uri) {
@@ -422,14 +542,22 @@ index 0000000..08a60bd
 +    /** An app opened a file; when it is the picture, Tripwire hears of it. */
 +    void noteOpen(@Nullable String opened, int uid) {
 +        String current = sPath;
-+        if (current != null && current.equalsIgnoreCase(opened)) {
++        // The casefolded file system ignores invisible code points, so a name with them opens the same file.
++        if (current != null && opened != null
++                && current.equalsIgnoreCase(FileUtils.normalizeAndFilterDefaultIgnorableCodepoints(opened))) {
 +            report(uid);
 +        }
 +    }
 +
 +    /** As noteOpen, for a thumbnail that is asked for by its row. */
 +    void noteRow(long id, int uid) {
-+        if (sPath != null && id == mId) {
++        if (sPath == null) {
++            return;
++        }
++        if (mId < 0) {
++            // A death before the id reached the disk: found again for the next read, this one is not counted.
++            BackgroundThread.getHandler().post(() -> configure(false, false, newestWord()));
++        } else if (id == mId) {
 +            report(uid);
 +        }
 +    }
@@ -461,7 +589,7 @@ index 0000000..08a60bd
 +    }
 +}
 diff --git a/src/com/android/providers/media/photopicker/data/ExternalDbFacade.java b/src/com/android/providers/media/photopicker/data/ExternalDbFacade.java
-index 72bbb83..ce8933b 100644
+index 72bbb831c0002bb5673c811417244c267547e48b..ce8933bab96f7fa1b9d4e4afdcedfa4aa8d1e26b 100644
 --- a/src/com/android/providers/media/photopicker/data/ExternalDbFacade.java
 +++ b/src/com/android/providers/media/photopicker/data/ExternalDbFacade.java
 @@ -75,6 +75,7 @@ import androidx.annotation.VisibleForTesting;
@@ -503,6 +631,3 @@ index 72bbb83..ce8933b 100644
  
          // the file is corrupted if both datetaken and date_modified are null.
          // hence exclude those files.
--- 
-2.47.3
-

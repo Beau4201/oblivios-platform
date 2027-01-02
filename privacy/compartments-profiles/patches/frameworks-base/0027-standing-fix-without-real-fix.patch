@@ -1,4 +1,4 @@
-From 95c741b84224c27422950197022a8ad64f9d1435 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Tue, 3 Nov 2026 16:43:25 +0100
 Subject: [PATCH] compartments: give an app with a persona a standing fix while
@@ -18,15 +18,16 @@ standing position. A real fix at 1.5 m/s or more holds the standing fix back for
 120 s; an emergency gets no standing fix. The shared last-location table is
 untouched; the distance filter of a request ignores the distance between a real and
 a standing fix.
+
+Patch-File: privacy/compartments-profiles/0027-standing-fix-without-real-fix
 ---
- .../server/compartments/PersonaTrack.java     | 102 ++++++++-
+ .../server/compartments/PersonaTrack.java     | 102 +++++++-
  .../server/compartments/StandingFix.java      | 184 +++++++++++++++
- .../provider/LocationProviderManager.java     | 216 +++++++++++++++++-
- 3 files changed, 493 insertions(+), 9 deletions(-)
- create mode 100644 services/core/java/com/android/server/compartments/StandingFix.java
+ .../provider/LocationProviderManager.java     | 220 +++++++++++++++++-
+ 3 files changed, 497 insertions(+), 9 deletions(-)
 
 diff --git a/services/core/java/com/android/server/compartments/PersonaTrack.java b/services/core/java/com/android/server/compartments/PersonaTrack.java
-index 2446369..378c5b7 100644
+index 244636914bf63ff9aebcd8e2f9f445d7a012efd4..378c5b7010426afd3100a74d17524c4487bf5a9e 100644
 --- a/services/core/java/com/android/server/compartments/PersonaTrack.java
 +++ b/services/core/java/com/android/server/compartments/PersonaTrack.java
 @@ -1,27 +1,61 @@
@@ -179,7 +180,7 @@ index 2446369..378c5b7 100644
      }
 diff --git a/services/core/java/com/android/server/compartments/StandingFix.java b/services/core/java/com/android/server/compartments/StandingFix.java
 new file mode 100644
-index 0000000..a6962ba
+index 0000000000000000000000000000000000000000..a6962bac0c331aad4ea37fa1518ad02d110bbf81
 --- /dev/null
 +++ b/services/core/java/com/android/server/compartments/StandingFix.java
 @@ -0,0 +1,184 @@
@@ -368,7 +369,7 @@ index 0000000..a6962ba
 +    }
 +}
 diff --git a/services/core/java/com/android/server/location/provider/LocationProviderManager.java b/services/core/java/com/android/server/location/provider/LocationProviderManager.java
-index 7b51f52..f2b2488 100644
+index 6f839e52edf5dff7e3ba7e88e258fac1d2149bb8..b2ec6bd80ad73f6a7a78632aa59c7eb06d9cf838 100644
 --- a/services/core/java/com/android/server/location/provider/LocationProviderManager.java
 +++ b/services/core/java/com/android/server/location/provider/LocationProviderManager.java
 @@ -27,6 +27,7 @@ import static android.location.LocationManager.KEY_FLUSH_COMPLETE;
@@ -404,7 +405,7 @@ index 7b51f52..f2b2488 100644
          protected Registration(LocationRequest request, CallerIdentity identity, Executor executor,
                  LocationTransport transport, @PermissionLevel int permissionLevel) {
              super(executor, transport);
-@@ -475,6 +487,7 @@ public class LocationProviderManager extends
+@@ -481,6 +493,7 @@ public class LocationProviderManager extends
                  Log.d(TAG, mName + " provider removed registration from " + getIdentity());
              }
  
@@ -412,7 +413,7 @@ index 7b51f52..f2b2488 100644
              super.onUnregister();
          }
  
-@@ -487,11 +500,13 @@ public class LocationProviderManager extends
+@@ -493,11 +506,13 @@ public class LocationProviderManager extends
                  mAppOpsHelper.startOpNoThrow(OP_MONITOR_LOCATION, getIdentity());
              }
              onHighPowerUsageChanged();
@@ -426,7 +427,7 @@ index 7b51f52..f2b2488 100644
              onHighPowerUsageChanged();
              if (!getRequest().isHiddenFromAppOps()) {
                  mAppOpsHelper.finishOp(OP_MONITOR_LOCATION, getIdentity());
-@@ -511,6 +526,81 @@ public class LocationProviderManager extends
+@@ -517,6 +532,85 @@ public class LocationProviderManager extends
              }
          }
  
@@ -493,13 +494,17 @@ index 7b51f52..f2b2488 100644
 +                    return;
 +                }
 +                long nowMs = SystemClock.elapsedRealtime();
-+                // in an emergency the real position is what the app needs: no standing fix, and the alarm goes on
-+                if (!inEmergency && persona.track.standingDelayMs(nowMs, mStandingActiveMs, mStandingLastMs,
++                if (persona.track.standingDelayMs(nowMs, mStandingActiveMs, mStandingLastMs,
 +                        getRequest().getIntervalMillis()) <= 0) {
++                    // the next one is an interval away whether or not this one is made: a fix held back by an emergency that left
++                    // mStandingLastMs alone would be due at once again, and the alarm would fire every millisecond
 +                    mStandingLastMs = nowMs;
-+                    StandingFix.Fix fix = persona.track.stand(
-+                            SystemClock.elapsedRealtimeNanos(), System.currentTimeMillis(), standingSource());
-+                    executeOperation(acceptStandingFix(LocationResult.wrap(standingLocation(fix))));
++                    // in an emergency the real position is what the app needs: no standing fix, and the alarm goes on
++                    if (!inEmergency) {
++                        StandingFix.Fix fix = persona.track.stand(
++                                SystemClock.elapsedRealtimeNanos(), System.currentTimeMillis(), standingSource());
++                        executeOperation(acceptStandingFix(LocationResult.wrap(standingLocation(fix))));
++                    }
 +                }
 +                scheduleStanding();
 +            }
@@ -508,7 +513,7 @@ index 7b51f52..f2b2488 100644
          public @PermissionLevel int getPermissionLevel() {
              synchronized (mMultiplexerLock) {
                  return mPermissionLevel;
-@@ -773,6 +863,10 @@ public class LocationProviderManager extends
+@@ -792,6 +886,10 @@ public class LocationProviderManager extends
          @Nullable abstract ListenerOperation<LocationTransport> acceptLocationChange(
                  LocationResult fineLocationResult);
  
@@ -519,7 +524,7 @@ index 7b51f52..f2b2488 100644
          @Override
          public String toString() {
              StringBuilder builder = new StringBuilder();
-@@ -816,6 +910,10 @@ public class LocationProviderManager extends
+@@ -835,6 +933,10 @@ public class LocationProviderManager extends
          private int mNumLocationsDelivered = 0;
          @GuardedBy("mMultiplexerLock")
          private long mExpirationRealtimeMs = Long.MAX_VALUE;
@@ -530,7 +535,7 @@ index 7b51f52..f2b2488 100644
  
          protected <TTransport extends LocationTransport & ProviderTransport> LocationRegistration(
                  LocationRequest request,
-@@ -938,6 +1036,23 @@ public class LocationProviderManager extends
+@@ -957,6 +1059,23 @@ public class LocationProviderManager extends
          @Override
          @Nullable ListenerOperation<LocationTransport> acceptLocationChange(
                  LocationResult fineLocationResult) {
@@ -554,7 +559,7 @@ index 7b51f52..f2b2488 100644
              // check expiration time - alarm is not guaranteed to go off at the right time,
              // especially for short intervals
              if (SystemClock.elapsedRealtime() >= mExpirationRealtimeMs) {
-@@ -955,6 +1070,7 @@ public class LocationProviderManager extends
+@@ -974,6 +1093,7 @@ public class LocationProviderManager extends
              LocationResult locationResult = permittedLocationResult.filter(
                      new Predicate<Location>() {
                          private Location mPreviousLocation = getLastDeliveredLocation();
@@ -562,7 +567,7 @@ index 7b51f52..f2b2488 100644
  
                          @Override
                          public boolean test(Location location) {
-@@ -987,8 +1103,9 @@ public class LocationProviderManager extends
+@@ -1006,8 +1126,9 @@ public class LocationProviderManager extends
                                  // check smallest displacement
                                  double smallestDisplacementM =
                                          getRequest().getMinUpdateDistanceMeters();
@@ -574,7 +579,7 @@ index 7b51f52..f2b2488 100644
                                          <= smallestDisplacementM) {
                                      if (D) {
                                          Log.v(TAG, mName + " provider registration " + getIdentity()
-@@ -999,6 +1116,7 @@ public class LocationProviderManager extends
+@@ -1018,6 +1139,7 @@ public class LocationProviderManager extends
                              }
  
                              mPreviousLocation = location;
@@ -582,7 +587,7 @@ index 7b51f52..f2b2488 100644
                              return true;
                          }
                      });
-@@ -1037,6 +1155,7 @@ public class LocationProviderManager extends
+@@ -1056,6 +1178,7 @@ public class LocationProviderManager extends
                  public void onPreExecute() {
                      // update last delivered location
                      setLastDeliveredLocation(locationResult.getLastLocation());
@@ -590,7 +595,7 @@ index 7b51f52..f2b2488 100644
  
                      if (useWakeLock) {
                          mWakeLock.acquire(WAKELOCK_TIMEOUT_MS);
-@@ -1053,8 +1172,11 @@ public class LocationProviderManager extends
+@@ -1072,8 +1195,11 @@ public class LocationProviderManager extends
                      } else {
                          deliverLocationResult = locationResult;
                      }
@@ -604,7 +609,7 @@ index 7b51f52..f2b2488 100644
  
                      listener.deliverOnLocationChanged(deliverLocationResult,
                              useWakeLock ? mWakeLockReleaser : null);
-@@ -1359,6 +1481,23 @@ public class LocationProviderManager extends
+@@ -1378,6 +1504,23 @@ public class LocationProviderManager extends
          @Override
          @Nullable ListenerOperation<LocationTransport> acceptLocationChange(
                  @Nullable LocationResult fineLocationResult) {
@@ -628,7 +633,7 @@ index 7b51f52..f2b2488 100644
              // check expiration time - alarm is not guaranteed to go off at the right time,
              // especially for short intervals
              if (SystemClock.elapsedRealtime() >= mExpirationRealtimeMs) {
-@@ -1406,8 +1545,11 @@ public class LocationProviderManager extends
+@@ -1425,8 +1568,11 @@ public class LocationProviderManager extends
                      } else {
                          deliverLocationResult = locationResult;
                      }
@@ -642,7 +647,7 @@ index 7b51f52..f2b2488 100644
  
                      // we currently don't hold a wakelock for getCurrentLocation deliveries
                      listener.deliverOnLocationChanged(deliverLocationResult, null);
-@@ -1826,6 +1968,53 @@ public class LocationProviderManager extends
+@@ -1845,6 +1991,53 @@ public class LocationProviderManager extends
          return persona == null || mEmergencyHelper.isInEmergency(0) ? null : persona;
      }
  
@@ -696,7 +701,7 @@ index 7b51f52..f2b2488 100644
      /** The fixes of a result moved to the place of the persona of the caller; the result itself when it has none. */
      @Nullable private LocationResult personaResult(@Nullable LocationResult result,
              CallerIdentity identity) {
-@@ -1874,6 +2063,17 @@ public class LocationProviderManager extends
+@@ -1905,6 +2098,17 @@ public class LocationProviderManager extends
                          Long.MAX_VALUE),
                  permissionLevel);
  
@@ -714,7 +719,7 @@ index 7b51f52..f2b2488 100644
          if (location != null) {
              // lastly - note app ops
              int op;
-@@ -1911,7 +2111,9 @@ public class LocationProviderManager extends
+@@ -1928,7 +2132,9 @@ public class LocationProviderManager extends
              if (locationWithheld(identity)) {
                  return null;
              }
@@ -725,6 +730,3 @@ index 7b51f52..f2b2488 100644
  
              // if delivering to the same process, make a copy of the location first (since
              // location is mutable)
--- 
-2.56.0
-

@@ -1,9 +1,10 @@
-From b27a47c133d1aa049be2082333df12f0b5b65511 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: oblivios <dev@invalid>
 Date: Thu, 17 Dec 2026 15:25:20 +0100
-Subject: [PATCH 22/22] close a11y screenshot action and queued gesture
- injection in private space
+Subject: [PATCH] close a11y screenshot action and queued gesture injection in
+ private space
 
+Patch-File: privacy/private-space/0022-close-a11y-screenshot-and-queued-gestures
 ---
  .../AccessibilityInputFilter.java             |  3 +-
  .../accessibility/MotionEventInjector.java    | 47 +++++++++++++++++++
@@ -11,7 +12,7 @@ Subject: [PATCH 22/22] close a11y screenshot action and queued gesture
  3 files changed, 54 insertions(+), 4 deletions(-)
 
 diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilityInputFilter.java b/services/accessibility/java/com/android/server/accessibility/AccessibilityInputFilter.java
-index dbbb76138..069e9d9fb 100644
+index dbbb76138816dfb2e8924e65336cc2c93de702b4..069e9d9fbf81d65bfce4ed8edd3d146755a7549b 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AccessibilityInputFilter.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AccessibilityInputFilter.java
 @@ -932,7 +932,8 @@ public class AccessibilityInputFilter extends InputFilter implements EventStream
@@ -25,7 +26,7 @@ index dbbb76138..069e9d9fb 100644
              mMotionEventInjectors.put(displayId, injector);
          }
 diff --git a/services/accessibility/java/com/android/server/accessibility/MotionEventInjector.java b/services/accessibility/java/com/android/server/accessibility/MotionEventInjector.java
-index e1f90b208..707fc9b9a 100644
+index e1f90b20833adaaa7b96bae772e967658cbc4912..707fc9b9a888dbb7401b80c07a4e20b29852c278 100644
 --- a/services/accessibility/java/com/android/server/accessibility/MotionEventInjector.java
 +++ b/services/accessibility/java/com/android/server/accessibility/MotionEventInjector.java
 @@ -40,6 +40,7 @@ import com.android.internal.os.SomeArgs;
@@ -128,7 +129,7 @@ index e1f90b208..707fc9b9a 100644
          try {
              service.onPerformGestureResult(sequence, success);
 diff --git a/services/accessibility/java/com/android/server/accessibility/PrivateSpaceA11yGate.java b/services/accessibility/java/com/android/server/accessibility/PrivateSpaceA11yGate.java
-index f142e3f47..ac6f87251 100644
+index f142e3f47f9a599ab90c737213181703c8154f42..ac6f87251ae37bfc46d33128cb3cefb5716872a0 100644
 --- a/services/accessibility/java/com/android/server/accessibility/PrivateSpaceA11yGate.java
 +++ b/services/accessibility/java/com/android/server/accessibility/PrivateSpaceA11yGate.java
 @@ -38,14 +38,15 @@ final class PrivateSpaceA11yGate {
@@ -158,6 +159,3 @@ index f142e3f47..ac6f87251 100644
                  return spaceVisible.getAsBoolean();
              default:
                  return false;
--- 
-2.47.3
-

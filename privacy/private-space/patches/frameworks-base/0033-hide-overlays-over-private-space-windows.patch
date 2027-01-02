@@ -1,8 +1,9 @@
-From 3ec51d351e3f52bb79e32ff5f0f2e82d726e1ebf Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: oblivios <dev@invalid>
 Date: Thu, 17 Dec 2026 15:52:39 +0100
 Subject: [PATCH] wm,a11y: hide overlays over Private Space windows (PS-25)
 
+Patch-File: privacy/private-space/0033-hide-overlays-over-private-space-windows
 ---
  ...bstractAccessibilityServiceConnection.java |  17 ++
  .../AccessibilityManagerService.java          |  98 +++++++++++-
@@ -12,7 +13,7 @@ Subject: [PATCH] wm,a11y: hide overlays over Private Space windows (PS-25)
  5 files changed, 280 insertions(+), 34 deletions(-)
 
 diff --git a/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java b/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
-index fa5ec23e7..a8ad6cdd9 100644
+index fa5ec23e7fd4bafce44cab116253b2b995a77770..a8ad6cdd9f8fb19e5d0a434bc2fa94f3061d856a 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
 @@ -2880,6 +2880,23 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
@@ -40,7 +41,7 @@ index fa5ec23e7..a8ad6cdd9 100644
                      sc, "attachAccessibilityOverlayToDisplay");
  
 diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java b/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
-index 5dd70f688..66b043bf0 100644
+index 5dd70f6881fbbd34e7deb0cad0f778b804d87625..66b043bf0a819c020e15ce6b9bebe4dff6a8c2ff 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
 @@ -464,6 +464,8 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
@@ -209,7 +210,7 @@ index 5dd70f688..66b043bf0 100644
  
          sc.release();
 diff --git a/services/core/java/com/android/server/wm/WindowManagerInternal.java b/services/core/java/com/android/server/wm/WindowManagerInternal.java
-index 4ecb7d484..28bfa8a93 100644
+index 4ecb7d4842e3a4accb75d87fe771e52c4cea9eed..28bfa8a93b634c6fca85b4e3929ef41b0e302fe4 100644
 --- a/services/core/java/com/android/server/wm/WindowManagerInternal.java
 +++ b/services/core/java/com/android/server/wm/WindowManagerInternal.java
 @@ -1232,6 +1232,20 @@ public abstract class WindowManagerInternal {
@@ -234,7 +235,7 @@ index 4ecb7d484..28bfa8a93 100644
       * Device has a software navigation bar (separate from the status bar) on specific display.
       *
 diff --git a/services/core/java/com/android/server/wm/WindowManagerService.java b/services/core/java/com/android/server/wm/WindowManagerService.java
-index a5c6f5da8..35985dd98 100644
+index a5c6f5da860a56ebf131793e0e757c59e6ae4df2..35985dd98fa835a6e2620e5aef282fdc0460ba32 100644
 --- a/services/core/java/com/android/server/wm/WindowManagerService.java
 +++ b/services/core/java/com/android/server/wm/WindowManagerService.java
 @@ -188,6 +188,7 @@ import android.content.pm.ApplicationInfo;
@@ -436,7 +437,7 @@ index a5c6f5da8..35985dd98 100644
          }
      }
 diff --git a/services/core/java/com/android/server/wm/WindowState.java b/services/core/java/com/android/server/wm/WindowState.java
-index b7a5a6043..90071f89e 100644
+index b7a5a60432e5726d3f8843f3d9a3d528aa200a97..90071f89ece791714343efd3094564499fed79a2 100644
 --- a/services/core/java/com/android/server/wm/WindowState.java
 +++ b/services/core/java/com/android/server/wm/WindowState.java
 @@ -380,6 +380,8 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
@@ -518,6 +519,3 @@ index b7a5a6043..90071f89e 100644
          }
          if (!mRelayoutCalled || mLayoutNeeded) {
              pw.println(prefix + "mRelayoutCalled=" + mRelayoutCalled
--- 
-2.47.3
-

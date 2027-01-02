@@ -8,6 +8,8 @@ CompartmentsInternal gains isSubstituted: the base profile ISOLATED, Custom or n
 ContactsProvider and CalendarProvider (priv_app) and TelephonyProvider (radio) get
 READ_TRIPWIRE_DECOY_CONFIG and REPORT_TRIPWIRE in the privapp allowlist. The decoy
 config gains a trailing switch byte; a config written before it decodes to off.
+
+Patch-File: privacy/tripwire/0004-decoy-mode-people-clipboard
 ---
  data/etc/privapp-permissions-platform.xml     |  9 ++++
  .../compartments/CompartmentsInternal.java    |  9 ++++
@@ -18,10 +20,10 @@ config gains a trailing switch byte; a config written before it decodes to off.
  6 files changed, 92 insertions(+), 14 deletions(-)
 
 diff --git a/data/etc/privapp-permissions-platform.xml b/data/etc/privapp-permissions-platform.xml
-index 7874411d6..e2d818992 100644
+index 757eeb2069cd1a51bf7f29aa165310211b1d4390..b9864f32d3225820fa16f001c3940b59cf76cdd0 100644
 --- a/data/etc/privapp-permissions-platform.xml
 +++ b/data/etc/privapp-permissions-platform.xml
-@@ -206,6 +206,9 @@ applications that come with the platform
+@@ -207,6 +207,9 @@ applications that come with the platform
          <permission name="android.permission.USE_RESERVED_DISK"/>
          <permission name="android.permission.LOG_COMPAT_CHANGE" />
          <permission name="android.permission.READ_COMPAT_CHANGE_CONFIG" />
@@ -31,7 +33,7 @@ index 7874411d6..e2d818992 100644
      </privapp-permissions>
  
      <privapp-permissions package="com.android.providers.contacts">
-@@ -220,6 +223,9 @@ applications that come with the platform
+@@ -221,6 +224,9 @@ applications that come with the platform
          <permission name="android.permission.READ_COMPAT_CHANGE_CONFIG" />
          <permission name="android.permission.LOG_COMPAT_CHANGE" />
          <permission name="android.permission.START_ACTIVITIES_FROM_BACKGROUND"/>
@@ -41,7 +43,7 @@ index 7874411d6..e2d818992 100644
      </privapp-permissions>
  
      <privapp-permissions package="com.android.providers.downloads">
-@@ -244,6 +250,9 @@ applications that come with the platform
+@@ -245,6 +251,9 @@ applications that come with the platform
          <permission name="android.permission.READ_COMPAT_CHANGE_CONFIG" />
          <permission name="android.permission.UPDATE_APP_OPS_STATS"/>
          <permission name="android.permission.MANAGE_USERS"/>
@@ -52,7 +54,7 @@ index 7874411d6..e2d818992 100644
  
      <privapp-permissions package="com.android.server.security.authenticationpolicy">
 diff --git a/services/core/java/com/android/server/compartments/CompartmentsInternal.java b/services/core/java/com/android/server/compartments/CompartmentsInternal.java
-index 4c44b74e1..8ccacccc6 100644
+index 4c44b74e1026428ddeb3f2dbd15c1df1afe68caf..8ccacccc61a2c18e1c9e240e052decc36d766d6a 100644
 --- a/services/core/java/com/android/server/compartments/CompartmentsInternal.java
 +++ b/services/core/java/com/android/server/compartments/CompartmentsInternal.java
 @@ -42,6 +42,15 @@ public interface CompartmentsInternal {
@@ -72,7 +74,7 @@ index 4c44b74e1..8ccacccc6 100644
      final class PersonaView {
          public final int placeId;
 diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
-index e16a44519..b6bd69e30 100644
+index e16a44519ac025c2f22073f733228d7b5b9bc2a3..b6bd69e3048d9665376a2f1f74cf232c6e56bb9e 100644
 --- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 +++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 @@ -62,6 +62,7 @@ import java.util.Map;
@@ -118,7 +120,7 @@ index e16a44519..b6bd69e30 100644
                      }
                  }
 diff --git a/services/core/java/com/android/server/tripwire/DecoyPolicy.java b/services/core/java/com/android/server/tripwire/DecoyPolicy.java
-index 06a8141dc..aac555fb6 100644
+index 06a8141dce015b27f5b9fa5ae2077b6253c2927e..aac555fb64e4ae0aca671925565ba80aabb03b40 100644
 --- a/services/core/java/com/android/server/tripwire/DecoyPolicy.java
 +++ b/services/core/java/com/android/server/tripwire/DecoyPolicy.java
 @@ -27,7 +27,7 @@ public final class DecoyPolicy {
@@ -237,7 +239,7 @@ index 06a8141dc..aac555fb6 100644
      }
  }
 diff --git a/services/core/java/com/android/server/tripwire/HistoryCodec.java b/services/core/java/com/android/server/tripwire/HistoryCodec.java
-index 5743850d3..52cd24877 100644
+index 5743850d33b0af4778cd8354e36556c024c316a8..52cd24877290685cc63738fb267b84f7eeb20fe6 100644
 --- a/services/core/java/com/android/server/tripwire/HistoryCodec.java
 +++ b/services/core/java/com/android/server/tripwire/HistoryCodec.java
 @@ -142,6 +142,7 @@ public final class HistoryCodec {
@@ -266,7 +268,7 @@ index 5743850d3..52cd24877 100644
              return DecoyPolicy.DEFAULT;
          }
 diff --git a/services/core/java/com/android/server/tripwire/TripwireService.java b/services/core/java/com/android/server/tripwire/TripwireService.java
-index b6ed59c0c..6d4a0d980 100644
+index b6ed59c0c6ec2cf21053b3a5579cfda3a7077f0a..6d4a0d9803077455c5dec174e2d8fbd2c91205eb 100644
 --- a/services/core/java/com/android/server/tripwire/TripwireService.java
 +++ b/services/core/java/com/android/server/tripwire/TripwireService.java
 @@ -500,10 +500,11 @@ public final class TripwireService extends ITripwireService.Stub {
@@ -309,6 +311,3 @@ index b6ed59c0c..6d4a0d980 100644
      @Nullable
      private String resolveProfileLabel(int userId, String packageName) {
          if (userId <= UserHandle.USER_SYSTEM || packageName == null) {
--- 
-2.47.3
-

@@ -1,4 +1,4 @@
-From 4cf1260877308e122278ecc565ce0e0d368090b6 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 06:16:09 +0100
 Subject: [PATCH] app-profiles: keep a slot at boot not known to be empty
@@ -19,13 +19,15 @@ States: listed and empty is removed as before; not listed, or with any app,
 stays and is asked again at the next boot; a Google Play slot stays as before.
 Kept: nothing new is stored.
 Failures: a listing that fails keeps the slot.
+
+Patch-File: privacy/app-profiles/0042-keep-a-slot-not-known-empty-at-boot
 ---
  .../appprofiles/AppProfilesController.java    | 30 +++++++++----------
  .../AppProfilesControllerTest.java            |  5 ++++
  2 files changed, 19 insertions(+), 16 deletions(-)
 
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
-index 0d2fc64..5720e5e 100644
+index 0d2fc6498c460ed7cf7c35dd8685dfe559ad8f8a..5720e5e364ffd83dfbf00da6650d4a37dc1b181f 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
 @@ -100,22 +100,18 @@ public final class AppProfilesController {
@@ -94,7 +96,7 @@ index 0d2fc64..5720e5e 100644
              next = next.withoutSlot(slotUserId);
          }
 diff --git a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
-index 479a48e..e3bbeda 100644
+index 479a48e6e102df89124aa023c560cdbbb14a14c2..e3bbedaab739c31593e10e6a5d27c05169412e75 100644
 --- a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
 +++ b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
 @@ -611,6 +611,11 @@ public final class AppProfilesControllerTest {
@@ -109,6 +111,3 @@ index 479a48e..e3bbeda 100644
      }
  
      public static void main(String[] args) throws Exception {
--- 
-2.47.3
-

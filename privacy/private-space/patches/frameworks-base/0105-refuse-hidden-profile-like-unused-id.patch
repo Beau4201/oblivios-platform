@@ -10,16 +10,18 @@ Consumers: canRequestInteractAcrossProfilesUnchecked asks about the caller's own
 Same pattern: isSameProfileGroup asks isHiddenProfile first and answers "not the same group", which is the answer for an unused id.
 Doors: the other methods of the service reach a profile list through getCrossProfileIds only.
 Failures: the refusal of the user manager leaves nothing half done; no state is written before it.
+
+Patch-File: privacy/private-space/0105-refuse-hidden-profile-like-unused-id
 ---
  .../pm/CrossProfileAppsServiceImpl.java       | 11 +++---
  .../pm/CrossProfileAppsServiceImplTest.java   | 38 +++++++++++++++++++
  2 files changed, 44 insertions(+), 5 deletions(-)
 
 diff --git a/services/core/java/com/android/server/pm/CrossProfileAppsServiceImpl.java b/services/core/java/com/android/server/pm/CrossProfileAppsServiceImpl.java
-index 729bc35..7bb87d3 100644
+index dfe0fb62f9e74b3406dd67d1b75f5d0ef640c720..9d7a1907cfa42d747c76bc2ee8cf364cef361177 100644
 --- a/services/core/java/com/android/server/pm/CrossProfileAppsServiceImpl.java
 +++ b/services/core/java/com/android/server/pm/CrossProfileAppsServiceImpl.java
-@@ -730,11 +730,12 @@ public class CrossProfileAppsServiceImpl extends ICrossProfileApps.Stub {
+@@ -729,11 +729,12 @@ public class CrossProfileAppsServiceImpl extends ICrossProfileApps.Stub {
          // ObliviOS (ADR-462): hidden profiles (Private Space) never participate in
          // CrossProfileApps in either direction; UserManagerService.getProfileIdsExcludingHidden
          // only filters candidate profiles and still returns the parent/work profiles when the
@@ -38,7 +40,7 @@ index 729bc35..7bb87d3 100644
  
      private boolean isHiddenProfile(@UserIdInt int userId) {
 diff --git a/services/tests/servicestests/src/com/android/server/pm/CrossProfileAppsServiceImplTest.java b/services/tests/servicestests/src/com/android/server/pm/CrossProfileAppsServiceImplTest.java
-index e2eddba..7e03c90 100644
+index e2eddba68d0efafcfa532a918bdd768a6e168a5b..7e03c9006bb78303e902685ea8e059852a331436 100644
 --- a/services/tests/servicestests/src/com/android/server/pm/CrossProfileAppsServiceImplTest.java
 +++ b/services/tests/servicestests/src/com/android/server/pm/CrossProfileAppsServiceImplTest.java
 @@ -38,6 +38,7 @@ import android.content.pm.PackageManager;
@@ -93,6 +95,3 @@ index e2eddba..7e03c90 100644
      private void mockActivityLaunchIntentResolvedTo(ComponentName componentName) {
          ResolveInfo resolveInfo = new ResolveInfo();
          ActivityInfo activityInfo = new ActivityInfo();
--- 
-2.47.3
-

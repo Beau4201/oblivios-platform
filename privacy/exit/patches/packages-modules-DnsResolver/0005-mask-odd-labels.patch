@@ -1,14 +1,15 @@
-From 2ee15be5306d4df31f64e22cf79d70406bc132fb Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 16:30:29 +0100
 Subject: [PATCH] resolver: hold a query name to the lengths only (CMP-AUD-23)
 
+Patch-File: privacy/exit/0005-mask-odd-labels
 ---
  ExitMaskList.cpp | 11 +++--------
  1 file changed, 3 insertions(+), 8 deletions(-)
 
 diff --git a/ExitMaskList.cpp b/ExitMaskList.cpp
-index a148345..8418480 100644
+index a1483450c85dcb9bc4d8f800e8226c4a3758718e..84184805dd25b74185e4fcec48528509b582cb9b 100644
 --- a/ExitMaskList.cpp
 +++ b/ExitMaskList.cpp
 @@ -21,10 +21,6 @@ bool isLabelChar(char c) {
@@ -42,6 +43,3 @@ index a148345..8418480 100644
          if (dot == std::string_view::npos) return true;
          start = dot + 1;
      }
--- 
-2.47.3
-

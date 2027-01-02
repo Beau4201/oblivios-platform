@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 16:07:32 +0100
-Subject: [PATCH 2/2] fix: serve no real photo file to a served app, whatever
- the mode (TW2-REV-08)
+Subject: [PATCH] fix: serve no real photo file to a served app, whatever the
+ mode (TW2-REV-08)
 
 The framework treats a mode without 'w' as a read and drops only 't' and 'a'.
 The provider asked for write access unless the mode was exactly "r", so an app
@@ -14,15 +14,17 @@ before.
 Same pattern: the other file cases of this provider require exactly "r"; a
 served MMS part opened with "r+" throws in parseMode; the calendar and call log
 providers serve no file.
+
+Patch-File: privacy/tripwire/0005-serve-no-photo-file-whatever-the-mode
 ---
  src/com/android/providers/contacts/ContactsProvider2.java | 5 +++--
  1 file changed, 3 insertions(+), 2 deletions(-)
 
 diff --git a/src/com/android/providers/contacts/ContactsProvider2.java b/src/com/android/providers/contacts/ContactsProvider2.java
-index 72e2ed1..81984b2 100644
+index c69027efd1f82dbbc05b0d5a855e08ab03eca65e..f136e88e7589e75d6a50f48b8baab3eda50aa8a9 100644
 --- a/src/com/android/providers/contacts/ContactsProvider2.java
 +++ b/src/com/android/providers/contacts/ContactsProvider2.java
-@@ -6354,7 +6354,7 @@ public class ContactsProvider2 extends AbstractContactsProvider
+@@ -6715,7 +6715,7 @@ public class ContactsProvider2 extends AbstractContactsProvider
      /** A served app reads no file; what it writes goes nowhere (ADR-474). */
      private AssetFileDescriptor openTripwireDecoyFile(Uri uri, String mode)
              throws FileNotFoundException {
@@ -31,7 +33,7 @@ index 72e2ed1..81984b2 100644
              throw new FileNotFoundException(uri.toString());
          }
          return new AssetFileDescriptor(ParcelFileDescriptor.open(new File("/dev/null"),
-@@ -9858,7 +9858,8 @@ public class ContactsProvider2 extends AbstractContactsProvider
+@@ -10252,7 +10252,8 @@ public class ContactsProvider2 extends AbstractContactsProvider
      public AssetFileDescriptor openAssetFile(Uri uri, String mode) throws FileNotFoundException {
          boolean success = false;
          try {

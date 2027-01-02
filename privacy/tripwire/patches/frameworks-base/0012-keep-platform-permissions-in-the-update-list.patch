@@ -1,4 +1,4 @@
-From 7f70e7dc547cf50609308484e93fe8c1ecc3f903 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 23 Dec 2026 20:26:39 +0100
 Subject: [PATCH] tripwire: keep platform permissions in a full update list
@@ -11,13 +11,15 @@ listed.
 Consumers: isAskable has one caller, refreshBaseline; the list is read by
 the decoder, which keeps its order, and by the app page.
 Same pattern: the 64 cap is the only cut of what an app asks.
+
+Patch-File: privacy/tripwire/0012-keep-platform-permissions-in-the-update-list
 ---
  .../android/server/tripwire/TripwireService.java   | 14 +++++++++-----
  .../com/android/server/tripwire/UpdateLog.java     |  3 +++
  2 files changed, 12 insertions(+), 5 deletions(-)
 
 diff --git a/services/core/java/com/android/server/tripwire/TripwireService.java b/services/core/java/com/android/server/tripwire/TripwireService.java
-index 862e285..722cb01 100644
+index 862e2857aedb5dd2de955f28933ddfb8ea444816..722cb01be51100187dab5fed6711ca81f1d96332 100644
 --- a/services/core/java/com/android/server/tripwire/TripwireService.java
 +++ b/services/core/java/com/android/server/tripwire/TripwireService.java
 @@ -1267,7 +1267,7 @@ public final class TripwireService extends ITripwireService.Stub {
@@ -51,7 +53,7 @@ index 862e285..722cb01 100644
              return false;
          }
 diff --git a/services/core/java/com/android/server/tripwire/UpdateLog.java b/services/core/java/com/android/server/tripwire/UpdateLog.java
-index 4bba66c..071c135 100644
+index 4bba66ce2246bf02dab3573ec540ebb0da3c91fe..071c13586972fffec1f4fc3f790f40969344dd2e 100644
 --- a/services/core/java/com/android/server/tripwire/UpdateLog.java
 +++ b/services/core/java/com/android/server/tripwire/UpdateLog.java
 @@ -4,6 +4,7 @@ package com.android.server.tripwire;

@@ -1,4 +1,4 @@
-From 3ce9eb74d287bb8591da0842f621a2f78dc41b3c Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sat, 26 Dec 2026 21:22:28 +0100
 Subject: [PATCH] tripwire: delete a scanned row only if it did not change
@@ -15,15 +15,17 @@ Doors: scans of a file, a folder and a volume.
 Kept: nothing.
 Failures: a row that changed and has no file stays until the next scan, as when it changed before the question.
 Tests: RealProviderAttackTest.rowThatMediaStoreMovedBeforeAScanDeletesItStays.
+
+Patch-File: privacy/tripwire/0046-delete-a-scanned-row-only-if-it-did-not-change
 ---
  src/com/android/providers/media/scan/ModernMediaScanner.java | 4 +++-
  1 file changed, 3 insertions(+), 1 deletion(-)
 
 diff --git a/src/com/android/providers/media/scan/ModernMediaScanner.java b/src/com/android/providers/media/scan/ModernMediaScanner.java
-index d2f9deb..1966fe6 100644
+index f798ea2716b93cf99278bfd180ed3990952c4815..29a8cd1e1a04621abcaa71e7182b79e34e09bb1a 100644
 --- a/src/com/android/providers/media/scan/ModernMediaScanner.java
 +++ b/src/com/android/providers/media/scan/ModernMediaScanner.java
-@@ -763,7 +763,9 @@ public class ModernMediaScanner implements MediaScanner {
+@@ -762,7 +762,9 @@ public class ModernMediaScanner implements MediaScanner {
                      final Uri uri = MediaStore.Files.getContentUri(mVolumeName, id).buildUpon()
                              .appendQueryParameter(MediaStore.PARAM_DELETE_DATA, "false")
                              .build();
@@ -34,6 +36,3 @@ index d2f9deb..1966fe6 100644
                      maybeApplyPending();
                  }
                  applyPending();
--- 
-2.47.3
-

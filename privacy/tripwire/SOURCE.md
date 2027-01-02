@@ -752,3 +752,40 @@ two findings fail. Whether the asynchronous lists are on on a device is not read
 ## Move to `2026122600`: the API check (2027-01-01)
 
 `frameworks-base` `0070` uses `@Hide` for the provider door, as upstream's API check refuses the javadoc tag.
+
+## Folded patches
+
+Folded by the conversion to git branches on 2026122600 (ADR-575); `-`: a later patch took all of it back, so neither
+is left. A number above that is listed here names a file that is gone; `retired-patches.tsv` holds the whole list.
+
+| Gone | Now in |
+|---|---|
+| `patches/frameworks-base/0019-compare-the-decoy-path-in-files-too.patch` | `patches/frameworks-base/0018-keep-the-decoy-photo-out-of-files.patch` |
+| `patches/frameworks-base/0021-ask-the-decoy-path-outside-a-lock.patch` | `patches/frameworks-base/0018-keep-the-decoy-photo-out-of-files.patch` |
+| `patches/frameworks-base/0023-remove-or-plant-the-decoy-photo-with-its-switch.patch` | `patches/frameworks-base/0017-arm-the-decoy-photo-and-count-an-open.patch` |
+| `patches/frameworks-base/0028-say-the-decoy-word-again.patch` | `patches/frameworks-base/0017-arm-the-decoy-photo-and-count-an-open.patch` |
+| `patches/frameworks-base/0030-ask-again-soon-for-a-missing-decoy-path.patch` | `patches/frameworks-base/0018-keep-the-decoy-photo-out-of-files.patch` |
+| `patches/frameworks-base/0038-retry-the-decoy-word-until-answered.patch` | `patches/frameworks-base/0017-arm-the-decoy-photo-and-count-an-open.patch` |
+| `patches/frameworks-base/0040-ask-for-the-decoy-path-again-after-a-second.patch` | `patches/frameworks-base/0018-keep-the-decoy-photo-out-of-files.patch` |
+| `patches/frameworks-base/0042-count-the-retries-of-each-decoy-word.patch` | `patches/frameworks-base/0017-arm-the-decoy-photo-and-count-an-open.patch` |
+| `patches/frameworks-base/0046-keep-the-decoy-path-without-an-answer.patch` | `patches/frameworks-base/0018-keep-the-decoy-photo-out-of-files.patch` |
+| `patches/frameworks-base/0047-hide-the-decoy-photo-by-file-number.patch` | `patches/frameworks-base/0018-keep-the-decoy-photo-out-of-files.patch` |
+| `patches/frameworks-base/0048-set-the-ask-time-only-with-an-answer.patch` | `patches/frameworks-base/0018-keep-the-decoy-photo-out-of-files.patch` |
+| `patches/frameworks-base/0049-keep-the-newer-answer-on-the-decoy-photo.patch` | `patches/frameworks-base/0018-keep-the-decoy-photo-out-of-files.patch` |
+| `patches/frameworks-base/0051-say-what-status-the-clipboard-decoy-gets.patch` | `patches/frameworks-base/0033-stamp-and-classify-the-clipboard-decoy.patch` |
+| `patches/frameworks-base/0055-compare-the-digest-of-the-decoy.patch` | `patches/frameworks-base/0018-keep-the-decoy-photo-out-of-files.patch` |
+| `patches/frameworks-base/0056-wait-after-an-unanswered-decoy-question.patch` | `patches/frameworks-base/0018-keep-the-decoy-photo-out-of-files.patch` |
+| `patches/frameworks-base/0057-say-when-the-clipboard-decoy-is-made-again.patch` | `patches/frameworks-base/0033-stamp-and-classify-the-clipboard-decoy.patch` |
+| `patches/frameworks-base/0058-stamp-a-failed-question-after-the-call.patch` | `patches/frameworks-base/0018-keep-the-decoy-photo-out-of-files.patch` |
+| `patches/frameworks-base/0059-list-a-file-that-took-the-path.patch` | `patches/frameworks-base/0018-keep-the-decoy-photo-out-of-files.patch` |
+| `patches/frameworks-base/0060-ask-on-until-the-first-answer.patch` | `patches/frameworks-base/0018-keep-the-decoy-photo-out-of-files.patch` |
+| `patches/frameworks-base/0062-do-not-ask-at-every-file.patch` | `patches/frameworks-base/0018-keep-the-decoy-photo-out-of-files.patch` |
+| `patches/frameworks-base/0065-tell-a-list-when-somebody-listens.patch` | `patches/frameworks-base/0063-tell-the-lists-of-the-first-answer.patch` |
+| `patches/frameworks-base/0070-hide-provider-door-with-the-annotation.patch` | `patches/frameworks-base/0064-let-a-provider-put-a-door-before-itself.patch` |
+| `patches/packages-providers-calendarprovider/0007-list-the-alerts-of-the-decoy.patch` | `patches/packages-providers-calendarprovider/0006-put-the-door-before-the-calendar.patch` |
+| `patches/packages-providers-calendarprovider/0008-say-when-the-check-of-a-decoy-comes-late.patch` | `patches/packages-providers-calendarprovider/0006-put-the-door-before-the-calendar.patch` |
+| `patches/packages-providers-calendarprovider/0009-list-the-next-alert-when-one-goes-off.patch` | `patches/packages-providers-calendarprovider/0006-put-the-door-before-the-calendar.patch` |
+| `patches/packages-providers-calendarprovider/0011-say-why-a-decoy-has-no-late-check.patch` | `patches/packages-providers-calendarprovider/0006-put-the-door-before-the-calendar.patch` |
+| `patches/packages-providers-contactsprovider/0010-key-the-decoy-people-by-their-letters.patch` | `patches/packages-providers-contactsprovider/0009-file-the-decoy-people-by-the-provider.patch` |
+| `patches/packages-providers-telephonyprovider/0006-tell-the-system-no-type-of-a-part.patch` | `patches/packages-providers-telephonyprovider/0004-tell-no-type-of-a-hidden-part.patch` |
+| `patches/packages-providers-telephonyprovider/0008-serve-the-app-for-messages-without-read-sms.patch` | `patches/packages-providers-telephonyprovider/0007-put-the-door-before-the-messages.patch` |

@@ -1,4 +1,4 @@
-From 3ae4a78543b170a0f166011c6fe1d201a62e0a1d Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 06:29:07 +0100
 Subject: [PATCH] app-profiles: keep the parent's autofill object (AP-AUD-21)
@@ -28,12 +28,14 @@ Failures: a slot without a user record gets no parent's object, as before.
 
 No run: the service needs the framework. Type-checked with the whole module
 and a planted error.
+
+Patch-File: privacy/app-profiles/0047-keep-the-autofill-object-of-the-parent
 ---
  .../android/server/autofill/AutofillManagerService.java    | 7 +++++++
  1 file changed, 7 insertions(+)
 
 diff --git a/services/autofill/java/com/android/server/autofill/AutofillManagerService.java b/services/autofill/java/com/android/server/autofill/AutofillManagerService.java
-index 1892eda3e..c1ef531c7 100644
+index 1892eda3ece479bd16841f67a37c3231091ccc1e..c1ef531c73071005c26dd6cf6e23f4f80bb11cd6 100644
 --- a/services/autofill/java/com/android/server/autofill/AutofillManagerService.java
 +++ b/services/autofill/java/com/android/server/autofill/AutofillManagerService.java
 @@ -562,6 +562,13 @@ public final class AutofillManagerService
@@ -50,6 +52,3 @@ index 1892eda3e..c1ef531c7 100644
          AutofillUiPresenter presenter;
          if (sSupportMultiUserMultiDisplay) {
              presenter = mPresenters.get(resolvedUserId);
--- 
-2.47.3
-

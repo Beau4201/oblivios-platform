@@ -14,16 +14,18 @@ Doors: the restrictions, the uid states, appops_accesses.xml and both databases.
 Kept: no field.
 Failures: a sweep that throws is logged and repeated by the later run and at the next boot. A call before the service is known is logged as a failed step.
 States: running (the first call), stopped (the second), an id in use again (no later run).
+
+Patch-File: privacy/private-space/0115-forget-app-ops-when-the-processes-are-gone
 ---
  .../java/com/android/server/appop/AppOpsService.java     | 9 +++------
  .../java/com/android/server/pm/UserManagerService.java   | 8 ++++++++
  2 files changed, 11 insertions(+), 6 deletions(-)
 
 diff --git a/services/core/java/com/android/server/appop/AppOpsService.java b/services/core/java/com/android/server/appop/AppOpsService.java
-index f17f6ba..4af9703 100644
+index 60d49e26a18877113912585a192a0fc077b9b970..82ccfe93b6dee89b4072ed64aeffdde5d316f2ec 100644
 --- a/services/core/java/com/android/server/appop/AppOpsService.java
 +++ b/services/core/java/com/android/server/appop/AppOpsService.java
-@@ -1270,17 +1270,13 @@ public class AppOpsService extends IAppOpsService.Stub {
+@@ -1268,17 +1268,13 @@ public class AppOpsService extends IAppOpsService.Stub {
                          initializeUserUidStates(user.id);
                      }
  
@@ -43,7 +45,7 @@ index f17f6ba..4af9703 100644
       *
       * @param removedUserId a user that the user manager still lists while it removes it, or
       *                      {@link UserHandle#USER_NULL}
-@@ -7239,6 +7235,7 @@ public class AppOpsService extends IAppOpsService.Stub {
+@@ -7161,6 +7157,7 @@ public class AppOpsService extends IAppOpsService.Stub {
                  }
                  removeUidsForUserLocked(userHandle);
              }
@@ -52,10 +54,10 @@ index f17f6ba..4af9703 100644
      }
  
 diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
-index fc66dca..bdc756b 100644
+index 09e78221b7c8a25340e7e274a710c73ea30da3f8..83ff00b8bac1681000a5e80b477273dfaf1e5ac4 100644
 --- a/services/core/java/com/android/server/pm/UserManagerService.java
 +++ b/services/core/java/com/android/server/pm/UserManagerService.java
-@@ -8131,6 +8131,14 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -8486,6 +8486,14 @@ public class UserManagerService extends IUserManager.Stub {
          steps.add(() -> CriticalEventLog.getInstance().removeEventsOfUser(userId));
          steps.add(() -> LocalServices.getService(NativeTombstoneManager.class)
                  .purgeFilesOfUser(userId));
@@ -70,6 +72,3 @@ index fc66dca..bdc756b 100644
          if (privateSpace) {
              // A report lists the processes that stopped since the last sample, so take one.
              steps.add(() -> getActivityManagerInternal().updateCpuStats());
--- 
-2.47.3
-

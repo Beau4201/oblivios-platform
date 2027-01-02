@@ -1,4 +1,4 @@
-From 0a8fcc578ec7e0471643a9254a123ad37d985c05 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sat, 26 Dec 2026 19:17:10 +0100
 Subject: [PATCH] fix: AP-AUD-83 hide an app that no shown user has
@@ -24,12 +24,14 @@ decoy in front: as before; an app of the system image: shown.
 Failures: a shown user that goes meanwhile counts as one without the app.
 Test: appsOfAUserThatIsBeingRemovedAreNotTold for each user that goes, and
 nothingIsToldOfAUserThatGoes.
+
+Patch-File: privacy/app-profiles/0085-hide-an-app-that-no-shown-user-has
 ---
  .../settingslib/applications/HiddenUsers.java | 22 +++++++++----------
  1 file changed, 10 insertions(+), 12 deletions(-)
 
 diff --git a/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java b/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java
-index bea2805..6d11157 100644
+index bea2805529e99972a5b2c6acbf8dccbd558e7299..6d11157ba0d9511eb0a0d521515eefa77e1a7df9 100644
 --- a/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java
 +++ b/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java
 @@ -15,11 +15,11 @@ import java.util.List;
@@ -88,6 +90,3 @@ index bea2805..6d11157 100644
 +        return true;
      }
  }
--- 
-2.47.3
-

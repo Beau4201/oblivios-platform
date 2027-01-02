@@ -16,6 +16,8 @@ Doors: getHistoricalProcessExitReasons reads through TombstoneFile, whose descri
 Kept: no field.
 Failures: a file that cannot be opened, read or emptied is logged and the next one is tried; the proto goes last, so the later run finds what is left. The disk work holds no lock.
 States: listed and unlisted processes, isolated ones, a crash that is being written (the later run), other user types (their tombstones go, the shared traces stay).
+
+Patch-File: privacy/private-space/0114-empty-tombstones-and-traces-at-a-removal
 ---
  .../server/am/StackTracesDumpHelper.java      | 15 ++++++
  .../server/os/NativeTombstoneManager.java     | 49 +++++++++++++++++++
@@ -23,7 +25,7 @@ States: listed and unlisted processes, isolated ones, a crash that is being writ
  3 files changed, 69 insertions(+)
 
 diff --git a/services/core/java/com/android/server/am/StackTracesDumpHelper.java b/services/core/java/com/android/server/am/StackTracesDumpHelper.java
-index ecfcb7d7a..0c5281b4a 100644
+index ecfcb7d7a717e67070c5d417b7515ada90fe10a4..0c5281b4a3e57d17d7f57d972edad9138f81b082 100644
 --- a/services/core/java/com/android/server/am/StackTracesDumpHelper.java
 +++ b/services/core/java/com/android/server/am/StackTracesDumpHelper.java
 @@ -619,6 +619,21 @@ public class StackTracesDumpHelper {
@@ -49,7 +51,7 @@ index ecfcb7d7a..0c5281b4a 100644
              AnrLatencyTracker latencyTracker) {
          try {
 diff --git a/services/core/java/com/android/server/os/NativeTombstoneManager.java b/services/core/java/com/android/server/os/NativeTombstoneManager.java
-index 6e1832ee7..7d84e4998 100644
+index 6e1832ee7881e06fae145d3ead20749ad37057de..7d84e499831dd77c579bcef130f2b71c0b2acf0a 100644
 --- a/services/core/java/com/android/server/os/NativeTombstoneManager.java
 +++ b/services/core/java/com/android/server/os/NativeTombstoneManager.java
 @@ -62,6 +62,7 @@ import java.io.IOException;
@@ -116,7 +118,7 @@ index 6e1832ee7..7d84e4998 100644
          final IntentFilter filter = new IntentFilter();
          filter.addAction(Intent.ACTION_PACKAGE_FULLY_REMOVED);
 diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
-index e5f394e07..ed7c0a6dc 100644
+index 1f7d3c87bd313a639bec615f6a939f27c4e1ae20..09e78221b7c8a25340e7e274a710c73ea30da3f8 100644
 --- a/services/core/java/com/android/server/pm/UserManagerService.java
 +++ b/services/core/java/com/android/server/pm/UserManagerService.java
 @@ -198,10 +198,12 @@ import com.android.server.LockGuard;
@@ -132,7 +134,7 @@ index e5f394e07..ed7c0a6dc 100644
  import com.android.server.pm.GenericAllowlist.AllowlistMode;
  import com.android.server.pm.GenericAllowlist.AllowlistStatus;
  import com.android.server.pm.UserFilter.DeathPredictor;
-@@ -8478,9 +8480,12 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -8482,9 +8484,12 @@ public class UserManagerService extends IUserManager.Stub {
      private void forgetUserInReportsNow(@UserIdInt int userId, boolean privateSpace) {
          final List<Runnable> steps = new ArrayList<>();
          steps.add(() -> CriticalEventLog.getInstance().removeEventsOfUser(userId));
@@ -145,6 +147,3 @@ index e5f394e07..ed7c0a6dc 100644
              // Each entry can list the processes of every user, whoever it is about.
              steps.add(() -> LocalServices.getService(DropBoxManagerInternal.class)
                      .deleteAllEntries());
--- 
-2.47.3
-

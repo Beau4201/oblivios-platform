@@ -1,4 +1,4 @@
-From 284a1956939a832976ee5ea60d87845d51cb378f Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Tue, 20 Oct 2026 16:09:56 +0200
 Subject: [PATCH] launcher: load the apps of the drawer with the theme icon
@@ -6,6 +6,8 @@ Subject: [PATCH] launcher: load the apps of the drawer with the theme icon
 The drawer draws themed icons (BubbleTextView.shouldUseTheme), but AllAppsList and the bulk load of LoaderTask asked the icon cache for the default lookup, which has no theme icon. Every view then drew the app's own colours first and verifyHighRes reloaded the themed icon in the background. Under load (full swap, many processes) that reload arrives late and the own colours show for a moment on random apps.
 
 The apps are now loaded with DESKTOP_ICON_FLAG, as the workspace is, so a view binds the themed icon at once and verifyHighRes finds nothing to reload. One unit test: the icon request of an app is high res and carries the theme icon.
+
+Patch-File: launcher/app-drawer/0003-load-drawer-apps-with-theme-icon
 ---
  .../android/launcher3/model/AllAppsList.java  | 10 ++++++---
  .../android/launcher3/model/LoaderTask.java   |  5 +++--
@@ -13,7 +15,7 @@ The apps are now loaded with DESKTOP_ICON_FLAG, as the workspace is, so a view b
  3 files changed, 32 insertions(+), 5 deletions(-)
 
 diff --git a/src/com/android/launcher3/model/AllAppsList.java b/src/com/android/launcher3/model/AllAppsList.java
-index 2f93cc0..8c3a38a 100644
+index 2f93cc0b74c9bb285b0799fd544a782baec643f8..8c3a38acc2bf742e3dbdcff07caad48c3e08f881 100644
 --- a/src/com/android/launcher3/model/AllAppsList.java
 +++ b/src/com/android/launcher3/model/AllAppsList.java
 @@ -16,7 +16,7 @@
@@ -48,7 +50,7 @@ index 2f93cc0..8c3a38a 100644
                      AppInfo.updateRuntimeFlagsForActivityTarget(appInfo, lai,
                              userCache.getUserInfo(user), apiWrapper, pmHelper, automationRepo);
 diff --git a/src/com/android/launcher3/model/LoaderTask.java b/src/com/android/launcher3/model/LoaderTask.java
-index 16055f2..9f13b78 100644
+index 16055f26f95b3b63325a97e498d64792f59355b8..9f13b78164de1a03da39eca669f87995a15bff5d 100644
 --- a/src/com/android/launcher3/model/LoaderTask.java
 +++ b/src/com/android/launcher3/model/LoaderTask.java
 @@ -17,8 +17,8 @@
@@ -73,7 +75,7 @@ index 16055f2..9f13b78 100644
              ? request.dedupeIconBlob(workspaceRequestInfos)
              : request;
 diff --git a/tests/multivalentTests/src/com/android/launcher3/model/LoaderTaskTest.kt b/tests/multivalentTests/src/com/android/launcher3/model/LoaderTaskTest.kt
-index ed2cda4..56048a0 100644
+index ed2cda419768d1653c2aad2b2bcb3fa396300627..56048a0c150ad9b92cf679ae6458e41c5f36569a 100644
 --- a/tests/multivalentTests/src/com/android/launcher3/model/LoaderTaskTest.kt
 +++ b/tests/multivalentTests/src/com/android/launcher3/model/LoaderTaskTest.kt
 @@ -534,6 +534,28 @@ class LoaderTaskTest {
@@ -105,6 +107,3 @@ index ed2cda4..56048a0 100644
      @Test
      fun `When restore then unarchived AllApps icons not loaded from db`() {
          // Given
--- 
-2.47.3
-

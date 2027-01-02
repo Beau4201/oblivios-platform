@@ -30,3 +30,32 @@ All patches are on the emulator tree (head `3334d610fb38`, [`../../SOURCE.md`](.
 and 3"). `0010` to `0046` apply one after another on `167fd3a0f`. On a tree with the App Profiles patches (`537a2d9c0`) `0030` to `0032`
 need `git am -3`, because both change the same lines of `MediaProvider.java`; the merge has no conflict. The merged code is compiled
 and run on the host (`../../media-bait/test/real.py`), not on a device.
+
+## Folded patches
+
+Folded by the conversion to git branches on 2026122600 (ADR-575); `-`: a later patch took all of it back, so neither
+is left. A number above that is listed here names a file that is gone; `retired-patches.tsv` holds the whole list.
+
+| Gone | Now in |
+|---|---|
+| `patches/packages-providers-mediaprovider/0003-cache-who-the-decoy-photo-is-hidden-from.patch` | `patches/packages-providers-mediaprovider/0002-keep-a-decoy-photo-and-report-opens.patch` |
+| `patches/packages-providers-mediaprovider/0004-compare-the-decoy-path-as-the-file-system-does.patch` | `patches/packages-providers-mediaprovider/0002-keep-a-decoy-photo-and-report-opens.patch` |
+| `patches/packages-providers-mediaprovider/0005-remove-the-decoy-photo-with-its-switch.patch` | `patches/packages-providers-mediaprovider/0002-keep-a-decoy-photo-and-report-opens.patch` |
+| `patches/packages-providers-mediaprovider/0006-answer-the-arm-call.patch` | `patches/packages-providers-mediaprovider/0002-keep-a-decoy-photo-and-report-opens.patch` |
+| `patches/packages-providers-mediaprovider/0008-drop-an-answer-of-an-older-list.patch` | `patches/packages-providers-mediaprovider/0002-keep-a-decoy-photo-and-report-opens.patch` |
+| `patches/packages-providers-mediaprovider/0009-record-the-decoy-path-first.patch` | `patches/packages-providers-mediaprovider/0002-keep-a-decoy-photo-and-report-opens.patch` |
+| `patches/packages-providers-mediaprovider/0010-store-the-hidden-apps-before-answering.patch` | `patches/packages-providers-mediaprovider/0002-keep-a-decoy-photo-and-report-opens.patch` |
+| `patches/packages-providers-mediaprovider/0011-scan-a-decoy-photo-without-a-row.patch` | `patches/packages-providers-mediaprovider/0002-keep-a-decoy-photo-and-report-opens.patch` |
+| `patches/packages-providers-mediaprovider/0012-answer-the-arm-call-after-a-removal.patch` | `patches/packages-providers-mediaprovider/0002-keep-a-decoy-photo-and-report-opens.patch` |
+| `patches/packages-providers-mediaprovider/0013-plant-only-with-the-hidden-apps-stored.patch` | `patches/packages-providers-mediaprovider/0002-keep-a-decoy-photo-and-report-opens.patch` |
+| `patches/packages-providers-mediaprovider/0014-find-a-missing-row-id-again.patch` | `patches/packages-providers-mediaprovider/0002-keep-a-decoy-photo-and-report-opens.patch` |
+| `patches/packages-providers-mediaprovider/0015-drop-a-plant-of-an-overtaken-word.patch` | `patches/packages-providers-mediaprovider/0002-keep-a-decoy-photo-and-report-opens.patch` |
+| `patches/packages-providers-mediaprovider/0019-follow-the-decoy-after-the-transaction.patch` | `patches/packages-providers-mediaprovider/0018-hide-and-count-the-decoy-by-row-and-number.patch` |
+| `patches/packages-providers-mediaprovider/0021-move-the-volume-walk-into-decoyfile.patch` | `patches/packages-providers-mediaprovider/0017-follow-a-moved-decoy-photo.patch` |
+| `patches/packages-providers-mediaprovider/0022-let-no-app-folder-stop-the-walk.patch` | `patches/packages-providers-mediaprovider/0017-follow-a-moved-decoy-photo.patch` |
+| `patches/packages-providers-mediaprovider/0023-leave-the-app-folders-out-of-the-walk.patch` | `patches/packages-providers-mediaprovider/0017-follow-a-moved-decoy-photo.patch` |
+| `patches/packages-providers-mediaprovider/0025-leave-the-decoy-out-of-video-and-audio.patch` | `patches/packages-providers-mediaprovider/0002-keep-a-decoy-photo-and-report-opens.patch` |
+| `patches/packages-providers-mediaprovider/0032-count-a-thumbnail-by-each-address.patch` | `patches/packages-providers-mediaprovider/0002-keep-a-decoy-photo-and-report-opens.patch` |
+| `patches/packages-providers-mediaprovider/0035-drop-the-row-of-a-copy.patch` | `patches/packages-providers-mediaprovider/0031-know-the-photo-as-one-value.patch` |
+| `patches/packages-providers-mediaprovider/0036-leave-no-row-for-a-file-that-went.patch` | `patches/packages-providers-mediaprovider/0031-know-the-photo-as-one-value.patch` |
+| `patches/packages-providers-mediaprovider/0041-know-a-late-row-by-its-place-or-its-size.patch` | `patches/packages-providers-mediaprovider/0040-know-a-late-row-by-its-place.patch` |

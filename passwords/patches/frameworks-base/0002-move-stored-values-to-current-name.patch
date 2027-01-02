@@ -1,4 +1,4 @@
-From b2ffbe7af30b3ec313ae00e0169d46c6fde84fb7 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 27 Dec 2026 21:27:47 +0100
 Subject: [PATCH] fix: move stored values to the current name of the project
@@ -13,15 +13,17 @@ Same pattern: the other renamed values are written anew by their services; a sec
 States: a value without the former name is not written; a virtual device keeps no settings and is left out.
 Kept: the rewrite is persisted as any setting write and is a no-op on the next boot.
 Failures: none added.
+
+Patch-File: passwords/0002-move-stored-values-to-current-name
 ---
  .../providers/settings/SettingsProvider.java  | 32 +++++++++++++++++++
  1 file changed, 32 insertions(+)
 
 diff --git a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
-index 26a6023..4384e8e 100644
+index 43b3b35ec6518cdda8f90e9d702bb98617f95b01..a4fc54163bf7e364371a844c1c86583091102981 100644
 --- a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
 +++ b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
-@@ -4815,6 +4815,8 @@ public class SettingsProvider extends ContentProvider {
+@@ -4879,6 +4879,8 @@ public class SettingsProvider extends ContentProvider {
                  SettingsState secureSettings = getSettingsLocked(
                          SETTINGS_TYPE_SECURE, mUserId, mDeviceId);
  
@@ -30,7 +32,7 @@ index 26a6023..4384e8e 100644
                  // Try an update from the current state.
                  int oldVersion = secureSettings.getVersionLocked();
                  final int newVersion = SETTINGS_VERSION;
-@@ -4927,6 +4929,36 @@ public class SettingsProvider extends ContentProvider {
+@@ -4991,6 +4993,36 @@ public class SettingsProvider extends ContentProvider {
               * }
               */
              @SuppressWarnings("GuardedBy")
@@ -67,6 +69,3 @@ index 26a6023..4384e8e 100644
              private int onUpgradeLocked(int userId, int deviceId, int oldVersion, int newVersion) {
                  if (DEBUG) {
                      Slog.w(
--- 
-2.47.3
-

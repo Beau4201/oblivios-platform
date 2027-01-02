@@ -1,9 +1,10 @@
-From b02659d8957a1f72dc8da562e7f7f6bd96447105 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Mon, 30 Nov 2026 03:19:53 +0100
 Subject: [PATCH] app-profiles: enforce calling-user ContactScopes and block
  APP_SLOT contact writes
 
+Patch-File: privacy/app-profiles/0001-enforce-contact-scopes-block-slot-writes
 ---
  .../contacts/ContactScopesUiHelper.java       |  6 ++-
  .../providers/contacts/ContactsProvider2.java |  5 ++
@@ -12,7 +13,7 @@ Subject: [PATCH] app-profiles: enforce calling-user ContactScopes and block
  4 files changed, 63 insertions(+), 4 deletions(-)
 
 diff --git a/src/com/android/providers/contacts/ContactScopesUiHelper.java b/src/com/android/providers/contacts/ContactScopesUiHelper.java
-index cd185be..9500113 100644
+index cd185be221a2db9e4359d5ad389fd934b9b4a747..9500113fe002706047d770aec55a8b40f72f57e6 100644
 --- a/src/com/android/providers/contacts/ContactScopesUiHelper.java
 +++ b/src/com/android/providers/contacts/ContactScopesUiHelper.java
 @@ -10,6 +10,7 @@ import android.ext.cscopes.ContactScopesStorage;
@@ -37,7 +38,7 @@ index cd185be..9500113 100644
          var result = new Bundle();
  
 diff --git a/src/com/android/providers/contacts/ContactsProvider2.java b/src/com/android/providers/contacts/ContactsProvider2.java
-index d095fca..cc90d07 100644
+index d095fca237f4b97de49fd8ae4197217b35909bac..cc90d07888b0e7eeca667f962facaf3eb19cdbe7 100644
 --- a/src/com/android/providers/contacts/ContactsProvider2.java
 +++ b/src/com/android/providers/contacts/ContactsProvider2.java
 @@ -6828,6 +6828,11 @@ public class ContactsProvider2 extends AbstractContactsProvider
@@ -53,7 +54,7 @@ index d095fca..cc90d07 100644
                  !UserUtils.shouldUseParentsContacts(getContext());
      }
 diff --git a/src/com/android/providers/contacts/ScopedContactsProvider.java b/src/com/android/providers/contacts/ScopedContactsProvider.java
-index e6e7dc7..6e229b1 100644
+index e6e7dc7b88db213d25f663c34f61d808f2f27921..6e229b1fc311136afc59630accea240c30df3cf4 100644
 --- a/src/com/android/providers/contacts/ScopedContactsProvider.java
 +++ b/src/com/android/providers/contacts/ScopedContactsProvider.java
 @@ -20,6 +20,7 @@ import android.os.IRemoteCallback;
@@ -88,7 +89,7 @@ index e6e7dc7..6e229b1 100644
              case ContactScopesApi.METHOD_GET_GROUPS: {
                  checkContactScopesUiCaller();
 diff --git a/tests/ContactScopesTests/app/src/app/grapheneos/goscompat/contactscopes/ContactScopesDeviceTest.java b/tests/ContactScopesTests/app/src/app/grapheneos/goscompat/contactscopes/ContactScopesDeviceTest.java
-index ec6f141..1a2a18b 100644
+index ec6f141a3ebf433ef82aedfa1baee662310cf56b..1a2a18b9cac6a622ed1fc6368f6a5b845c46ae79 100644
 --- a/tests/ContactScopesTests/app/src/app/grapheneos/goscompat/contactscopes/ContactScopesDeviceTest.java
 +++ b/tests/ContactScopesTests/app/src/app/grapheneos/goscompat/contactscopes/ContactScopesDeviceTest.java
 @@ -3,7 +3,9 @@ package app.grapheneos.goscompat.contactscopes;
@@ -151,6 +152,3 @@ index ec6f141..1a2a18b 100644
 +        assertThat(deleted).isEqualTo(0);
 +    }
  }
--- 
-2.47.3
-

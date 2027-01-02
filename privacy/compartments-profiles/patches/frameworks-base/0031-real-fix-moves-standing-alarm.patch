@@ -1,19 +1,21 @@
-From 20934aab58b44502c33b465c8fc07fadfeb8652c Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 4 Nov 2026 20:51:48 +0100
-Subject: [PATCH 31/31] compartments: a real fix moves the standing-fix alarm
- instead of letting it wake the device
+Subject: [PATCH] compartments: a real fix moves the standing-fix alarm instead
+ of letting it wake the device
 
 Review A9. The alarm of a persona registration was set for GRACE_MS after the last real fix at the time it was armed, and fired, found a newer real fix and was armed again: while real fixes flowed it woke the device every few seconds for nothing. noteRealArrival now sets it again for the new due time, so it fires only after the real fixes have stopped.
+
+Patch-File: privacy/compartments-profiles/0031-real-fix-moves-standing-alarm
 ---
  .../server/location/provider/LocationProviderManager.java    | 5 +++++
  1 file changed, 5 insertions(+)
 
 diff --git a/services/core/java/com/android/server/location/provider/LocationProviderManager.java b/services/core/java/com/android/server/location/provider/LocationProviderManager.java
-index 1b7f3bf..49bf6d9 100644
+index b2ec6bd80ad73f6a7a78632aa59c7eb06d9cf838..704cfca4917be6b6d6ce9c567fa8add223c05b2a 100644
 --- a/services/core/java/com/android/server/location/provider/LocationProviderManager.java
 +++ b/services/core/java/com/android/server/location/provider/LocationProviderManager.java
-@@ -537,6 +537,11 @@ public class LocationProviderManager extends
+@@ -543,6 +543,11 @@ public class LocationProviderManager extends
              if (persona != null) {
                  Location last = fineLocationResult.getLastLocation();
                  persona.track.noteReal(last.getElapsedRealtimeNanos(), last.hasSpeed() ? last.getSpeed() : Float.NaN);
@@ -25,6 +27,3 @@ index 1b7f3bf..49bf6d9 100644
              }
          }
  
--- 
-2.56.0
-

@@ -1,4 +1,4 @@
-From df3e244ea298ef44b9a30edfeed8a40bc5336325 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sat, 26 Dec 2026 16:12:09 +0100
 Subject: [PATCH] tripwire: start no sync for a group of the decoy (TW2-REV-54)
@@ -19,16 +19,18 @@ shouldThrowExceptionForInitializationError, areContactWritesEnabled,
 isContactSharingEnabledForCloneProfile, newDatabaseHelper and newProfileProvider
 start no sync; the profile has no groups of its own.
 Tests: PeopleTwinTest.groupOfTheAppStartsNoSync of the package.
+
+Patch-File: privacy/tripwire/0020-start-no-sync-for-a-group-of-the-decoy
 ---
  .../android/providers/contacts/ContactsProvider2.java  | 10 +++++++++-
  src/com/android/providers/contacts/TripwirePeople.java |  5 +++++
  2 files changed, 14 insertions(+), 1 deletion(-)
 
 diff --git a/src/com/android/providers/contacts/ContactsProvider2.java b/src/com/android/providers/contacts/ContactsProvider2.java
-index c318c48..7e5458b 100644
+index 4dffeee54cff213bb7dd3213e629c4fad8b9d42f..fc5cf2629c05641d12369b9ab29352402e0e56be 100644
 --- a/src/com/android/providers/contacts/ContactsProvider2.java
 +++ b/src/com/android/providers/contacts/ContactsProvider2.java
-@@ -5301,12 +5301,20 @@ public class ContactsProvider2 extends AbstractContactsProvider
+@@ -5615,12 +5615,20 @@ public class ContactsProvider2 extends AbstractContactsProvider
          // i.e. requestSync only takes Account, not AccountWithDataSet.
          if (flagIsSet(updatedValues, Groups.SHOULD_SYNC)) {
              for (Account account : affectedAccounts) {
@@ -51,7 +53,7 @@ index c318c48..7e5458b 100644
          final SQLiteDatabase db = mDbHelper.get().getWritableDatabase();
  
 diff --git a/src/com/android/providers/contacts/TripwirePeople.java b/src/com/android/providers/contacts/TripwirePeople.java
-index de683b7..6d69bc6 100644
+index de683b7a6d4a282c58d8503f79d8b06877e4ccd7..6d69bc62029628bf710d4e248eb25eb7f380ae33 100644
 --- a/src/com/android/providers/contacts/TripwirePeople.java
 +++ b/src/com/android/providers/contacts/TripwirePeople.java
 @@ -1,6 +1,7 @@
@@ -73,6 +75,3 @@ index de683b7..6d69bc6 100644
      /** A decoy that is not ready is thrown away, and the next call makes a new one. */
      @Override
      protected boolean shouldThrowExceptionForInitializationError() {
--- 
-2.47.3
-

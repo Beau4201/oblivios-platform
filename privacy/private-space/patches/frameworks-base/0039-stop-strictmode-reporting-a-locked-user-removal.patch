@@ -1,16 +1,18 @@
-From 2eb445db21f233b8f49c25da7104f49719c87e8a Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS <dev@oblivios.invalid>
 Date: Sun, 20 Dec 2026 06:54:08 +0100
 Subject: [PATCH] stop StrictMode reporting the removal of a locked user's data
 
 getAndDisableCredentialProtectedWhileLocked only cleared the policy mask; the BlockGuard hook stayed installed and onCredentialProtectedPathAccess never read the mask, so the system server reported its own deletion of a removed user's CE storage in a dropbox report that names the user id (a Private Space) and, through the locale override file, its apps. The hook now returns while the detection is off, and LocaleManagerService.deleteOverrideLocaleConfig, which deletes that file outside the guarded region, disables it as UserDataPreparer does (PSP-006).
+
+Patch-File: privacy/private-space/0039-stop-strictmode-reporting-a-locked-user-removal
 ---
  core/java/android/os/StrictMode.java            |  6 ++++++
  .../server/locales/LocaleManagerService.java    | 17 ++++++++++++++---
  2 files changed, 20 insertions(+), 3 deletions(-)
 
 diff --git a/core/java/android/os/StrictMode.java b/core/java/android/os/StrictMode.java
-index 6819fe912..032cb5c67 100644
+index 6819fe912626d9241dd863fed6c5b8370e84e4ef..032cb5c67966ab369556c4264919d70875cab451 100644
 --- a/core/java/android/os/StrictMode.java
 +++ b/core/java/android/os/StrictMode.java
 @@ -2850,6 +2850,12 @@ public final class StrictMode {
@@ -27,7 +29,7 @@ index 6819fe912..032cb5c67 100644
          // since any relocking of that user will always result in our
          // process being killed to release any CE FDs we're holding onto.
 diff --git a/services/core/java/com/android/server/locales/LocaleManagerService.java b/services/core/java/com/android/server/locales/LocaleManagerService.java
-index a34faa2fe..644918bf9 100644
+index a34faa2feeade3f65b8269beda8e9bfd5210923a..644918bf92f81be53920ac3e6c2cf4e4fdb25389 100644
 --- a/services/core/java/com/android/server/locales/LocaleManagerService.java
 +++ b/services/core/java/com/android/server/locales/LocaleManagerService.java
 @@ -42,6 +42,7 @@ import android.os.Process;
@@ -61,6 +63,3 @@ index a34faa2fe..644918bf9 100644
          }
      }
  
--- 
-2.47.3
-

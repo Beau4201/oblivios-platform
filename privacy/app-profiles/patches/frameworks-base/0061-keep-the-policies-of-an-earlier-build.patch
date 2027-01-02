@@ -1,4 +1,4 @@
-From 96c1086ca8cbec072d219150ed876a45a1207fce Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 17:59:06 +0100
 Subject: [PATCH] app-profiles: keep the policies of a profile of an earlier
@@ -28,15 +28,17 @@ Same pattern: no other file of the package has a version that a missing mark dep
 Tests: aProfileOfAnEarlierBuildKeepsItsPolicies, red before. The walk now updates from the earlier build, asks for shared files, and
 judges empty slots, a delete that failed and the files of a creation that failed; without the repair of AP-AUD-35, 37, 38 or 39 it
 finds the defect of that id. AppProfilesService is type-checked with a planted error; no host test reaches it.
+
+Patch-File: privacy/app-profiles/0061-keep-the-policies-of-an-earlier-build
 ---
- .../appprofiles/AppProfilesController.java    | 27 +++++++-
+ .../appprofiles/AppProfilesController.java    | 28 ++++++++-
  .../appprofiles/AppProfilesService.java       | 16 +++++
  .../server/appprofiles/AppProfilesStore.java  | 14 ++++-
  .../AppProfilesControllerTest.java            | 63 ++++++++++++++++++-
- 4 files changed, 116 insertions(+), 4 deletions(-)
+ 4 files changed, 117 insertions(+), 4 deletions(-)
 
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
-index 8c52c49..1048e12 100644
+index 890a3b4d8f014caff6bed1ff36aced3cddc9e742..aeb691b3e8af970bc886e3f9b32c1378b842c91f 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
 @@ -69,6 +69,11 @@ public final class AppProfilesController {
@@ -75,14 +77,15 @@ index 8c52c49..1048e12 100644
              startWithPolicies(rec.packageName, rec.slotUserId);
          }
  
-@@ -128,6 +139,20 @@ public final class AppProfilesController {
+@@ -128,6 +139,21 @@ public final class AppProfilesController {
          }
      }
  
 +    /**
 +     * ObliviOS (ADR-531): marks a profile that a build before the mark made, so that it keeps the files, the contacts and the
-+     * level that its owner chose. That build also named an app that was installed inside the slot, which has no policies. One
-+     * that cannot be read or marked is closed like any other app without the mark.
++     * level that its owner chose. That build also named an app that was installed inside the slot, which has no policies. A
++     * profile whose owner switched both scopes off looks like such an app and is closed too (AP-AUD-44), as is one that cannot
++     * be read or marked.
 +     */
 +    private void takeOver(String packageName, int slotUserId) {
 +        try {
@@ -97,7 +100,7 @@ index 8c52c49..1048e12 100644
       * ObliviOS (ADR-371): an app of a slot without the mark gets the closed defaults before it is started: a creation that was
       * cut off, an install inside the slot, or scopes that a crash lost. When a step fails, or the mark cannot be read, the app
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
-index 9320981..adca35b 100644
+index 93209816d05a9e1da45bd66f9284a439f15805e8..adca35b1c07279f065bc7c8b55e2707ab7dd9d20 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 @@ -730,6 +730,22 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
@@ -124,7 +127,7 @@ index 9320981..adca35b 100644
              final boolean ok = GosPackageState.edit(packageName, slotUserId)
                      .setFlagState(GosPackageStateFlag.APP_PROFILE_POLICIES_GIVEN, given)
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesStore.java b/services/core/java/com/android/server/appprofiles/AppProfilesStore.java
-index d0a027d..75ce8f9 100644
+index d0a027d124d8912203cf8ebf47b69556fe18fed0..75ce8f91963b218b0978b38deeb9e8e065dee798 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesStore.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesStore.java
 @@ -28,7 +28,12 @@ import java.util.zip.CRC32C;
@@ -163,7 +166,7 @@ index d0a027d..75ce8f9 100644
              }
              int slotCount = in.readInt();
 diff --git a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
-index 3f6e5fd..154d16a 100644
+index 3f6e5fd8284948c29252fd2024667f85d8e01d80..154d16aa933a4fdbe13d3fa7c4b2ccb1ff7b472c 100644
 --- a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
 +++ b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
 @@ -5,6 +5,7 @@ import com.android.server.appprofiles.AppProfilesController.Ports;
@@ -271,6 +274,3 @@ index 3f6e5fd..154d16a 100644
          aProfileGoesWithoutTheCompartmentsWrite();
          aNewProfileStartsWithoutKeptData();
          theDeviceIsFollowedWithoutAWrite();
--- 
-2.47.3
-

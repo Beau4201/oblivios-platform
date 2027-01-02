@@ -1,10 +1,12 @@
-From 07fae7d45f675ed6d3a66f4dfdd3411521f8435e Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <binglebangle5@proton.me>
 Date: Tue, 15 Dec 2026 16:29:04 +0100
 Subject: [PATCH] app-profiles: badge a profile's icon and add, edit and delete
  it from the long-press menu
 
 AppProfiles reads the profile list from the oblivios_app_profiles service (READ_APP_PROFILES), listens for its change broadcast and reloads the model when the list differs. ItemInfoWithIcon sets the badge at draw time, IconCache words the spoken label with the profile name first, and the long-press menu gets Add a profile on an app of the owner and Edit name and badge and Delete profile on a profile's icon; the pages are in Settings (ADR-371, ADR-456).
+
+Patch-File: privacy/app-profiles/0001-icon-badge-and-long-press-menu
 ---
  AndroidManifest-common.xml                    |   4 +
  .../uioverrides/QuickstepLauncher.java        |   4 +
@@ -18,14 +20,9 @@ AppProfiles reads the profile list from the oblivios_app_profiles service (READ_
  .../model/data/ItemInfoWithIcon.java          |  13 +-
  .../launcher3/popup/SystemShortcut.java       |  54 +++++++
  11 files changed, 278 insertions(+), 2 deletions(-)
- create mode 100644 res/drawable/ic_app_profile_add.xml
- create mode 100644 res/drawable/ic_app_profile_delete.xml
- create mode 100644 res/drawable/ic_app_profile_edit.xml
- create mode 100644 res/values/oblivios_app_profiles.xml
- create mode 100644 src/com/android/launcher3/appprofiles/AppProfiles.kt
 
 diff --git a/AndroidManifest-common.xml b/AndroidManifest-common.xml
-index b910a7a..d5d7fed 100644
+index b910a7a7620ee420901181eb74ad3ea29e317bee..d5d7feda4209ec6ac9477b0905280feb95a37fde 100644
 --- a/AndroidManifest-common.xml
 +++ b/AndroidManifest-common.xml
 @@ -41,6 +41,10 @@
@@ -40,7 +37,7 @@ index b910a7a..d5d7fed 100644
      <!-- for rotating surface by arbitrary degree -->
      <uses-permission android:name="android.permission.ROTATE_SURFACE_FLINGER" />
 diff --git a/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java b/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
-index 3c9137d..3f32234 100644
+index 3c9137d4946b760f5c81bbc73c203c569f973fbd..3f322348f638d8b96e15963f80c721ceedc8983b 100644
 --- a/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
 +++ b/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
 @@ -572,6 +572,10 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
@@ -56,7 +53,7 @@ index 3c9137d..3f32234 100644
          boolean isPinnable = itemInfo instanceof ItemInfoWithIcon info
 diff --git a/res/drawable/ic_app_profile_add.xml b/res/drawable/ic_app_profile_add.xml
 new file mode 100644
-index 0000000..efed469
+index 0000000000000000000000000000000000000000..efed4691c7f364064a69704f87bb409e74b88a88
 --- /dev/null
 +++ b/res/drawable/ic_app_profile_add.xml
 @@ -0,0 +1,12 @@
@@ -74,7 +71,7 @@ index 0000000..efed469
 +</vector>
 diff --git a/res/drawable/ic_app_profile_delete.xml b/res/drawable/ic_app_profile_delete.xml
 new file mode 100644
-index 0000000..9600d43
+index 0000000000000000000000000000000000000000..9600d43581495f2d02ad0e3a273ccb4f036cf3a9
 --- /dev/null
 +++ b/res/drawable/ic_app_profile_delete.xml
 @@ -0,0 +1,12 @@
@@ -92,7 +89,7 @@ index 0000000..9600d43
 +</vector>
 diff --git a/res/drawable/ic_app_profile_edit.xml b/res/drawable/ic_app_profile_edit.xml
 new file mode 100644
-index 0000000..fa19be9
+index 0000000000000000000000000000000000000000..fa19be9c1ddb5e250c24bcb5e2357a66da27433c
 --- /dev/null
 +++ b/res/drawable/ic_app_profile_edit.xml
 @@ -0,0 +1,12 @@
@@ -110,7 +107,7 @@ index 0000000..fa19be9
 +</vector>
 diff --git a/res/values/oblivios_app_profiles.xml b/res/values/oblivios_app_profiles.xml
 new file mode 100644
-index 0000000..4ef9b91
+index 0000000000000000000000000000000000000000..4ef9b914cb110766c066a5128aacf77757e2fd5c
 --- /dev/null
 +++ b/res/values/oblivios_app_profiles.xml
 @@ -0,0 +1,17 @@
@@ -133,7 +130,7 @@ index 0000000..4ef9b91
 +</resources>
 diff --git a/src/com/android/launcher3/appprofiles/AppProfiles.kt b/src/com/android/launcher3/appprofiles/AppProfiles.kt
 new file mode 100644
-index 0000000..a0890ef
+index 0000000000000000000000000000000000000000..a0890efeb68c5cd13d319cb555c798756fb8b044
 --- /dev/null
 +++ b/src/com/android/launcher3/appprofiles/AppProfiles.kt
 @@ -0,0 +1,139 @@
@@ -277,7 +274,7 @@ index 0000000..a0890ef
 +    }
 +}
 diff --git a/src/com/android/launcher3/graphics/IconLoader.kt b/src/com/android/launcher3/graphics/IconLoader.kt
-index b6e42d3..74f792d 100644
+index b6e42d353d46805b8068fd7651d8f16703ebcba5..74f792dfc5c02fa283a52e4eebd2b980b50fbc66 100644
 --- a/src/com/android/launcher3/graphics/IconLoader.kt
 +++ b/src/com/android/launcher3/graphics/IconLoader.kt
 @@ -74,7 +74,7 @@ constructor(
@@ -290,7 +287,7 @@ index b6e42d3..74f792d 100644
  
          if (info is PendingAddShortcutInfo) {
 diff --git a/src/com/android/launcher3/icons/IconCache.kt b/src/com/android/launcher3/icons/IconCache.kt
-index 9e944ef..ee2ec3b 100644
+index 9e944ef1577dfbb2737662dea488ce30307455ea..ee2ec3b0d64ff08be44919d4b018e5e5f59ade62 100644
 --- a/src/com/android/launcher3/icons/IconCache.kt
 +++ b/src/com/android/launcher3/icons/IconCache.kt
 @@ -37,6 +37,7 @@ import com.android.launcher3.InvariantDeviceProfile
@@ -319,7 +316,7 @@ index 9e944ef..ee2ec3b 100644
          // Clear any previously set appTitle, if the packageOverride is no longer valid
          info.appTitle = null
 diff --git a/src/com/android/launcher3/model/data/ItemInfoWithIcon.java b/src/com/android/launcher3/model/data/ItemInfoWithIcon.java
-index 726ed3c..81ce980 100644
+index 726ed3c8b0b893bab84ea7efa12d1a98172787ff..81ce980cbbc6b4e919de796e2dc24c7bc7983d6c 100644
 --- a/src/com/android/launcher3/model/data/ItemInfoWithIcon.java
 +++ b/src/com/android/launcher3/model/data/ItemInfoWithIcon.java
 @@ -26,6 +26,7 @@ import androidx.annotation.NonNull;
@@ -354,7 +351,7 @@ index 726ed3c..81ce980 100644
       * Returns true if the current BitmapInfo can support cropping to custom icon shapes.
       */
 diff --git a/src/com/android/launcher3/popup/SystemShortcut.java b/src/com/android/launcher3/popup/SystemShortcut.java
-index 275aea9..13d2b56 100644
+index 275aea9d6b44f25fe8c81914ba0b4074cc98354b..13d2b56ab30d32c2630117ceb1a59b59c834003b 100644
 --- a/src/com/android/launcher3/popup/SystemShortcut.java
 +++ b/src/com/android/launcher3/popup/SystemShortcut.java
 @@ -15,6 +15,7 @@ import static com.android.launcher3.util.PackageManagerHelper.parseTargetForAppI
@@ -432,6 +429,3 @@ index 275aea9..13d2b56 100644
      public static final Factory<ActivityContext> REMOVE = RemoveApp::new;
  
      public static class RemoveApp<T extends ActivityContext> extends SystemShortcut<T> {
--- 
-2.47.3
-

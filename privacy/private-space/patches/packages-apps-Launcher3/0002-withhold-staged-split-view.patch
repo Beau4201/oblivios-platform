@@ -1,4 +1,4 @@
-From c72f0c2ae9f04dc284522fd7900f75eac1eb10c9 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 23 Dec 2026 05:05:04 +0100
 Subject: [PATCH] security: withhold the staged split view of a closed Private
@@ -8,6 +8,8 @@ Split select copies the task's or icon's name into a floating view that was not 
 
 Consumers: the two places that describe a staged view; SplitAnimInitProps gains a user with a default.
 Same pattern: the other floating views of split select set no description.
+
+Patch-File: privacy/private-space/0002-withhold-staged-split-view
 ---
  .../android/launcher3/uioverrides/QuickstepLauncher.java | 7 ++++++-
  .../android/quickstep/split/SplitAnimationController.kt  | 6 ++++++
@@ -15,10 +17,10 @@ Same pattern: the other floating views of split select set no description.
  3 files changed, 20 insertions(+), 2 deletions(-)
 
 diff --git a/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java b/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
-index 220a92f..13e4519 100644
+index 3f322348f638d8b96e15963f80c721ceedc8983b..96793585a24ae81ec40cdd355083944d0cc2dec2 100644
 --- a/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
 +++ b/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
-@@ -179,6 +179,7 @@ import com.android.launcher3.uioverrides.touchcontrollers.TaskViewLaunchTouchCon
+@@ -183,6 +183,7 @@ import com.android.launcher3.uioverrides.touchcontrollers.TaskViewLaunchTouchCon
  import com.android.launcher3.uioverrides.touchcontrollers.TransposedQuickSwitchTouchController;
  import com.android.launcher3.uioverrides.touchcontrollers.TwoButtonNavbarTouchController;
  import com.android.launcher3.util.ActivityOptionsWrapper;
@@ -26,7 +28,7 @@ index 220a92f..13e4519 100644
  import com.android.launcher3.util.IntSet;
  import com.android.launcher3.util.ListenableRef;
  import com.android.launcher3.util.NavigationMode;
-@@ -864,7 +865,11 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
+@@ -934,7 +935,11 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
          floatingTaskView.setOnClickListener(view ->
                  mSplitSelectStateController.getSplitAnimationController().
                          playAnimPlaceholderToFullscreen(this, view, Optional.empty()));
@@ -40,7 +42,7 @@ index 220a92f..13e4519 100644
          mSplitSelectStateController.setFirstFloatingTaskView(floatingTaskView);
          anim.addListener(new AnimatorListenerAdapter() {
 diff --git a/quickstep/src/com/android/quickstep/split/SplitAnimationController.kt b/quickstep/src/com/android/quickstep/split/SplitAnimationController.kt
-index e3b7f06..aa00453 100644
+index c9f5f2f13a372dc2d8e8036a49a3915a4be37a3e..cbc1db5cbf622d98541cddc995f6729b3cd699b5 100644
 --- a/quickstep/src/com/android/quickstep/split/SplitAnimationController.kt
 +++ b/quickstep/src/com/android/quickstep/split/SplitAnimationController.kt
 @@ -30,6 +30,7 @@ import android.graphics.Rect
@@ -51,7 +53,7 @@ index e3b7f06..aa00453 100644
  import android.util.Log
  import android.view.RemoteAnimationTarget
  import android.view.SurfaceControl
-@@ -97,6 +98,8 @@ class SplitAnimationController(val splitSelectStateController: SplitSelectStateC
+@@ -99,6 +100,8 @@ class SplitAnimationController(
              val isStagedTask: Boolean,
              val iconView: View?,
              val contentDescription: CharSequence?,
@@ -60,7 +62,7 @@ index e3b7f06..aa00453 100644
          )
      }
  
-@@ -120,6 +123,7 @@ class SplitAnimationController(val splitSelectStateController: SplitSelectStateC
+@@ -122,6 +125,7 @@ class SplitAnimationController(
                  isStagedTask = true,
                  iconView = null,
                  splitSelectSource.itemInfo.contentDescription,
@@ -68,7 +70,7 @@ index e3b7f06..aa00453 100644
              )
          } else if (splitSelectStateController.isDismissingFromSplitPair) {
              // Initiating split from overview, but on a split pair
-@@ -135,6 +139,7 @@ class SplitAnimationController(val splitSelectStateController: SplitSelectStateC
+@@ -137,6 +141,7 @@ class SplitAnimationController(
                          isStagedTask = true,
                          iconView = container.iconView,
                          container.task.titleDescription,
@@ -76,7 +78,7 @@ index e3b7f06..aa00453 100644
                      )
                  }
              }
-@@ -155,6 +160,7 @@ class SplitAnimationController(val splitSelectStateController: SplitSelectStateC
+@@ -157,6 +162,7 @@ class SplitAnimationController(
                      isStagedTask = true,
                      iconView = it.iconView,
                      it.task.titleDescription,
@@ -85,10 +87,10 @@ index e3b7f06..aa00453 100644
              }
              return null
 diff --git a/quickstep/src/com/android/quickstep/views/RecentsView.java b/quickstep/src/com/android/quickstep/views/RecentsView.java
-index 4ca0a11..0b4e9f4 100644
+index cc14638c1958943af78d68bdee97c393bb048f07..cd8085d0201663fe5ef78c00d61b5cac9216f72f 100644
 --- a/quickstep/src/com/android/quickstep/views/RecentsView.java
 +++ b/quickstep/src/com/android/quickstep/views/RecentsView.java
-@@ -165,6 +165,7 @@ import com.android.launcher3.taskbar.bubbles.BubbleHelper;
+@@ -171,6 +171,7 @@ import com.android.launcher3.taskbar.bubbles.BubbleHelper;
  import com.android.launcher3.testing.TestLogging;
  import com.android.launcher3.testing.shared.TestProtocol;
  import com.android.launcher3.touch.OverScroll;
@@ -96,7 +98,7 @@ index 4ca0a11..0b4e9f4 100644
  import com.android.launcher3.util.CancellableTask;
  import com.android.launcher3.util.IntArray;
  import com.android.launcher3.util.IntSet;
-@@ -3332,7 +3333,13 @@ public abstract class RecentsView<
+@@ -3414,7 +3415,13 @@ public abstract class RecentsView<
                  mSplitSelectStateController.getSplitAnimationController().
                          playAnimPlaceholderToFullscreen(mContainer, view,
                                  Optional.of(() -> mSplitSelectStateController.resetState())));
@@ -111,6 +113,3 @@ index 4ca0a11..0b4e9f4 100644
  
          // SplitInstructionsView: animate in
          safeRemoveDragLayerView(mSplitSelectStateController.getSplitInstructionsView());
--- 
-2.47.3
-

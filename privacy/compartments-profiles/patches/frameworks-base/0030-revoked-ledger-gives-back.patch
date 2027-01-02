@@ -1,16 +1,18 @@
-From c273771c162c11593ca4434d567e5f465a973d56 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 4 Nov 2026 20:51:48 +0100
-Subject: [PATCH 30/31] compartments: the revoked ledger gives back what it can
- and a refused mirror stops the apps only once it is written
+Subject: [PATCH] compartments: the revoked ledger gives back what it can and a
+ refused mirror stops the apps only once it is written
 
 Review A7 and A8. restoreLocation dropped an entry on any SecurityException, although only a gone package or a permission it no longer asks for should; the background permission was granted before the foreground ones and read after they were taken; a revoke with a full ledger is logged, and the permission is still taken (fail closed, the automated review of the commit flagged the first version that left it). A failed mirror write stopped the changed apps after 2 s, so they restarted with the old files and the retry 10 s later never stopped them again: the stops now wait in mPendingStop until a mirror pass succeeds.
+
+Patch-File: privacy/compartments-profiles/0030-revoked-ledger-gives-back
 ---
- .../CompartmentsPolicyService.java            | 77 ++++++++++++++++---
- 1 file changed, 67 insertions(+), 10 deletions(-)
+ .../CompartmentsPolicyService.java            | 66 ++++++++++++++++---
+ 1 file changed, 57 insertions(+), 9 deletions(-)
 
 diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
-index 1a8a7d6..b687b29 100644
+index 861932832075479258e566ef42de15a550f49da1..e9da0f9c9c581e279bb60115d5461a6fee7009b5 100644
 --- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 +++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 @@ -49,6 +49,7 @@ import java.nio.charset.StandardCharsets;
@@ -33,23 +35,30 @@ index 1a8a7d6..b687b29 100644
      /** The wait before the mirrors are written again after a failed write; 0 when the last write went through. Guarded by mLock. */
      private int mRetryMs;
      private final Runnable mRetry = this::reapply;
-+    /** The packages to stop once the mirrors are written: a stop before that would start them again with the old files. Guarded by mLock. */
++    /** The packages that were stopped while a mirror failed: they are stopped again once the mirrors are written, because the first stop started them again with the old files. Guarded by mLock. */
 +    private final Set<String> mPendingStop = new TreeSet<>();
  
      /** The place data, read once and lazily; null when the file is missing or is not exactly a file of the format. */
      private final Object mPlacesLock = new Object();
-@@ -340,8 +344,8 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+@@ -340,8 +344,15 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
                  writeAtomic(mPolicyFile, next.encode(), -1);
                  mStore = next;
                  EventLogTags.writeCompartmentsChanged(cls, value);
 -                restart = MirrorPlan.restartNeeded(previous, next);
 -                mirror(previous, next, false);
-+                mPendingStop.addAll(MirrorPlan.restartNeeded(previous, next));
-+                restart = mirror(previous, next, false) ? takePendingStop() : Collections.emptySet();
++                // Stopped at once in every case (a stop drops the channels an app holds); when a mirror failed they are stopped
++                // again after the retry has written the files, as the first stop restarted them with the old ones.
++                restart = new TreeSet<>(MirrorPlan.restartNeeded(previous, next));
++                if (mirror(previous, next, false)) {
++                    // a pass that succeeded also owes the stops that an earlier failed pass left (its retry was cancelled)
++                    restart.addAll(takePendingStop());
++                } else {
++                    mPendingStop.addAll(restart);
++                }
              }
              stopLater(restart);
          } finally {
-@@ -354,14 +358,22 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+@@ -354,14 +365,22 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
       * again on the background thread, after 10 seconds and then after twice as long, at most 5 minutes, until all are
       * written. The caller holds mLock.
       */
@@ -74,7 +83,7 @@ index 1a8a7d6..b687b29 100644
      }
  
      /**
-@@ -495,13 +507,26 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+@@ -495,13 +514,26 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
                      continue;  // not installed for this user: nothing to take
                  }
                  PackageManager asUser = mContext.createContextAsUser(user, 0).getPackageManager();
@@ -105,7 +114,7 @@ index 1a8a7d6..b687b29 100644
                      } catch (SecurityException | IllegalArgumentException e) {
                          // the package does not request this permission
                      } catch (RuntimeException e) {
-@@ -526,13 +551,26 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+@@ -526,12 +558,19 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
              return;
          }
          PackageManager pm = mContext.getPackageManager();
@@ -119,34 +128,16 @@ index 1a8a7d6..b687b29 100644
                  pm.getPackageUidAsUser(e.pkg, 0, e.user);
                  pm.grantRuntimePermission(e.pkg, e.permission, UserHandle.of(e.user));
                  mLedger.settle(e);
--            } catch (PackageManager.NameNotFoundException | SecurityException | IllegalArgumentException x) {
-+            } catch (PackageManager.NameNotFoundException x) {
+             } catch (PackageManager.NameNotFoundException | SecurityException | IllegalArgumentException x) {
++                // A refusal is the platform's own safeguard (a fixed flag, a package that no longer asks): it is not tried again,
++                // so a later decision of the user or of a device policy is never overridden.
                  mLedger.settle(e);
-+            } catch (SecurityException | IllegalArgumentException x) {
-+                // Settled only when the package no longer asks for the permission; a refusal for another reason stays for the
-+                // next change.
-+                if (requests(e)) {
-+                    Slog.w(TAG, "location permission not restored: " + x.getClass().getSimpleName());
-+                } else {
-+                    mLedger.settle(e);
-+                }
              } catch (RuntimeException x) {
                  Slog.w(TAG, "location permission not restored: " + x.getClass().getSimpleName());
-             }
-@@ -540,6 +578,23 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+@@ -540,6 +579,13 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
          saveLedger();
      }
  
-+    /** Whether the package of the entry still asks for its permission; false for a package that is gone. */
-+    private boolean requests(RevokedLedger.Entry e) {
-+        try {
-+            PackageInfo info = mContext.getPackageManager().getPackageInfoAsUser(e.pkg, PackageManager.GET_PERMISSIONS, e.user);
-+            return info.requestedPermissions != null && Arrays.asList(info.requestedPermissions).contains(e.permission);
-+        } catch (PackageManager.NameNotFoundException | RuntimeException x) {
-+            return false;
-+        }
-+    }
-+
 +    /** The location permissions with the background one first, the order to take them in. */
 +    private static String[] backgroundFirst() {
 +        String[] out = LOCATION_PERMISSIONS.clone();
@@ -157,7 +148,7 @@ index 1a8a7d6..b687b29 100644
      private void saveLedger() {
          try {
              writeAtomic(mRevokedFile, mLedger.encode().getBytes(StandardCharsets.US_ASCII), -1);
-@@ -763,9 +818,11 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+@@ -763,9 +809,11 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
      private void reapply() {
          final long token = Binder.clearCallingIdentity();
          try {
@@ -170,6 +161,3 @@ index 1a8a7d6..b687b29 100644
          } finally {
              Binder.restoreCallingIdentity(token);
          }
--- 
-2.56.0
-

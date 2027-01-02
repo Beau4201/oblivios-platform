@@ -1,4 +1,4 @@
-From 1a8ac1e17877fa6ec9e0942e94783cc3d4390e36 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Sun, 1 Nov 2026 20:57:19 +0100
 Subject: [PATCH] compartments: list the apps that may use the loopback
@@ -8,15 +8,16 @@ A runtime grant of USE_LOOPBACK_INTERFACE needs the app to declare it, so the pr
 nothing for an app that does not (CMP-005). The service writes the app ids of the Trusted apps
 that are installed in the owner user into the global setting oblivios_loopback_app_ids at every
 mirror (MirrorPlan.loopbackAppIds, LoopbackAppIds), for the connectivity module to read.
+
+Patch-File: privacy/compartments-profiles/0017-loopback-apps-global-setting
 ---
  .../CompartmentsPolicyService.java            | 12 +++
  .../server/compartments/LoopbackAppIds.java   | 77 +++++++++++++++++++
  .../server/compartments/MirrorPlan.java       | 16 ++++
  3 files changed, 105 insertions(+)
- create mode 100644 services/core/java/com/android/server/compartments/LoopbackAppIds.java
 
 diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
-index 5861c2b..d0dde38 100644
+index 7aeb81a79dfba55f9ed9f3e3313ec25e23347b8c..c582e5353ad0c7717213e399b1a7bbfbf4bcd4d0 100644
 --- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 +++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 @@ -76,6 +76,8 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
@@ -47,7 +48,7 @@ index 5861c2b..d0dde38 100644
          } catch (RuntimeException e) {
 diff --git a/services/core/java/com/android/server/compartments/LoopbackAppIds.java b/services/core/java/com/android/server/compartments/LoopbackAppIds.java
 new file mode 100644
-index 0000000..f5384c6
+index 0000000000000000000000000000000000000000..f5384c67b3e0e2f28c55a8f877adeca2d93d5d16
 --- /dev/null
 +++ b/services/core/java/com/android/server/compartments/LoopbackAppIds.java
 @@ -0,0 +1,77 @@
@@ -129,7 +130,7 @@ index 0000000..f5384c6
 +    }
 +}
 diff --git a/services/core/java/com/android/server/compartments/MirrorPlan.java b/services/core/java/com/android/server/compartments/MirrorPlan.java
-index 59ec2c8..a8430f6 100644
+index 59ec2c8877cb869751440560cbbcc6a5bf9a87ac..a8430f6af1120c636f120a22d4f78d24cb1acfb6 100644
 --- a/services/core/java/com/android/server/compartments/MirrorPlan.java
 +++ b/services/core/java/com/android/server/compartments/MirrorPlan.java
 @@ -52,6 +52,22 @@ final class MirrorPlan {
@@ -155,6 +156,3 @@ index 59ec2c8..a8430f6 100644
      /** The more protective of two modes: RAW, FOLDED, SUBSTITUTE, BLOCKED in that order. */
      static SensorMode stricter(SensorMode a, SensorMode b) {
          return rank(a) >= rank(b) ? a : b;
--- 
-2.56.0
-

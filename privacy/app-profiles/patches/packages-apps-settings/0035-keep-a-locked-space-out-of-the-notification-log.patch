@@ -1,7 +1,8 @@
-From e4d0d329933cae7540dcc7102832189c3058a521 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sat, 26 Dec 2026 05:26:20 +0100
-Subject: [PATCH] fix(app-profiles): keep a locked space out of the notification log (AP-AUD-73)
+Subject: [PATCH] fix(app-profiles): keep a locked space out of the
+ notification log (AP-AUD-73)
 
 The log showed title and text of the dismissed notifications of a locked Private
 Space: the archive of NotificationManagerService answers for every profile, the
@@ -16,12 +17,14 @@ closes its tasks then. A notification for all users belongs to no user and stays
 Kept: nothing. The archive keeps its entries, and they come back with the space.
 Failures: no answer of the service leaves the page empty, as before.
 Test: notificationLogTellsOfNoHiddenProfile in settings-apps/test.
+
+Patch-File: privacy/app-profiles/0035-keep-a-locked-space-out-of-the-notification-log
 ---
- .../android/settings/notification/history/NotificationStation.java | 7 +++++++
+ .../settings/notification/history/NotificationStation.java | 7 +++++++
  1 file changed, 7 insertions(+)
 
 diff --git a/src/com/android/settings/notification/history/NotificationStation.java b/src/com/android/settings/notification/history/NotificationStation.java
-index adbb4f6..25243d4 100644
+index adbb4f64dafb854fc60e8306169dc7e82a8676b5..25243d4352882930f4da7b40f7e1c23d0ef5bc00 100644
 --- a/src/com/android/settings/notification/history/NotificationStation.java
 +++ b/src/com/android/settings/notification/history/NotificationStation.java
 @@ -68,6 +68,7 @@ import com.android.internal.widget.LockPatternUtils;
@@ -52,6 +55,3 @@ index adbb4f6..25243d4 100644
                      final HistoricalNotificationInfo info = createFromSbn(sbn, resultSet == active);
                      logd("   [%d] %s: %s", info.timestamp, info.pkg, info.title);
                      list.add(info);
--- 
-2.47.3
-

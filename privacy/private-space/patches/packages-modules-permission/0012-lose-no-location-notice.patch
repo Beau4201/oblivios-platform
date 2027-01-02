@@ -1,4 +1,4 @@
-From b500515b4a4a8187e828c3c5cc603cee0e863590 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 27 Dec 2026 18:22:07 +0100
 Subject: [PATCH] security: lose no location notice to a refresh (PS-REV-151)
@@ -23,12 +23,14 @@ left empty. sLock nests in no other lock, and markAsNotified waits for it on
 the main thread already.
 States: a removed user leaves the file at the next load, as before.
 Tests: noMarkOfTheOwnerIsLost in PermissionAppWalkTest of the package.
+
+Patch-File: privacy/private-space/0012-lose-no-location-notice
 ---
  .../service/LocationAccessCheck.java          | 28 +++++++++++++++----
  1 file changed, 23 insertions(+), 5 deletions(-)
 
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/service/LocationAccessCheck.java b/PermissionController/src/com/android/permissioncontroller/permission/service/LocationAccessCheck.java
-index 3c9e97b..c12765c 100644
+index 9c38d65b329588ce4c3bfa84fbb3260e3dd13f7a..296b8437ea898229ace86f792d4a01c3036f87b7 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/service/LocationAccessCheck.java
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/service/LocationAccessCheck.java
 @@ -117,6 +117,7 @@ import android.service.notification.StatusBarNotification;
@@ -39,7 +41,7 @@ index 3c9e97b..c12765c 100644
  import android.util.Log;
  
  import androidx.annotation.ChecksSdkIntAtLeast;
-@@ -138,6 +139,7 @@ import com.android.permissioncontroller.permission.utils.Utils;
+@@ -139,6 +140,7 @@ import com.android.permissioncontroller.safetycenter.SafetyCenterExtensionsKt;
  import java.io.BufferedReader;
  import java.io.BufferedWriter;
  import java.io.FileNotFoundException;
@@ -47,7 +49,7 @@ index 3c9e97b..c12765c 100644
  import java.io.IOException;
  import java.io.InputStreamReader;
  import java.io.OutputStreamWriter;
-@@ -271,7 +273,7 @@ public class LocationAccessCheck {
+@@ -272,7 +274,7 @@ public class LocationAccessCheck {
       */
      private @NonNull ArraySet<UserPackage> loadAlreadyNotifiedPackagesLocked() {
          try (BufferedReader reader = new BufferedReader(new InputStreamReader(
@@ -56,7 +58,7 @@ index 3c9e97b..c12765c 100644
              ArraySet<UserPackage> packages = new ArraySet<>();
              boolean hasRemovedUser = false;
  
-@@ -324,9 +326,13 @@ public class LocationAccessCheck {
+@@ -325,9 +327,13 @@ public class LocationAccessCheck {
       * @param packages The list of packages we already shown a notification for.
       */
      private void persistAlreadyNotifiedPackagesLocked(@NonNull ArraySet<UserPackage> packages) {
@@ -73,7 +75,7 @@ index 3c9e97b..c12765c 100644
              /*
               * The format of the file is <package> <serial of user> <dismissed in safety center>,
               * e.g.
-@@ -345,11 +351,19 @@ public class LocationAccessCheck {
+@@ -346,11 +352,19 @@ public class LocationAccessCheck {
                  writer.append(Boolean.toString(userPkg.dismissedInSafetyCenter));
                  writer.newLine();
              }
@@ -93,7 +95,7 @@ index 3c9e97b..c12765c 100644
      /**
       * Remember that we showed a notification for a {@link UserPackage}
       *
-@@ -927,7 +941,11 @@ public class LocationAccessCheck {
+@@ -928,7 +942,11 @@ public class LocationAccessCheck {
      private Set<UserPackage> getAlreadyDismissedPackages(
              @Nullable ArraySet<UserPackage> alreadyNotifiedPackages) {
          if (alreadyNotifiedPackages == null) {

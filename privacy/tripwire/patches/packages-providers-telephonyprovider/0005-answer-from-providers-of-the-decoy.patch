@@ -1,4 +1,4 @@
-From 9f5fbcc9c5280d498c920d99820efa36a4d8e79a Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 20:35:57 +0100
 Subject: [PATCH] tripwire: answer a served app from message providers of its
@@ -51,6 +51,8 @@ Failures: a decoy that cannot be made or asked throws to the app, the real
 provider gets the name of the app back, and no real message is told.
 Tests: decoy-provider/test/MessagesTwinTest in the package, on the real
 providers: 12 tests, 1420 questions without a difference.
+
+Patch-File: privacy/tripwire/0005-answer-from-providers-of-the-decoy
 ---
  .../providers/telephony/MmsProvider.java      |  15 ++-
  .../telephony/MmsSmsDatabaseHelper.java       |  11 ++
@@ -60,7 +62,7 @@ providers: 12 tests, 1420 questions without a difference.
  5 files changed, 117 insertions(+), 65 deletions(-)
 
 diff --git a/src/com/android/providers/telephony/MmsProvider.java b/src/com/android/providers/telephony/MmsProvider.java
-index ebfa695..238bb8d 100644
+index b71bc152f26a01b9e53d75d36a6a711e75bb3f43..df22ffa24884ea5713d578451e291361044cdf08 100644
 --- a/src/com/android/providers/telephony/MmsProvider.java
 +++ b/src/com/android/providers/telephony/MmsProvider.java
 @@ -213,10 +213,10 @@ public class MmsProvider extends ContentProvider {
@@ -77,7 +79,7 @@ index ebfa695..238bb8d 100644
                      : queryInternal(
                              uri, projection, selection, selectionArgs, sortOrder);
              int count = 0;
-@@ -1508,11 +1508,10 @@ public class MmsProvider extends ContentProvider {
+@@ -1502,11 +1502,10 @@ public class MmsProvider extends ContentProvider {
  
      @Override
      public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
@@ -94,7 +96,7 @@ index ebfa695..238bb8d 100644
                      ParcelFileDescriptor.parseMode(mode));
          }
 diff --git a/src/com/android/providers/telephony/MmsSmsDatabaseHelper.java b/src/com/android/providers/telephony/MmsSmsDatabaseHelper.java
-index 92c5e86..a38b98a 100644
+index 92c5e867bf0b8de80204fa2be154c031a8abe667..a38b98ab1caa9cd09b7182b594219bef6c7a858f 100644
 --- a/src/com/android/providers/telephony/MmsSmsDatabaseHelper.java
 +++ b/src/com/android/providers/telephony/MmsSmsDatabaseHelper.java
 @@ -428,6 +428,12 @@ public class MmsSmsDatabaseHelper extends SQLiteOpenHelper {
@@ -123,7 +125,7 @@ index 92c5e86..a38b98a 100644
  
          // if FBE is not supported, or if this onCreate is for CE partition database
 diff --git a/src/com/android/providers/telephony/MmsSmsProvider.java b/src/com/android/providers/telephony/MmsSmsProvider.java
-index 92a6b34..62c7748 100644
+index 92a6b34021a502ec9faa0865e7b6e9bd77f155d7..62c7748672f086a11eb23aa3734ff9c40d8f0234 100644
 --- a/src/com/android/providers/telephony/MmsSmsProvider.java
 +++ b/src/com/android/providers/telephony/MmsSmsProvider.java
 @@ -402,7 +402,7 @@ public class MmsSmsProvider extends ContentProvider {
@@ -199,7 +201,7 @@ index 92a6b34..62c7748 100644
              MmsPartsCleanup.cleanupDanglingParts(getContext(), doDelete, result);
              return result;
 diff --git a/src/com/android/providers/telephony/SmsProvider.java b/src/com/android/providers/telephony/SmsProvider.java
-index 8997af7..96cafaa 100644
+index 8997af77e1db45334cecdcc13030694d188aaf61..96cafaa3cc90b739429ddad35a2f48455c77a903 100644
 --- a/src/com/android/providers/telephony/SmsProvider.java
 +++ b/src/com/android/providers/telephony/SmsProvider.java
 @@ -249,10 +249,10 @@ public class SmsProvider extends ContentProvider {
@@ -247,7 +249,7 @@ index 8997af7..96cafaa 100644
          boolean canReadRestrictedMessages) {
          constructQueryForAllSms(qb, smsTable, canReadRestrictedMessages);
 diff --git a/src/com/android/providers/telephony/TripwireMessages.java b/src/com/android/providers/telephony/TripwireMessages.java
-index 4011f6d..11acf1e 100644
+index 4011f6dfaeb35ea0b9e50a219471aaf04bbc9e26..11acf1e4a95f611b974c1fd61fe04672923dd21f 100644
 --- a/src/com/android/providers/telephony/TripwireMessages.java
 +++ b/src/com/android/providers/telephony/TripwireMessages.java
 @@ -7,80 +7,105 @@ package com.android.providers.telephony;
@@ -398,6 +400,3 @@ index 4011f6d..11acf1e 100644
      }
  
      /** The success a served app is told after a write that changed nothing (ADR-474). */
--- 
-2.47.3
-

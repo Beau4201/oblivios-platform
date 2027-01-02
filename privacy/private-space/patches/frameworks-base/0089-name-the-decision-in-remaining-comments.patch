@@ -1,4 +1,4 @@
-From 325abbf65912a385b3244dc37095054f378a1115 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 23 Dec 2026 04:51:17 +0100
 Subject: [PATCH] chore: name the decision in the remaining hook comments
@@ -8,6 +8,8 @@ Comment lines only.
 
 Consumers: none, comments only.
 Same pattern: the bare hooks of other features are not of this package.
+
+Patch-File: privacy/private-space/0089-name-the-decision-in-remaining-comments
 ---
  .../com/android/server/pm/UserManagerService.java  | 14 +++++++-------
  .../domain/DomainVerificationLegacySettings.java   |  2 +-
@@ -15,10 +17,10 @@ Same pattern: the bare hooks of other features are not of this package.
  3 files changed, 9 insertions(+), 9 deletions(-)
 
 diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
-index 0be869f..c9de5f2 100644
+index d4e277d0506ee74fe6e5625f0e894b643e8c13f0..58b1a5d67fec3adc77e0823b30009c52889ed837 100644
 --- a/services/core/java/com/android/server/pm/UserManagerService.java
 +++ b/services/core/java/com/android/server/pm/UserManagerService.java
-@@ -634,7 +634,7 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -642,7 +642,7 @@ public class UserManagerService extends IUserManager.Stub {
      private final LinkedList<Integer> mRecentlyRemovedIds = new LinkedList<>();
  
      /**
@@ -27,7 +29,7 @@ index 0be869f..c9de5f2 100644
       * {@link #dumpRecentlyRemovedIds} reads it, to leave them out of {@code dumpsys user}; they
       * stay in the queue and in {@link #mRemovingUserIds}, so id reuse is unchanged.
       */
-@@ -1399,7 +1399,7 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -1660,7 +1660,7 @@ public class UserManagerService extends IUserManager.Stub {
              applyUserRestrictionsLR(UserHandle.USER_SYSTEM);
          }
  
@@ -36,7 +38,7 @@ index 0be869f..c9de5f2 100644
          // or of a switch (see onUserLoggedIn and LifeCycle#onUserSwitching); a time stored before
          // that is replaced here, at boot, where the write shows no switch. A user never unlocked
          // keeps 0.
-@@ -6417,7 +6417,7 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -6728,7 +6728,7 @@ public class UserManagerService extends IUserManager.Stub {
              serializer.endTag(null, TAG_USER_PROPERTIES);
          }
  
@@ -45,7 +47,7 @@ index 0be869f..c9de5f2 100644
          // a statistic); after a reboot the statistic falls back to the creation time.
          if (userData.getLastRequestQuietModeEnabledMillis() != 0L
                  && !UserManager.USER_TYPE_PROFILE_PRIVATE.equals(userInfo.userType)) {
-@@ -7872,7 +7872,7 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -8227,7 +8227,7 @@ public class UserManagerService extends IUserManager.Stub {
          // after a reboot or recycling of userIds.
          mRemovingUserIds.put(userId, true);
          mRecentlyRemovedIds.add(userId);
@@ -54,7 +56,7 @@ index 0be869f..c9de5f2 100644
          // Space (dumpRecentlyRemovedIds); a reused id of another type is not one any more.
          final UserData removed = getUserDataLU(userId);
          if (removed != null) {
-@@ -7892,7 +7892,7 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -8247,7 +8247,7 @@ public class UserManagerService extends IUserManager.Stub {
      }
  
      /**
@@ -63,7 +65,7 @@ index 0be869f..c9de5f2 100644
       * removed Private Space, which a bug report of user 0 would otherwise name.
       */
      @VisibleForTesting
-@@ -8688,14 +8688,14 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -9043,14 +9043,14 @@ public class UserManagerService extends IUserManager.Stub {
          scheduleWriteUser(userId);
      }
  
@@ -81,7 +83,7 @@ index 0be869f..c9de5f2 100644
       */
      private static long decoyLoginTime(UserInfo info) {
 diff --git a/services/core/java/com/android/server/pm/verify/domain/DomainVerificationLegacySettings.java b/services/core/java/com/android/server/pm/verify/domain/DomainVerificationLegacySettings.java
-index 0753582..df0a7f2 100644
+index 07535823125c860ffcabb3203e04c729af65250f..df0a7f26c390ce83fea6bb2e9f317e55f1f614be 100644
 --- a/services/core/java/com/android/server/pm/verify/domain/DomainVerificationLegacySettings.java
 +++ b/services/core/java/com/android/server/pm/verify/domain/DomainVerificationLegacySettings.java
 @@ -106,7 +106,7 @@ public class DomainVerificationLegacySettings {
@@ -94,7 +96,7 @@ index 0753582..df0a7f2 100644
      // Space, PS-13). An entry is dropped when nothing is left to migrate or to write: no user
      // state and no info still waiting to attach.
 diff --git a/services/tests/servicestests/src/com/android/server/pm/UserManagerServicePrivateSpaceTest.java b/services/tests/servicestests/src/com/android/server/pm/UserManagerServicePrivateSpaceTest.java
-index a9fb836..dc73b89 100644
+index a9fb836fe1df0317e60fca1fed293797c416a7dc..dc73b897d336968085cb827104b7849883d797e0 100644
 --- a/services/tests/servicestests/src/com/android/server/pm/UserManagerServicePrivateSpaceTest.java
 +++ b/services/tests/servicestests/src/com/android/server/pm/UserManagerServicePrivateSpaceTest.java
 @@ -44,7 +44,7 @@ import java.io.PrintWriter;
@@ -106,6 +108,3 @@ index a9fb836..dc73b89 100644
   * no id in {@code dumpsys user} (PS-03, PS-08).
   *
   * <p>Run with
--- 
-2.47.3
-

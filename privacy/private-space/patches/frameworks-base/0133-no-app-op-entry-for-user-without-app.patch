@@ -1,4 +1,4 @@
-From 6d4c31ec472478e65003eeb32b87a6a94df33f4f Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 27 Dec 2026 21:12:12 +0100
 Subject: [PATCH] fix: give a user without an app no app-op entry (PSP-041)
@@ -9,15 +9,17 @@ No test reaches it on the host; the run is matrix row PSP-041.
 
 Consumers: getOpsLocked and setUidMode make a missing entry, so no reader depends on the eager one. The entries read from the file are trimmed by initializeUidStates afterwards.
 Same pattern: onUserCreated goes through initializePackageUidStateLocked, which has the check.
+
+Patch-File: privacy/private-space/0133-no-app-op-entry-for-user-without-app
 ---
  .../android/server/appop/AppOpsService.java   | 20 +++++++++++++++++++
  1 file changed, 20 insertions(+)
 
 diff --git a/services/core/java/com/android/server/appop/AppOpsService.java b/services/core/java/com/android/server/appop/AppOpsService.java
-index 4af9703..e98b8ca 100644
+index 82ccfe93b6dee89b4072ed64aeffdde5d316f2ec..4e2dd81aa4ee1661eb5d4f037b5488aeafd08808 100644
 --- a/services/core/java/com/android/server/appop/AppOpsService.java
 +++ b/services/core/java/com/android/server/appop/AppOpsService.java
-@@ -1137,6 +1137,14 @@ public class AppOpsService extends IAppOpsService.Stub {
+@@ -1135,6 +1135,14 @@ public class AppOpsService extends IAppOpsService.Stub {
              if (isSamplingTarget) {
                  mRarelyUsedPackages.add(pkgName);
              }
@@ -32,7 +34,7 @@ index 4af9703..e98b8ca 100644
              UidState uidState = getUidStateLocked(uid, true);
              if (!uidState.pkgOps.containsKey(pkgName)) {
                  uidState.pkgOps.put(pkgName,
-@@ -1342,11 +1350,23 @@ public class AppOpsService extends IAppOpsService.Stub {
+@@ -1340,11 +1348,23 @@ public class AppOpsService extends IAppOpsService.Stub {
          }
      }
  
@@ -56,6 +58,3 @@ index 4af9703..e98b8ca 100644
          int uid = UserHandle.getUid(userId, packageState.getAppId());
          if (knownUids != null) {
              knownUids.put(uid, true);
--- 
-2.47.3
-

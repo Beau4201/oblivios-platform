@@ -1,4 +1,4 @@
-From f833f89222e50b2940248066990f94f516bcab0b Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Mon, 2 Nov 2026 13:40:04 +0100
 Subject: [PATCH] telephony: answer an app with a persona but no place with no
@@ -10,6 +10,8 @@ while its page said it had a persona. The file now lists such an app on a line "
 hasPersona(), which is true for both a place line and an n line. Review item P8 (rest).
 
 PersonaCells.hasPersona() decides; an app without a place is given no cell and no cell location instead of the real radio.
+
+Patch-File: privacy/compartments-profiles/0007-no-cell-for-persona-without-place
 ---
  src/com/android/phone/PersonaCells.java       |  7 +-
  src/com/android/phone/PersonaFile.java        | 68 ++++++++++++++++---
@@ -18,7 +20,7 @@ PersonaCells.hasPersona() decides; an app without a place is given no cell and n
  4 files changed, 92 insertions(+), 26 deletions(-)
 
 diff --git a/src/com/android/phone/PersonaCells.java b/src/com/android/phone/PersonaCells.java
-index 61424f4..fcebf4e 100644
+index 61424f441fc9d2fdcbe1c57990414fb52476115b..fcebf4e5fc8667949373e8b7f79509272888a298 100644
 --- a/src/com/android/phone/PersonaCells.java
 +++ b/src/com/android/phone/PersonaCells.java
 @@ -35,11 +35,16 @@ final class PersonaCells {
@@ -40,7 +42,7 @@ index 61424f4..fcebf4e 100644
      List<CellInfo> infos(int placeId) {
          List<CellSubset.Cell> cells = cellsFor(placeId);
 diff --git a/src/com/android/phone/PersonaFile.java b/src/com/android/phone/PersonaFile.java
-index 8964d57..db9b1b4 100644
+index 8964d57f8e090aa9f11ba8c94bef37da7e541182..db9b1b4cb77506f6e2263016522c44ccc2a04403 100644
 --- a/src/com/android/phone/PersonaFile.java
 +++ b/src/com/android/phone/PersonaFile.java
 @@ -3,8 +3,11 @@ package com.android.phone;
@@ -190,7 +192,7 @@ index 8964d57..db9b1b4 100644
      }
  }
 diff --git a/src/com/android/phone/PersonaReader.java b/src/com/android/phone/PersonaReader.java
-index 7a794d9..74da082 100644
+index 7a794d9497f30da43efdf2d9ca6586cc7938cab5..74da082104135af1eceeb544a458ac77efb036ef 100644
 --- a/src/com/android/phone/PersonaReader.java
 +++ b/src/com/android/phone/PersonaReader.java
 @@ -40,12 +40,27 @@ public final class PersonaReader {
@@ -231,7 +233,7 @@ index 7a794d9..74da082 100644
  
      private PersonaFile load() {
 diff --git a/src/com/android/phone/PhoneInterfaceManager.java b/src/com/android/phone/PhoneInterfaceManager.java
-index 765b858..72393da 100644
+index 765b85886a5cf6ee82c494545c5dde5f8b83e1ca..72393da8faf0536b614c9027ec8b6cd4a425a2cd 100644
 --- a/src/com/android/phone/PhoneInterfaceManager.java
 +++ b/src/com/android/phone/PhoneInterfaceManager.java
 @@ -3658,10 +3658,9 @@ public class PhoneInterfaceManager extends ITelephony.Stub {
@@ -295,6 +297,3 @@ index 765b858..72393da 100644
          if (persona) {
              renounceFineLocationAccess = true;
              renounceCoarseLocationAccess = true;
--- 
-2.47.3
-

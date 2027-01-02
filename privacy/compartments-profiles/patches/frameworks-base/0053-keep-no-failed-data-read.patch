@@ -1,18 +1,19 @@
-From ad356ef3989f651392847a895db28e13af802337 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 16:12:51 +0100
 Subject: [PATCH] compartments: keep no failed read of the place and cell data
  (CMP-AUD-18)
 
+Patch-File: privacy/compartments-profiles/0053-keep-no-failed-data-read
 ---
  .../CompartmentsPolicyService.java            | 34 +++++++++++++------
  1 file changed, 24 insertions(+), 10 deletions(-)
 
 diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
-index 9d7f652..9212a76 100644
+index 462fa1e2238686eb0a52f4d7d8a60b25100a51e7..1d4927f2df5bfc553e2f50f540b55b11f2048fca 100644
 --- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 +++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
-@@ -1101,8 +1101,13 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+@@ -1102,8 +1102,13 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
          if (!mPlacesRead) {
              synchronized (mPlacesLock) {
                  if (!mPlacesRead) {
@@ -28,7 +29,7 @@ index 9d7f652..9212a76 100644
                  }
              }
          }
-@@ -1127,7 +1132,9 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+@@ -1128,7 +1133,9 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
                      operatorOf(0);  // reads the cell data once
                      CellSubset cells = mCells;
                      preferring = cells == null ? base : base.preferring(cells.placeIds());
@@ -39,7 +40,7 @@ index 9d7f652..9212a76 100644
                  }
              }
          }
-@@ -1139,8 +1146,13 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+@@ -1140,8 +1147,13 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
          if (!mCellsRead) {
              synchronized (mCellsLock) {
                  if (!mCellsRead) {
@@ -55,7 +56,7 @@ index 9d7f652..9212a76 100644
                  }
              }
          }
-@@ -1148,20 +1160,20 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+@@ -1149,20 +1161,20 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
          return cells == null ? "" : cells.operatorFor(placeId);
      }
  
@@ -79,7 +80,7 @@ index 9d7f652..9212a76 100644
          File f = new File(PLACES_FILE);
          try {
              if (!f.isFile() || f.length() > MAX_PLACES_BYTES) {
-@@ -1170,7 +1182,7 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+@@ -1171,7 +1183,7 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
              // only places whose time zone this image knows (B1): the process would otherwise keep the real zone
              return Places.parse(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8),
                      new java.util.HashSet<>(java.util.Arrays.asList(java.util.TimeZone.getAvailableIDs())));
@@ -88,7 +89,7 @@ index 9d7f652..9212a76 100644
              Slog.w(TAG, "no place data: " + e.getClass().getSimpleName());
              return null;
          }
-@@ -1229,7 +1241,9 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+@@ -1230,7 +1242,9 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
              if (t == null || t.placeId != placeId) {
                  // ObliviOS (ADR-208): the cell data is read outside the lock that compute holds on the map
                  Track made = new Track(placeId, new PersonaTrack(place.lat, place.lon), operatorOf(placeId));
@@ -99,6 +100,3 @@ index 9d7f652..9212a76 100644
              }
              return new PersonaView(placeId, place.lat, place.lon, place.timeZone, place.country, place.mcc, t.operator, t.track);
          }
--- 
-2.47.3
-

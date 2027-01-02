@@ -1,4 +1,4 @@
-From c6cd0eb87f971a488ffaee5647280d1c9831a773 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 21:09:21 +0100
 Subject: [PATCH] compartments: hold restricted apps back without an apply
@@ -43,14 +43,16 @@ under mLock. All are written under mLock or in the constructor.
 Failures: rules not read hold every app and are retried; a persona apply
 that throws takes the permission of the uncovered apps and is retried; a
 resolver that fails there too is logged and nothing is taken.
+
+Patch-File: privacy/compartments-profiles/0068-hold-back-before-apply
 ---
  .../CompartmentsPolicyService.java            | 57 ++++++++++++++++---
- .../server/compartments/MirrorPlan.java       | 17 ++++++
+ .../server/compartments/MirrorPlan.java       | 23 ++++++++
  .../server/compartments/PolicyView.java       | 40 ++++++++++++-
- 3 files changed, 104 insertions(+), 10 deletions(-)
+ 3 files changed, 110 insertions(+), 10 deletions(-)
 
 diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
-index 122024b..343f584 100644
+index 122024bbc45e32fe15b9799b0484ffc8bc35fe9f..343f5841f0af8bec5efe34ec3a71a33108a4d320 100644
 --- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 +++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 @@ -136,9 +136,12 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
@@ -160,10 +162,10 @@ index 122024b..343f584 100644
      }
  
 diff --git a/services/core/java/com/android/server/compartments/MirrorPlan.java b/services/core/java/com/android/server/compartments/MirrorPlan.java
-index d96ae6e..9f33f7c 100644
+index d96ae6e9a7e74a66de5b43ffacfb960bbae2acef..37f06230581922d31dcead73198ca97d5c2e0db5 100644
 --- a/services/core/java/com/android/server/compartments/MirrorPlan.java
 +++ b/services/core/java/com/android/server/compartments/MirrorPlan.java
-@@ -479,6 +479,23 @@ final class MirrorPlan {
+@@ -479,6 +479,29 @@ final class MirrorPlan {
          return apps;
      }
  
@@ -177,10 +179,16 @@ index d96ae6e..9f33f7c 100644
 +        return apps;
 +    }
 +
-+    /** The substituted apps that {@code table} does not cover: all of them without a table. */
++    /**
++     * The substituted ordinary apps that {@code table} does not cover: all of them without a table. Never a system uid: its
++     * permissions are not an app's to lose.
++     */
 +    static Set<AppKey> uncoveredApps(PolicyStore s, UidResolver r, PersonaFile table) {
 +        Set<AppKey> apps = locationSubstitutedApps(s, r);
-+        apps.removeIf(k -> table != null && table.hasPersona(r.uidOf(k.userId, k.pkg)));
++        apps.removeIf(k -> {
++            int uid = ordinaryAppUid(r.uidOf(k.userId, k.pkg));
++            return uid < 0 || table != null && table.hasPersona(uid);
++        });
 +        return apps;
 +    }
 +
@@ -188,7 +196,7 @@ index d96ae6e..9f33f7c 100644
      static Set<String> personaLessPackages(PolicyStore s, UidResolver r, long salt, Places places, String country, double lat,
              double lon, PolicyStore before, PersonaFile table) {
 diff --git a/services/core/java/com/android/server/compartments/PolicyView.java b/services/core/java/com/android/server/compartments/PolicyView.java
-index 4daa6b4..8e3fcff 100644
+index 4daa6b425ad172f982d7f492b185f3bdc45b8b4f..8e3fcff29341f8880206ac7fa0a2cc5b45cba561 100644
 --- a/services/core/java/com/android/server/compartments/PolicyView.java
 +++ b/services/core/java/com/android/server/compartments/PolicyView.java
 @@ -1,6 +1,7 @@
@@ -263,6 +271,3 @@ index 4daa6b4..8e3fcff 100644
 +        return withheld(uid) || hasPersona(uid) && place(uid, places) == null;
      }
  }
--- 
-2.47.3
-

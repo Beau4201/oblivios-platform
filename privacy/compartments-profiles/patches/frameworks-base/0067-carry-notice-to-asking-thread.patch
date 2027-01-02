@@ -1,4 +1,4 @@
-From b5b5f35cc2d053b3d7310cff0659bacae841bded Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 20:39:12 +0100
 Subject: [PATCH] settings: carry a notice to the thread that asks about it
@@ -26,6 +26,8 @@ serves the next change only.
 Failures: before the provider registers the filter the task is posted as it
 is, and every app uid is told nothing, as before.
 Tests: none, no host test reaches the provider or the scheduler.
+
+Patch-File: privacy/compartments-profiles/0067-carry-notice-to-asking-thread
 ---
  .../ContentObserverController.java            |  4 ++-
  .../SettingsNotificationFilter.java           | 20 +++++++++++
@@ -33,7 +35,7 @@ Tests: none, no host test reaches the provider or the scheduler.
  3 files changed, 49 insertions(+), 10 deletions(-)
 
 diff --git a/apex/jobscheduler/service/java/com/android/server/job/controllers/ContentObserverController.java b/apex/jobscheduler/service/java/com/android/server/job/controllers/ContentObserverController.java
-index d9718ef..7ba3da1 100644
+index d9718ef23f83f3be4a05e01d911fd564ea13c723..7ba3da1d5166091faba02167903acfca2ebf08bd 100644
 --- a/apex/jobscheduler/service/java/com/android/server/job/controllers/ContentObserverController.java
 +++ b/apex/jobscheduler/service/java/com/android/server/job/controllers/ContentObserverController.java
 @@ -219,7 +219,9 @@ public final class ContentObserverController extends StateController {
@@ -48,7 +50,7 @@ index d9718ef..7ba3da1 100644
              mUserId = userId;
          }
 diff --git a/core/java/com/android/internal/compartments/SettingsNotificationFilter.java b/core/java/com/android/internal/compartments/SettingsNotificationFilter.java
-index 202a8ee..3ffc8a4 100644
+index 202a8ee6e69a1c2f62a029aa43e1a91afa559dcd..3ffc8a4c2e0ce52fc54fb26055fd39d47f5d3ef2 100644
 --- a/core/java/com/android/internal/compartments/SettingsNotificationFilter.java
 +++ b/core/java/com/android/internal/compartments/SettingsNotificationFilter.java
 @@ -17,11 +17,14 @@
@@ -91,10 +93,10 @@ index 202a8ee..3ffc8a4 100644
      static boolean withholds(int uid, Uri uri) {
          if (!"settings".equals(uri.getAuthority())) {
 diff --git a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
-index ac7b288..26a6023 100644
+index 6d136da2d8b5f03dfb71519436d09e0084d238e1..43b3b35ec6518cdda8f90e9d702bb98617f95b01 100644
 --- a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
 +++ b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
-@@ -403,13 +403,13 @@ public class SettingsProvider extends ContentProvider {
+@@ -402,13 +402,13 @@ public class SettingsProvider extends ContentProvider {
  
      /**
       * ObliviOS (ADR-173): per owning user and list setting, what its last change turned into
@@ -111,7 +113,7 @@ index ac7b288..26a6023 100644
       */
      private final ThreadLocal<Notice> mSending = new ThreadLocal<>();
  
-@@ -472,7 +472,25 @@ public class SettingsProvider extends ContentProvider {
+@@ -478,7 +478,25 @@ public class SettingsProvider extends ContentProvider {
              handler = new Handler(mHandlerThread.getLooper());
              mSettingsRegistry = new SettingsRegistry(mHandlerThread.getLooper());
          }
@@ -138,7 +140,7 @@ index ac7b288..26a6023 100644
          SettingsState.cacheSystemPackageNamesAndSystemSignature(getContext());
          synchronized (mLock) {
              mSettingsRegistry.migrateAllLegacySettingsIfNeededLocked();
-@@ -2642,12 +2660,11 @@ public class SettingsProvider extends ContentProvider {
+@@ -2679,12 +2697,11 @@ public class SettingsProvider extends ContentProvider {
          final String id = path.size() == 2 && "secure".equals(path.get(0))
                  ? resolveOwningUserIdForSecureSetting(userId, path.get(1)) + "/" + path.get(1)
                  : null;
@@ -155,6 +157,3 @@ index ac7b288..26a6023 100644
          try {
              final String[] packages = mPackageManager.getPackagesForUid(appUid);
              if (packages != null) {
--- 
-2.47.3
-

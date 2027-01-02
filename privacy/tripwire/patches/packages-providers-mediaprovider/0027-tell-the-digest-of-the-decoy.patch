@@ -1,4 +1,4 @@
-From f7c00342264402368f5bdc25be8a3613eb25660d Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 02:52:18 +0100
 Subject: [PATCH] tripwire: tell the digest of the decoy photo with its number
@@ -13,12 +13,14 @@ ignores an unknown one.
 Same pattern: none, this is the only answer that carries the identity.
 No run: no host harness for the provider; type-checked, with a planted
 error as the control.
+
+Patch-File: privacy/tripwire/0027-tell-the-digest-of-the-decoy
 ---
  src/com/android/providers/media/TripwireBait.java | 1 +
  1 file changed, 1 insertion(+)
 
 diff --git a/src/com/android/providers/media/TripwireBait.java b/src/com/android/providers/media/TripwireBait.java
-index 9fd308d..e6b85c0 100644
+index 9fd308d3520d422d9b29e611222ddd43cc9e743f..e6b85c04924c47b5c5314412bf54e497f425c29b 100644
 --- a/src/com/android/providers/media/TripwireBait.java
 +++ b/src/com/android/providers/media/TripwireBait.java
 @@ -536,6 +536,7 @@ public final class TripwireBait {
@@ -29,6 +31,3 @@ index 9fd308d..e6b85c0 100644
          }
      }
  
--- 
-2.47.3
-

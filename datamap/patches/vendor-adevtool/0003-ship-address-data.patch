@@ -1,18 +1,19 @@
-From 8a3f55a02c090a03dde213c8e8fd346ab3117150 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Tue, 13 Oct 2026 17:29:24 +0200
 Subject: [PATCH] datamap: ship the Data Map address data on every Pixel target
  via device-common.mk
 
+Patch-File: datamap/0003-ship-address-data
 ---
  config/mk/google_devices/common/device-common.mk | 5 +++++
  1 file changed, 5 insertions(+)
 
 diff --git a/config/mk/google_devices/common/device-common.mk b/config/mk/google_devices/common/device-common.mk
-index 1992526..f26b070 100644
+index 12286b1fdff8d1fd86c379c1b1bc122216b6c406..4f3bc53da05f9e9d10de88d05563c6e37db2c334 100644
 --- a/config/mk/google_devices/common/device-common.mk
 +++ b/config/mk/google_devices/common/device-common.mk
-@@ -111,6 +111,11 @@ PRODUCT_PRODUCT_PROPERTIES += mmd.zram.size=100%
+@@ -75,6 +75,11 @@ PRODUCT_PRODUCT_PROPERTIES += mmd.zram.size=100%
  PRODUCT_PACKAGES += \
      datamap-classifier.tsv
  
@@ -24,6 +25,3 @@ index 1992526..f26b070 100644
  # ObliviOS Data Map (ADR-157): the app that shows the data. It is privileged and holds
  # READ_DATA_MAP; DataMapApp pulls in its privapp-permissions and sysconfig files itself ("required").
  PRODUCT_PACKAGES += \
--- 
-2.56.0
-

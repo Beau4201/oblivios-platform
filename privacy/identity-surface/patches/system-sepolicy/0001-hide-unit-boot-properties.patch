@@ -1,4 +1,4 @@
-From 544c1f8be865822c059f7b19f3cfdcb640e66820 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 14 Oct 2026 16:28:56 +0200
 Subject: [PATCH] sepolicy: keep apps from reading the unit-specific boot
@@ -9,6 +9,8 @@ them identify a unit or a production batch and no app needs them. They get
 their own type, readable by every domain except the apps and the app
 zygotes (which run app code and are not appdomain), so the system, the HALs
 and init keep their access and an app reads an empty value.
+
+Patch-File: privacy/identity-surface/0001-hide-unit-boot-properties
 ---
  private/domain.te         | 3 +++
  private/property.te       | 2 ++
@@ -16,7 +18,7 @@ and init keep their access and an app reads an empty value.
  3 files changed, 11 insertions(+)
 
 diff --git a/private/domain.te b/private/domain.te
-index 10e564e..94adb59 100644
+index 10e564ef97a64c302b97a7e4a53465e3b9b0c525..94adb59470aa4dd828377f75748fad812b38a61b 100644
 --- a/private/domain.te
 +++ b/private/domain.te
 @@ -524,6 +524,9 @@ get_prop(domain, apexd_select_prop)
@@ -30,7 +32,7 @@ index 10e564e..94adb59 100644
  get_prop(domain, build_prop)
  get_prop(domain, build_vendor_prop)
 diff --git a/private/property.te b/private/property.te
-index cfb4423..1a77555 100644
+index cfb44236efd6d4526a3a9db21bcb1b9e36b99b26..1a775550f84539609d5414cbbe919ec197a9db97 100644
 --- a/private/property.te
 +++ b/private/property.te
 @@ -116,6 +116,8 @@ system_restricted_prop(pm_16kb_app_compat_prop)
@@ -43,7 +45,7 @@ index cfb4423..1a77555 100644
  system_restricted_prop(dumpstate_last_id_prop)
  system_restricted_prop(binary_transparency_prop)
 diff --git a/private/property_contexts b/private/property_contexts
-index 8d44433..5def2a1 100644
+index 8d444339c50ed351d3a3c2a2717a2c981a2be749..5def2a11f092327b8fbda17091d2f63a5fc87b00 100644
 --- a/private/property_contexts
 +++ b/private/property_contexts
 @@ -1136,6 +1136,12 @@ ro.boot.vbmeta.avb_version u:object_r:bootloader_prop:s0 exact string
@@ -59,6 +61,3 @@ index 8d44433..5def2a1 100644
  # Properties specific to virtualized deployments of Android
  ro.boot.hypervisor.protected_vm.supported   u:object_r:hypervisor_prop:s0 exact bool
  ro.boot.hypervisor.version                  u:object_r:hypervisor_prop:s0 exact string
--- 
-2.47.3
-

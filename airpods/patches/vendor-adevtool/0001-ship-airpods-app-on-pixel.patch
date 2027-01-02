@@ -15,14 +15,17 @@ airpods: install the validation harness in userdebug and eng builds only
 Adds the three harness apps to PRODUCT_PACKAGES_DEBUG so a user build never carries
 them. The privapp allow-list and the hidden-API exemption ride along through the
 apps' own required: lists.
+
+Patch-File: airpods/0001-ship-airpods-app-on-pixel
 ---
  .../mk/google_devices/common/device-common.mk   | 17 +++++++++++++++++
  1 file changed, 17 insertions(+)
 
 diff --git a/config/mk/google_devices/common/device-common.mk b/config/mk/google_devices/common/device-common.mk
+index edf3a5bf46a823d72bc1bdef9d2c60e702d3d368..1f3147c41a79cc40f1d99bec7bb52efa798e2a8e 100644
 --- a/config/mk/google_devices/common/device-common.mk
 +++ b/config/mk/google_devices/common/device-common.mk
-@@ -67,3 +67,20 @@ endif
+@@ -36,3 +36,20 @@ endif
  PRODUCT_PACKAGES += restrict-pixel-health-association
  
  PRODUCT_PRODUCT_PROPERTIES += persist.vendor.intelligence=off
@@ -43,6 +46,3 @@ diff --git a/config/mk/google_devices/common/device-common.mk b/config/mk/google
 +    AirPodsDebugHarness \
 +    AirPodsProbeNoPerm \
 +    AirPodsProbeBtPriv
--- 
-2.56.0
-

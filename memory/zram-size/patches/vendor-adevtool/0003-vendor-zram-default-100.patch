@@ -14,14 +14,17 @@ yields 100%. lynx has no such script and keeps using mmd.zram.size.
 
 Also drop a comment sentence about the flash writeback ceiling that the
 measurements contradict.
+
+Patch-File: memory/zram-size/0003-vendor-zram-default-100
 ---
  config/mk/google_devices/common/device-common.mk | 12 +++++++++---
  1 file changed, 9 insertions(+), 3 deletions(-)
 
 diff --git a/config/mk/google_devices/common/device-common.mk b/config/mk/google_devices/common/device-common.mk
+index 4f3bc53da05f9e9d10de88d05563c6e37db2c334..96c8f559f028ea1a9aad8f4ebcf75d4a546e9828 100644
 --- a/config/mk/google_devices/common/device-common.mk
 +++ b/config/mk/google_devices/common/device-common.mk
-@@ -99,9 +99,8 @@ PRODUCT_PACKAGES_DEBUG += \
+@@ -58,9 +58,8 @@ PRODUCT_PACKAGES_DEBUG += \
  # Secure app spawning makes every app process about 43 MB larger and not shareable with
  # the zygote, so with 50% the swap is full about 30 s after unlock and lmkd kills apps.
  # zram is compressed RAM that is used only when filled (about 4.5x measured), so the
@@ -33,7 +36,7 @@ diff --git a/config/mk/google_devices/common/device-common.mk b/config/mk/google
  # sysprop-inclusion.yml because a second assignment with a different value fails
  # post_process_props.py. Kept in the common file like AirPods.
  # 100% and not 80%: lmkd treats free swap below 10% of the total as low, which is 90% of the
-@@ -109,6 +108,13 @@ PRODUCT_PACKAGES_DEBUG += \
+@@ -68,6 +67,13 @@ PRODUCT_PACKAGES_DEBUG += \
  # 55% of the time and 100% never, at the same physical zram (docs/research/
  # stallion-memory-pressure-investigation.md, "Zram capacity").
  PRODUCT_PRODUCT_PROPERTIES += mmd.zram.size=100%
@@ -47,6 +50,3 @@ diff --git a/config/mk/google_devices/common/device-common.mk b/config/mk/google
  
  # ObliviOS Data Map (ADR-157): the read-only classifier file that the Data Map service reads from
  # /system/etc/datamap. The module is defined in vendor/oblivios/datamap. Kept in the common file like AirPods, so every
--- 
-2.56.0
-

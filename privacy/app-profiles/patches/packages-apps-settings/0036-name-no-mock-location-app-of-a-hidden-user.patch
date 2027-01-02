@@ -1,7 +1,8 @@
-From b0b3249d73aa1e1ea327870278c3dbf89f04dfd0 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sat, 26 Dec 2026 05:26:20 +0100
-Subject: [PATCH] fix(app-profiles): name no mock location app of a hidden user (AP-AUD-74)
+Subject: [PATCH] fix(app-profiles): name no mock location app of a hidden user
+ (AP-AUD-74)
 
 AppOpsService answers for every user, and the developer options named the first
 app that may set the location, also one of a hidden user.
@@ -13,12 +14,14 @@ States: locked, open, another owner, the decoy.
 Kept: nothing. The permission in the space stays.
 Failures: no answer of the service is "not set", as before.
 Test: mockLocationNamesNoAppOfAHiddenUser in settings-apps/test.
+
+Patch-File: privacy/app-profiles/0036-name-no-mock-location-app-of-a-hidden-user
 ---
- .../development/MockLocationAppPreferenceController.java         | 9 ++++++++-
+ .../development/MockLocationAppPreferenceController.java | 9 ++++++++-
  1 file changed, 8 insertions(+), 1 deletion(-)
 
 diff --git a/src/com/android/settings/development/MockLocationAppPreferenceController.java b/src/com/android/settings/development/MockLocationAppPreferenceController.java
-index 51753fe..196fc31 100644
+index 51753fe7a4c2ed9af5527f69caa2492285d22653..196fc31d2a6ef5de0be42250c77e964817b4291e 100644
 --- a/src/com/android/settings/development/MockLocationAppPreferenceController.java
 +++ b/src/com/android/settings/development/MockLocationAppPreferenceController.java
 @@ -27,6 +27,8 @@ import android.content.Intent;
@@ -52,6 +55,3 @@ index 51753fe..196fc31 100644
                      return packageOp.getPackageName();
                  }
              }
--- 
-2.47.3
-

@@ -1,19 +1,21 @@
-From f4609d10b164ad30f4541fbfd57f018912d5ec45 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: oblivios <dev@invalid>
 Date: Wed, 16 Dec 2026 19:28:14 +0100
 Subject: [PATCH] add private space calls and accessibility settings
 
 Two per-user secure settings for the Private Space, both off by default and protected for Settings: PRIVATE_SPACE_ALLOW_CROSS_PROFILE_CALLS_SMS (PS-10) and PRIVATE_SPACE_ALLOW_MAIN_ACCESSIBILITY (PS-16), with their ExtSettings entries.
+
+Patch-File: privacy/private-space/0009-add-private-space-calls-and-accessibility-settings
 ---
  .../java/android/ext/settings/ExtSettings.java |  8 ++++++++
  core/java/android/provider/Settings.java       | 18 ++++++++++++++++++
  2 files changed, 26 insertions(+)
 
 diff --git a/core/java/android/ext/settings/ExtSettings.java b/core/java/android/ext/settings/ExtSettings.java
-index ca6e1fe..030b1b7 100644
+index 57fe54929ccbff7a40d0217e6cc8e7330f624204..de2923dfc60a536c67510da57f24918b389e11c8 100644
 --- a/core/java/android/ext/settings/ExtSettings.java
 +++ b/core/java/android/ext/settings/ExtSettings.java
-@@ -150,6 +150,14 @@ public class ExtSettings {
+@@ -137,6 +137,14 @@ public class ExtSettings {
                      Settings.Secure.DISALLOW_DELAYED_LOCKING_ON_USER_STOP,
                      ExtSettings::isPrivateProfileUser);
  
@@ -29,10 +31,10 @@ index ca6e1fe..030b1b7 100644
              Setting.Scope.GLOBAL, Settings.Global.ALLOW_CLIPBOARD_READ_BY_DEFAULT,
              defaultBool(R.bool.setting_default_allow_clipboard_read));
 diff --git a/core/java/android/provider/Settings.java b/core/java/android/provider/Settings.java
-index cc6d878..2309043 100644
+index 536418e2effd436e76f43e3a5e4b82530bf1f7a7..c35ffa488e1881e7a41af9cae31ca7a3df1721f0 100644
 --- a/core/java/android/provider/Settings.java
 +++ b/core/java/android/provider/Settings.java
-@@ -7523,6 +7523,24 @@ public final class Settings {
+@@ -7483,6 +7483,24 @@ public final class Settings {
          @Protected(readWrite = KnownSystemPackage.SETTINGS)
          public static final String DISALLOW_DELAYED_LOCKING_ON_USER_STOP = "disallow_delayed_locking_on_user_stop";
  
@@ -57,6 +59,3 @@ index cc6d878..2309043 100644
          // ExtSettings END
  
          // NOTE: If you add new settings here, be sure to add them to
--- 
-2.47.3
-

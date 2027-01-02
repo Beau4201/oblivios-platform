@@ -1,4 +1,4 @@
-From 19078a3031cd77c342c8da2bfce33747c3134a94 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Sat, 24 Oct 2026 16:09:39 +0200
 Subject: [PATCH] sepolicy: let init listen on the exit sockets and the exit
@@ -10,16 +10,18 @@ service; the rule that init has for all domains gives create and bind but not li
 makes the services write to the /dev/kmsg_debug descriptor that init opened, which the route helper was denied (the daemon
 would be next). Both rules are minimal: listen for init on the two service domains, write on kmsg_debug_device for the two
 services on userdebug and eng builds only, as init's own rule for opening it.
+
+Patch-File: privacy/exit/0003-init-listens-on-exit-sockets
 ---
  private/exitd.te       | 11 +++++++++++
  private/exitd_route.te |  8 ++++++++
  2 files changed, 19 insertions(+)
 
 diff --git a/private/exitd.te b/private/exitd.te
-index fe66f79..7335159 100644
+index a34efb126b8ea91f5308f4b73a7781d3c367727c..b45392cd1f0a2ce097745fbd1952d5f2a70100fa 100644
 --- a/private/exitd.te
 +++ b/private/exitd.te
-@@ -32,6 +32,17 @@ allow exitd exitd_data_file:file create_file_perms;
+@@ -36,6 +36,17 @@ allow exitd exitd_data_file:file create_file_perms;
  # The daemon reads the peer's SELinux context to check that it is the exit app.
  allow exitd self:unix_stream_socket getopt;
  
@@ -38,10 +40,10 @@ index fe66f79..7335159 100644
  # reads) or touch the packet filter.
  neverallow exitd self:netlink_route_socket nlmsg_write;
 diff --git a/private/exitd_route.te b/private/exitd_route.te
-index 5c0b930..e0ed035 100644
+index 0c68473fa4f8ecd0776f141b12c6210565babd60..e7a6bd9cfacacd3a26b53b14e8c5d5aa187dc862 100644
 --- a/private/exitd_route.te
 +++ b/private/exitd_route.te
-@@ -26,6 +26,14 @@ allowxperm exitd_route self:netlink_route_socket nlmsg {
+@@ -33,6 +33,14 @@ allowxperm exitd_route self:netlink_route_socket nlmsg {
  # It reads the peer's SELinux context before it reads a byte.
  allow exitd_route self:unix_stream_socket getopt;
  
@@ -56,6 +58,3 @@ index 5c0b930..e0ed035 100644
  # No internet of any kind, and no file but its own binary.
  neverallow exitd_route self:{ tcp_socket udp_socket rawip_socket packet_socket } *;
  neverallow exitd_route self:netlink_tcpdiag_socket *;
--- 
-2.56.0
-

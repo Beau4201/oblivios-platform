@@ -17,13 +17,15 @@ Kept: no new field; the change is saved by the revision. SecondaryDexLocationMan
 Failures: a failed save is logged and tried again at the next one, or after the next boot.
 States: a user that is being removed counts as gone; a package that was installed for a second user stays with its primary records, which hold no user.
 Residual: a package that the owner has as well, or a system app, keeps the time of its last load, whoever loaded it.
+
+Patch-File: privacy/private-space/0002-forget-removed-users-after-a-boot
 ---
  .../server/art/DexUseManagerLocal.java        | 58 ++++++++++++++++++-
  .../android/server/art/DexUseManagerTest.java | 56 +++++++++++++++---
  2 files changed, 104 insertions(+), 10 deletions(-)
 
 diff --git a/libartservice/service/java/com/android/server/art/DexUseManagerLocal.java b/libartservice/service/java/com/android/server/art/DexUseManagerLocal.java
-index 28fa9ab..b4f70af 100644
+index 28fa9abb4125a311ad7792b1e13145d3d4bb1fc0..b4f70af91a387e7b4b386b6d621dad4249463eed 100644
 --- a/libartservice/service/java/com/android/server/art/DexUseManagerLocal.java
 +++ b/libartservice/service/java/com/android/server/art/DexUseManagerLocal.java
 @@ -35,6 +35,7 @@ import android.os.Process;
@@ -132,7 +134,7 @@ index 28fa9ab..b4f70af 100644
              return GlobalInjector.getInstance().isPreReboot();
          }
 diff --git a/libartservice/service/javatests/com/android/server/art/DexUseManagerTest.java b/libartservice/service/javatests/com/android/server/art/DexUseManagerTest.java
-index babfc93..44ad677 100644
+index babfc939426281b0b4c3d9d278fe97eef8a43958..44ad677884c606188e164ffbdc4abd6156c58e1e 100644
 --- a/libartservice/service/javatests/com/android/server/art/DexUseManagerTest.java
 +++ b/libartservice/service/javatests/com/android/server/art/DexUseManagerTest.java
 @@ -194,6 +194,7 @@ public class DexUseManagerTest {
@@ -208,6 +210,3 @@ index babfc93..44ad677 100644
      }
  
      @Test
--- 
-2.47.3
-

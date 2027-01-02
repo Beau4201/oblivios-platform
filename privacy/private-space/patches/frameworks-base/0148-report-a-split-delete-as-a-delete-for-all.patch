@@ -1,4 +1,4 @@
-From 4be4384f81f3adff6528149b0b6d1025099a7d15 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: rebase <rebase@invalid>
 Date: Wed, 30 Dec 2026 19:11:36 +0100
 Subject: [PATCH] fix(private-space): report a part of a delete for all users
@@ -15,12 +15,14 @@ getAppSlotsToClear, removeUser and the freeze are unchanged.
 Same pattern: the two splits, both here. The reports of
 deletePackageVersionedInternal pass the flags of the request already.
 Tests: in oblivios-platform, privacy/private-space/test/run-package-failures.sh.
+
+Patch-File: privacy/private-space/0148-report-a-split-delete-as-a-delete-for-all
 ---
  .../server/pm/DeletePackageHelper.java        | 26 ++++++++++++++-----
  1 file changed, 19 insertions(+), 7 deletions(-)
 
 diff --git a/services/core/java/com/android/server/pm/DeletePackageHelper.java b/services/core/java/com/android/server/pm/DeletePackageHelper.java
-index f9336ac49..ebf8013af 100644
+index f9336ac4948e84f20f2c3e2f445b1603a0717f4f..ebf8013af13a6a9c470c9bcbf5cfcf41bd2b0222 100644
 --- a/services/core/java/com/android/server/pm/DeletePackageHelper.java
 +++ b/services/core/java/com/android/server/pm/DeletePackageHelper.java
 @@ -119,6 +119,16 @@ final class DeletePackageHelper {
@@ -105,6 +107,3 @@ index f9336ac49..ebf8013af 100644
                                  if (returnCode != DELETE_SUCCEEDED) {
                                      Slog.w(TAG, "Package delete failed for user " + userId1
                                              + ", returnCode " + returnCode);
--- 
-2.47.3
-

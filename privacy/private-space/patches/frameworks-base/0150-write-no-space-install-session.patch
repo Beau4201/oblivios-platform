@@ -1,4 +1,4 @@
-From 8032a662ad5e4a5ba5c3c0141cab5f5b859d9f81 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: rebase <rebase@invalid>
 Date: Wed, 30 Dec 2026 21:45:06 +0100
 Subject: [PATCH] fix: write no install session of a Private Space to statsd
@@ -7,13 +7,15 @@ Subject: [PATCH] fix: write no install session of a Private Space to statsd
 Consumers: PackageInstallerSession reports through reportStats at five places; nothing reads the atom back.
 Same pattern: the other writers of the package manager follow in their own commits.
 Doors: user, installer uid, app uid and package name of the atom.
+
+Patch-File: privacy/private-space/0150-write-no-space-install-session
 ---
  .../java/com/android/server/pm/PackageMetrics.java  | 13 +++++++++++++
  .../java/com/android/server/pm/SessionMetrics.java  |  5 +++++
  2 files changed, 18 insertions(+)
 
 diff --git a/services/core/java/com/android/server/pm/PackageMetrics.java b/services/core/java/com/android/server/pm/PackageMetrics.java
-index 046321bce..c67b0afc4 100644
+index 046321bce56ec128e591b9d8173880bb923b455b..c67b0afc4a2a6adf75ea9df715954fea28b004e5 100644
 --- a/services/core/java/com/android/server/pm/PackageMetrics.java
 +++ b/services/core/java/com/android/server/pm/PackageMetrics.java
 @@ -419,6 +419,19 @@ public final class PackageMetrics {
@@ -37,7 +39,7 @@ index 046321bce..c67b0afc4 100644
      @Nullable
      private static int[] withoutPrivateProfileUsers(@Nullable UserManagerInternal umi,
 diff --git a/services/core/java/com/android/server/pm/SessionMetrics.java b/services/core/java/com/android/server/pm/SessionMetrics.java
-index cc04fae1f..a28902e71 100644
+index cc04fae1f2e6a3c5c40c16d362454a6c17ee6ec0..a28902e7124b6450b9a610ddc9d6bf116ca179ec 100644
 --- a/services/core/java/com/android/server/pm/SessionMetrics.java
 +++ b/services/core/java/com/android/server/pm/SessionMetrics.java
 @@ -347,6 +347,11 @@ final class SessionMetrics {
@@ -52,6 +54,3 @@ index cc04fae1f..a28902e71 100644
          final long sessionIdleDurationMillis = mCommittedMillis - mCreatedMillis;
          final long sessionCommitDurationMillis = mFinishedMillis - mCommittedMillis;
          final long nativeLibExtractionDurationMillis =
--- 
-2.47.3
-

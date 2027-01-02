@@ -1,4 +1,4 @@
-From c882e78106d3ba2f16df59603f115d218dfed2be Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 23 Dec 2026 04:06:58 +0100
 Subject: [PATCH] security: attach a window overlay through a holder the
@@ -13,15 +13,17 @@ order now applies within that holder. Not run.
 Consumers: detachOverlaysOfBlockedWindows and detachAllOverlays hold the
 holder instead of the service's surface.
 Same pattern: display overlays are children of layers the system server owns.
+
+Patch-File: privacy/private-space/0080-attach-window-overlay-through-holder
 ---
- ...bstractAccessibilityServiceConnection.java | 29 +++++++++++++++----
- 1 file changed, 24 insertions(+), 5 deletions(-)
+ ...bstractAccessibilityServiceConnection.java | 33 ++++++++++++++++---
+ 1 file changed, 28 insertions(+), 5 deletions(-)
 
 diff --git a/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java b/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
-index 6c2808b..7ac8005 100644
+index 6a1493cfe33d05224c54cd37e44900739a39edc9..8d7e255fc534f78bd36865ee679719fed92e9529 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
-@@ -2923,10 +2923,19 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+@@ -2922,10 +2922,19 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
              IAccessibilityInteractionConnectionCallback callback)
              throws RemoteException {
          final long identity = Binder.clearCallingIdentity();
@@ -44,7 +46,7 @@ index 6c2808b..7ac8005 100644
              synchronized (mLock) {
                  final int resolvedWindowId =
                          resolveAccessibilityWindowIdLocked(accessibilityWindowId);
-@@ -2942,14 +2951,24 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+@@ -2941,14 +2950,28 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
                  }
                  connection
                          .getRemote()
@@ -62,15 +64,16 @@ index 6c2808b..7ac8005 100644
  
          } finally {
 +            if (!attached && holder != null) {
-+                // the surface of the service goes back to where it was: without a parent
-+                try (SurfaceControl.Transaction t = new SurfaceControl.Transaction()) {
-+                    t.reparent(sc, null).apply();
++                // the surface of the service goes back to where it was: without a parent. One that is
++                // null or released was refused by the first transaction, and would be again here,
++                // before the holder is released.
++                if (sc != null && sc.isValid()) {
++                    try (SurfaceControl.Transaction t = new SurfaceControl.Transaction()) {
++                        t.reparent(sc, null).apply();
++                    }
 +                }
 +                holder.release();
 +            }
              Binder.restoreCallingIdentity(identity);
          }
      }
--- 
-2.47.3
-

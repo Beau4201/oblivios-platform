@@ -55,3 +55,21 @@ MediaProvider runs under its own identity (named by the automated security revie
 ```bash
 git -C packages/providers/MediaProvider am privacy/app-profiles/patches/packages-providers-mediaprovider/00*.patch
 ```
+
+## Folded patches
+
+Folded by the conversion to git branches on 2026122600 (ADR-575); `-`: a later patch took all of it back, so neither
+is left. A number above that is listed here names a file that is gone; `retired-patches.tsv` holds the whole list.
+
+| Gone | Now in |
+|---|---|
+| `patches/packages-providers-mediaprovider/0003-refresh-usercache-guard-update-null-userid.patch` | `patches/packages-providers-mediaprovider/0002-slot-and-user-share-no-file.patch` |
+| `patches/packages-providers-mediaprovider/0009-no-raw-mount-paths.patch` | `patches/packages-providers-mediaprovider/0005-caller-paths-ask-separation.patch` |
+| `patches/packages-providers-mediaprovider/0010-keep-slot-audio-groups-from-others.patch` | `patches/packages-providers-mediaprovider/0002-slot-and-user-share-no-file.patch` |
+| `patches/packages-providers-mediaprovider/0012-keep-a-removed-slot-separated.patch` | `patches/packages-providers-mediaprovider/0002-slot-and-user-share-no-file.patch` |
+| `patches/packages-providers-mediaprovider/0014-purge-removed-user-rows-at-start.patch` | `patches/packages-providers-mediaprovider/0002-slot-and-user-share-no-file.patch` |
+| `patches/packages-providers-mediaprovider/0016-remember-separated-users.patch` | `patches/packages-providers-mediaprovider/0002-slot-and-user-share-no-file.patch` |
+| `patches/packages-providers-mediaprovider/0017-name-users-whose-rows-may-be-seen.patch` | `patches/packages-providers-mediaprovider/0002-slot-and-user-share-no-file.patch` |
+| `patches/packages-providers-mediaprovider/0019-hold-each-separated-user-once.patch` | `patches/packages-providers-mediaprovider/0002-slot-and-user-share-no-file.patch` |
+| `patches/packages-providers-mediaprovider/0020-name-the-unchecked-root-lookup.patch` | `patches/packages-providers-mediaprovider/0011-refuse-slot-root-lookup-across-users.patch` |
+| `patches/packages-providers-mediaprovider/0022-cache-a-storage-root-for-its-user.patch` | `patches/packages-providers-mediaprovider/0002-slot-and-user-share-no-file.patch` |

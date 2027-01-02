@@ -1,4 +1,4 @@
-From d494f17877d62c3668099085cb4cd68df71c8887 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 27 Dec 2026 21:12:12 +0100
 Subject: [PATCH] fix: write no service cache for a user that goes (PSP-043)
@@ -9,12 +9,14 @@ No test is run; the run is matrix row PSP-043.
 
 Consumers: the callers in generateServicesMap and migrateIfNecessaryLocked keep their maps; only the file is not written. The test subclass overrides getUsers.
 Same pattern: findOrCreateUserLocked reads the file only for a user that getUser knows and writes none.
+
+Patch-File: privacy/private-space/0135-no-service-cache-for-leaving-user
 ---
  core/java/android/content/pm/RegisteredServicesCache.java | 5 +++++
  1 file changed, 5 insertions(+)
 
 diff --git a/core/java/android/content/pm/RegisteredServicesCache.java b/core/java/android/content/pm/RegisteredServicesCache.java
-index 65c3f99..a98f678 100644
+index adb0db7292883ef35bbf0f627494567592745412..d8c91eb5d361fd1c7255af5846c404a1c90933f4 100644
 --- a/core/java/android/content/pm/RegisteredServicesCache.java
 +++ b/core/java/android/content/pm/RegisteredServicesCache.java
 @@ -836,6 +836,11 @@ public abstract class RegisteredServicesCache<V> {
@@ -29,6 +31,3 @@ index 65c3f99..a98f678 100644
          AtomicFile atomicFile = createFileForUser(userId);
          FileOutputStream fos = null;
          try {
--- 
-2.47.3
-

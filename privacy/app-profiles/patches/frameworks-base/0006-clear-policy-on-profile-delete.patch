@@ -1,15 +1,16 @@
-From e299dfbd3c73234c192503385dd23ce898a9203c Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Mon, 30 Nov 2026 16:40:28 +0100
 Subject: [PATCH] app-profiles: clear Compartments policy on profile delete
  (ADR-371)
 
+Patch-File: privacy/app-profiles/0006-clear-policy-on-profile-delete
 ---
  .../com/android/server/appprofiles/AppProfilesService.java   | 5 +++++
  1 file changed, 5 insertions(+)
 
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
-index b2430fd..b35e582 100644
+index a92d9627209476964dcc1f67e79c63f17bf98ff1..c474e8a8f30cb851f05c4926a27cac3e081e03a7 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 @@ -33,6 +33,7 @@ import android.util.AtomicFile;
@@ -31,6 +32,3 @@ index b2430fd..b35e582 100644
                  return true;
              } catch (RemoteException e) {
                  return false;
--- 
-2.47.3
-

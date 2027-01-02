@@ -1,4 +1,4 @@
-From 80fe0da02364d7c028023c6d22137f60bf06a155 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 18:01:26 +0100
 Subject: [PATCH] compartments: find a property that only the persona sets
@@ -22,12 +22,14 @@ first; a handle without a native entry never reaches them, since the persona of 
 process is set once.
 Doors: get, getInt, getLong and getBoolean by name ask the persona already; set
 and the change callbacks give out no value.
+
+Patch-File: privacy/compartments-profiles/0058-find-persona-only-property
 ---
  core/java/android/os/SystemProperties.java | 3 ++-
  1 file changed, 2 insertions(+), 1 deletion(-)
 
 diff --git a/core/java/android/os/SystemProperties.java b/core/java/android/os/SystemProperties.java
-index 23634022c..cd417467b 100644
+index 23634022ce6d12053f51ec8085bfd1b84fd0ec67..cd417467b1c7f637f55e75eb1001bb2367d53a43 100644
 --- a/core/java/android/os/SystemProperties.java
 +++ b/core/java/android/os/SystemProperties.java
 @@ -380,7 +380,8 @@ public class SystemProperties {
@@ -40,6 +42,3 @@ index 23634022c..cd417467b 100644
              return null;
          }
          return new Handle(nativeHandle, name);
--- 
-2.47.3
-

@@ -1,4 +1,4 @@
-From 827528426654e44770e4cbc8426b452feb32f17f Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 23 Dec 2026 05:05:24 +0100
 Subject: [PATCH] security: leave a withheld Private Space out of the drawer's
@@ -8,6 +8,8 @@ The list and row counts given to accessibility still held the space's icons and 
 
 Consumers: AllAppsGridAdapter's two count methods; ApiWrapper.isWithheldForProfile is false outside quickstep.
 Same pattern: the search result count holds no space apps while the space is withheld is not verified.
+
+Patch-File: privacy/private-space/0003-leave-withheld-space-out-of-drawer-counts
 ---
  .../launcher3/uioverrides/SystemApiWrapper.kt |  6 ++++
  .../launcher3/allapps/AllAppsGridAdapter.java | 30 +++++++++++++++++--
@@ -15,7 +17,7 @@ Same pattern: the search result count holds no space apps while the space is wit
  3 files changed, 42 insertions(+), 2 deletions(-)
 
 diff --git a/quickstep/src/com/android/launcher3/uioverrides/SystemApiWrapper.kt b/quickstep/src/com/android/launcher3/uioverrides/SystemApiWrapper.kt
-index f766e3e..74be6a2 100644
+index f766e3e10ba95dbfa6adfd59ebc6138a261e53dd..74be6a2ff9bfb0f6c6da0548d77d92e24f9263c5 100644
 --- a/quickstep/src/com/android/launcher3/uioverrides/SystemApiWrapper.kt
 +++ b/quickstep/src/com/android/launcher3/uioverrides/SystemApiWrapper.kt
 @@ -93,6 +93,12 @@ open class SystemApiWrapper @Inject constructor(@ApplicationContext context: Con
@@ -32,7 +34,7 @@ index f766e3e..74be6a2 100644
          synchronized(profileViews) {
              if (users.isEmpty()) profileViews.remove(view) else profileViews[view] = users
 diff --git a/src/com/android/launcher3/allapps/AllAppsGridAdapter.java b/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
-index 92afe90..cf0a8c0 100644
+index 92afe90509a7fa8f96abf1cb9f4b3077389c57e1..cf0a8c0cee6279a1041f81a0e8d926c1e7fa8568 100644
 --- a/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
 +++ b/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
 @@ -16,6 +16,7 @@
@@ -95,7 +97,7 @@ index 92afe90..cf0a8c0 100644
  
          @Override
 diff --git a/src/com/android/launcher3/util/ApiWrapper.java b/src/com/android/launcher3/util/ApiWrapper.java
-index 277e209..052bd6a 100644
+index 277e209c48ea35a405ddbf31a9cfc2e9deabb75f..052bd6a92fff14537c25a25fc71e4e0e87a13b30 100644
 --- a/src/com/android/launcher3/util/ApiWrapper.java
 +++ b/src/com/android/launcher3/util/ApiWrapper.java
 @@ -124,6 +124,14 @@ public class ApiWrapper {
@@ -113,6 +115,3 @@ index 277e209..052bd6a 100644
      private Intent createMarketIntent(String packageName) {
          return new Intent(Intent.ACTION_VIEW)
                  .setData(new Uri.Builder()
--- 
-2.47.3
-

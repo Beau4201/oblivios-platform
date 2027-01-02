@@ -1,4 +1,4 @@
-From bc5eb877e41686420b000ff0d113da6450bda66c Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sat, 26 Dec 2026 03:26:45 +0100
 Subject: [PATCH] app-profiles: count no hidden user on a page or for an
@@ -39,6 +39,8 @@ shown again. The three mocks of the old App Info test follow the new call and
 were not run.
 Test: privacy/app-profiles/settings-apps/test, the five tests of AP-AUD-58.
 WifiConfigController2 and WifiDetailPreferenceController2 are compiled, not run.
+
+Patch-File: privacy/app-profiles/0023-count-no-hidden-user-on-a-page
 ---
  src/com/android/settings/Utils.java                    | 10 ++++++++--
  .../appinfo/AppButtonsPreferenceController.java        |  4 +++-
@@ -49,7 +51,7 @@ WifiConfigController2 and WifiDetailPreferenceController2 are compiled, not run.
  6 files changed, 26 insertions(+), 12 deletions(-)
 
 diff --git a/src/com/android/settings/Utils.java b/src/com/android/settings/Utils.java
-index 4ea1e2d..ae4aad0 100644
+index 4ea1e2dae4170646bf1443ba10b1c8bfaa4f6988..ae4aad0f8b35759d328a12aec375bd0f0969fa5f 100644
 --- a/src/com/android/settings/Utils.java
 +++ b/src/com/android/settings/Utils.java
 @@ -433,9 +433,15 @@ public final class Utils extends com.android.settingslib.Utils {
@@ -71,7 +73,7 @@ index 4ea1e2d..ae4aad0 100644
  
      /**
 diff --git a/src/com/android/settings/applications/appinfo/AppButtonsPreferenceController.java b/src/com/android/settings/applications/appinfo/AppButtonsPreferenceController.java
-index e02c660..aee620a 100644
+index e02c6604fa206817e4b1fdb4ede2545e23d0ea2c..aee620aee0af144b38aa185b27bb369a67c41a63 100644
 --- a/src/com/android/settings/applications/appinfo/AppButtonsPreferenceController.java
 +++ b/src/com/android/settings/applications/appinfo/AppButtonsPreferenceController.java
 @@ -66,6 +66,7 @@ import com.android.settingslib.RestrictedLockUtils;
@@ -95,7 +97,7 @@ index e02c660..aee620a 100644
              }
          }
 diff --git a/src/com/android/settings/applications/appinfo/AppInfoDashboardFragment.java b/src/com/android/settings/applications/appinfo/AppInfoDashboardFragment.java
-index f38fb73..177da2c 100644
+index f38fb73c794366c3c326cf4b88b8cd78bee824f9..177da2c1952c64a280a50652163076af4a43ee68 100644
 --- a/src/com/android/settings/applications/appinfo/AppInfoDashboardFragment.java
 +++ b/src/com/android/settings/applications/appinfo/AppInfoDashboardFragment.java
 @@ -69,6 +69,7 @@ import com.android.settingslib.RestrictedLockUtilsInternal;
@@ -116,7 +118,7 @@ index f38fb73..177da2c 100644
          } else if (getNumberOfUserWithPackageInstalled(mPackageName) < 2
                  && (appEntry.info.flags & ApplicationInfo.FLAG_INSTALLED) != 0) {
 diff --git a/src/com/android/settings/network/VpnPreferenceController.java b/src/com/android/settings/network/VpnPreferenceController.java
-index 660fd14..41b6e5c 100644
+index 660fd14df86334f0713186321114fd7921d1c259..41b6e5c026a220be2249cf0b18162930089990dc 100644
 --- a/src/com/android/settings/network/VpnPreferenceController.java
 +++ b/src/com/android/settings/network/VpnPreferenceController.java
 @@ -41,6 +41,7 @@ import com.android.settings.R;
@@ -138,7 +140,7 @@ index 660fd14..41b6e5c 100644
                  .filter(cfg -> (cfg != null) && (!cfg.legacy))
                  .count();
 diff --git a/src/com/android/settings/wifi/WifiUtils.java b/src/com/android/settings/wifi/WifiUtils.java
-index 751a172..436cc1a 100644
+index 751a172d2a230d0f15db13c06149991d396c58d6..436cc1ae0e4660fe72332cddff2ef39adbebb104 100644
 --- a/src/com/android/settings/wifi/WifiUtils.java
 +++ b/src/com/android/settings/wifi/WifiUtils.java
 @@ -47,6 +47,7 @@ import androidx.core.view.WindowInsetsCompat;
@@ -164,7 +166,7 @@ index 751a172..436cc1a 100644
              return false;
          }
 diff --git a/tests/robotests/src/com/android/settings/applications/appinfo/AppInfoDashboardFragmentTest.java b/tests/robotests/src/com/android/settings/applications/appinfo/AppInfoDashboardFragmentTest.java
-index 2699058..58078c1 100644
+index 2699058b18dc83a13b184c0137f0f025197f639d..58078c15d76f8af6b3337f99d947252dee14e645 100644
 --- a/tests/robotests/src/com/android/settings/applications/appinfo/AppInfoDashboardFragmentTest.java
 +++ b/tests/robotests/src/com/android/settings/applications/appinfo/AppInfoDashboardFragmentTest.java
 @@ -121,7 +121,8 @@ public final class AppInfoDashboardFragmentTest {
@@ -197,6 +199,3 @@ index 2699058..58078c1 100644
  
          final ApplicationInfo info = new ApplicationInfo();
          info.enabled = true;
--- 
-2.47.3
-

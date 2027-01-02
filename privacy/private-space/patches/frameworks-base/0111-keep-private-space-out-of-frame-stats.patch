@@ -14,15 +14,17 @@ Doors: addToSaveQueue (process death through processDied and the daily rotate th
 Same pattern: isHiddenUserUid leaves the decoy out at the save only (DUR-116); its live buffer in dump and pull is not changed here.
 Kept: ActiveBuffer.mUnrecorded is final and lives as long as the buffer; the user type of an id does not change while it runs.
 Failures: no catch added; a lookup that throws refuses the buffer as an unknown package does, and the app draws without statistics.
+
+Patch-File: privacy/private-space/0111-keep-private-space-out-of-frame-stats
 ---
  .../graphics/GraphicsStatsService.java        | 41 +++++++++++++++----
  1 file changed, 33 insertions(+), 8 deletions(-)
 
 diff --git a/graphics/java/android/graphics/GraphicsStatsService.java b/graphics/java/android/graphics/GraphicsStatsService.java
-index 6ce104c..b28c301 100644
+index cb61b750d9c2beccad621911b37a451d7e478a94..b0108ccd9126150ecea6f8ed37521a4d1a7ebdbd 100644
 --- a/graphics/java/android/graphics/GraphicsStatsService.java
 +++ b/graphics/java/android/graphics/GraphicsStatsService.java
-@@ -21,6 +21,7 @@ import android.app.AppOpsManager;
+@@ -22,6 +22,7 @@ import android.app.AppOpsManager;
  import android.content.Context;
  import android.content.pm.PackageInfo;
  import android.content.pm.PackageManager;
@@ -30,7 +32,7 @@ index 6ce104c..b28c301 100644
  import android.os.Binder;
  import android.os.Environment;
  import android.os.Handler;
-@@ -33,6 +34,7 @@ import android.os.RemoteException;
+@@ -34,6 +35,7 @@ import android.os.RemoteException;
  import android.os.SharedMemory;
  import android.os.Trace;
  import android.os.UserHandle;
@@ -38,7 +40,7 @@ index 6ce104c..b28c301 100644
  import android.system.ErrnoException;
  import android.util.Log;
  import android.view.IGraphicsStats;
-@@ -184,9 +186,10 @@ public class GraphicsStatsService extends IGraphicsStats.Stub {
+@@ -185,9 +187,10 @@ public class GraphicsStatsService extends IGraphicsStats.Stub {
                      packageName,
                      0,
                      UserHandle.getUserId(uid));
@@ -50,7 +52,7 @@ index 6ce104c..b28c301 100644
              }
          } catch (PackageManager.NameNotFoundException ex) {
              throw new RemoteException("Unable to find package: '" + packageName + "'");
-@@ -196,6 +199,19 @@ public class GraphicsStatsService extends IGraphicsStats.Stub {
+@@ -197,6 +200,19 @@ public class GraphicsStatsService extends IGraphicsStats.Stub {
          return pfd;
      }
  
@@ -70,7 +72,7 @@ index 6ce104c..b28c301 100644
      // If lastFullDay is true, pullGraphicsStats returns stats for the last complete day/24h period
      // that does not include today. If lastFullDay is false, pullGraphicsStats returns stats for the
      // current day.
-@@ -240,7 +256,7 @@ public class GraphicsStatsService extends IGraphicsStats.Stub {
+@@ -241,7 +257,7 @@ public class GraphicsStatsService extends IGraphicsStats.Stub {
              buffers = new ArrayList<>(mActive.size());
              for (int i = 0; i < mActive.size(); i++) {
                  ActiveBuffer buffer = mActive.get(i);
@@ -79,7 +81,7 @@ index 6ce104c..b28c301 100644
                      try {
                          buffers.add(new HistoricalBuffer(buffer));
                      } catch (IOException ex) {
-@@ -277,8 +293,10 @@ public class GraphicsStatsService extends IGraphicsStats.Stub {
+@@ -278,8 +294,10 @@ public class GraphicsStatsService extends IGraphicsStats.Stub {
      }
  
      private ParcelFileDescriptor requestBufferForProcessLocked(IGraphicsStatsCallback token,
@@ -92,7 +94,7 @@ index 6ce104c..b28c301 100644
          scheduleRotateLocked();
          return buffer.getPfd();
      }
-@@ -363,7 +381,8 @@ public class GraphicsStatsService extends IGraphicsStats.Stub {
+@@ -364,7 +382,8 @@ public class GraphicsStatsService extends IGraphicsStats.Stub {
          // owner's file of the same package and merge the decoy's frames into it. The statistics of
          // a decoy user's process are dropped. Divergence from upstream; it covers the daily rotate
          // too, which reaches this method through fetchActiveBuffersLocked.
@@ -102,7 +104,7 @@ index 6ce104c..b28c301 100644
              buffer.closeAllBuffers();
              return;
          }
-@@ -384,7 +403,7 @@ public class GraphicsStatsService extends IGraphicsStats.Stub {
+@@ -385,7 +404,7 @@ public class GraphicsStatsService extends IGraphicsStats.Stub {
      }
  
      private ActiveBuffer fetchActiveBuffersLocked(IGraphicsStatsCallback token, int uid, int pid,
@@ -111,7 +113,7 @@ index 6ce104c..b28c301 100644
          int size = mActive.size();
          long today = normalizeDate(System.currentTimeMillis()).getTimeInMillis();
          for (int i = 0; i < size; i++) {
-@@ -402,7 +421,8 @@ public class GraphicsStatsService extends IGraphicsStats.Stub {
+@@ -403,7 +422,8 @@ public class GraphicsStatsService extends IGraphicsStats.Stub {
          }
          // Didn't find one, need to create it
          try {
@@ -121,7 +123,7 @@ index 6ce104c..b28c301 100644
              mActive.add(buffers);
              return buffers;
          } catch (IOException ex) {
-@@ -451,6 +471,9 @@ public class GraphicsStatsService extends IGraphicsStats.Stub {
+@@ -452,6 +472,9 @@ public class GraphicsStatsService extends IGraphicsStats.Stub {
          synchronized (mLock) {
              buffers = new ArrayList<>(mActive.size());
              for (int i = 0; i < mActive.size(); i++) {
@@ -131,7 +133,7 @@ index 6ce104c..b28c301 100644
                  try {
                      buffers.add(new HistoricalBuffer(mActive.get(i)));
                  } catch (IOException ex) {
-@@ -509,12 +532,14 @@ public class GraphicsStatsService extends IGraphicsStats.Stub {
+@@ -510,12 +533,14 @@ public class GraphicsStatsService extends IGraphicsStats.Stub {
          final int mPid;
          final IGraphicsStatsCallback mCallback;
          final IBinder mToken;
@@ -147,6 +149,3 @@ index 6ce104c..b28c301 100644
              mInfo = new BufferInfo(uid, packageName, versionCode, System.currentTimeMillis());
              mUid = uid;
              mPid = pid;
--- 
-2.47.3
-

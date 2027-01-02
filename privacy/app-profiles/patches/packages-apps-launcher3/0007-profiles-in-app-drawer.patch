@@ -1,4 +1,4 @@
-From 8875667cd31cb0c5cf6fac708082c4889fe519b8 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 27 Dec 2026 19:20:19 +0100
 Subject: [PATCH] fix: list the app of each profile in the app drawer (PRF-039)
@@ -9,12 +9,14 @@ the row on the device is the check.
 
 Consumers: mPersonalMatcher is set on the MAIN adapter at two places (621, 653); search reads all apps without it; the work and private lists have matchers of their own.
 Same pattern: none; the recents and taskbar badge read the same AppProfiles.profileOf.
+
+Patch-File: privacy/app-profiles/0007-profiles-in-app-drawer
 ---
  .../launcher3/allapps/ActivityAllAppsContainerView.java      | 5 ++++-
  1 file changed, 4 insertions(+), 1 deletion(-)
 
 diff --git a/src/com/android/launcher3/allapps/ActivityAllAppsContainerView.java b/src/com/android/launcher3/allapps/ActivityAllAppsContainerView.java
-index a974385..b37d628 100644
+index a974385d3a3a67199e087aeeaeb4882df79d38fc..b37d62832657859356ef9ce355e2cfe0bb4c8d75 100644
 --- a/src/com/android/launcher3/allapps/ActivityAllAppsContainerView.java
 +++ b/src/com/android/launcher3/allapps/ActivityAllAppsContainerView.java
 @@ -79,6 +79,7 @@ import com.android.launcher3.allapps.search.AllAppsSearchUiDelegate;
@@ -37,6 +39,3 @@ index a974385..b37d628 100644
      protected WorkProfileManager mWorkManager;
      protected final PrivateProfileManager mPrivateProfileManager;
      protected final Point mFastScrollerOffset = new Point();
--- 
-2.47.3
-

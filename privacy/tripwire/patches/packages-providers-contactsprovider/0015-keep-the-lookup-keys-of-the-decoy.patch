@@ -1,4 +1,4 @@
-From 116d7e16d92bd1555e5e963fbc9caf0f316c8374 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sat, 26 Dec 2026 03:20:56 +0100
 Subject: [PATCH] tripwire: keep the decoy lookup keys in one language
@@ -28,6 +28,8 @@ States: a change of the languages with and without a restart; a phone that was
 always in another language looks like one whose language was changed.
 Failures: a country without a language gives English, as ICU says.
 Tests: PeopleTwinTest and CallsTwinTest in the package decoy-provider.
+
+Patch-File: privacy/tripwire/0015-keep-the-lookup-keys-of-the-decoy
 ---
  .../providers/contacts/NameNormalizer.java    | 18 +++++++++++----
  .../providers/contacts/TripwireCallLog.java   |  1 +
@@ -35,10 +37,10 @@ Tests: PeopleTwinTest and CallsTwinTest in the package decoy-provider.
  3 files changed, 37 insertions(+), 5 deletions(-)
 
 diff --git a/src/com/android/providers/contacts/NameNormalizer.java b/src/com/android/providers/contacts/NameNormalizer.java
-index e48727b..1125b68 100644
+index 0c4abc61f5fd118a36dc3d55d70b7dd55b509982..bf3a583ddb7a67e8167fe35d50fcdcb87f7d5e6d 100644
 --- a/src/com/android/providers/contacts/NameNormalizer.java
 +++ b/src/com/android/providers/contacts/NameNormalizer.java
-@@ -46,14 +46,20 @@ public class NameNormalizer {
+@@ -58,14 +58,20 @@ public class NameNormalizer {
          }
          sCollatorLocale = locale;
  
@@ -62,7 +64,7 @@ index e48727b..1125b68 100644
      @VisibleForTesting
      static RuleBasedCollator getCompressingCollator() {
          synchronized (sCollatorLock) {
-@@ -75,7 +81,11 @@ public class NameNormalizer {
+@@ -87,7 +93,11 @@ public class NameNormalizer {
       * of names.  It ignores non-letter, non-digit characters, and removes accents.
       */
      public static String normalize(String name) {
@@ -76,7 +78,7 @@ index e48727b..1125b68 100644
      }
  
 diff --git a/src/com/android/providers/contacts/TripwireCallLog.java b/src/com/android/providers/contacts/TripwireCallLog.java
-index 65b8fc0..9551ab3 100644
+index 65b8fc05119d154e048d3fd7075301ea10e41f79..9551ab30a0c59b6991349e7f2c10d055526eccf0 100644
 --- a/src/com/android/providers/contacts/TripwireCallLog.java
 +++ b/src/com/android/providers/contacts/TripwireCallLog.java
 @@ -113,6 +113,7 @@ final class TripwireCallLog extends CallLogDatabaseHelper {
@@ -88,7 +90,7 @@ index 65b8fc0..9551ab3 100644
          values.put(Calls.CACHED_NAME, person.label());
          values.put(Calls.CACHED_NUMBER_TYPE, Phone.TYPE_HOME);
 diff --git a/src/com/android/providers/contacts/TripwirePeople.java b/src/com/android/providers/contacts/TripwirePeople.java
-index 533406b..d780e66 100644
+index 533406b865d775c9515760e97f64b6858ba7e3da..d780e6635ecf1c50e5b95cd2190cfe05e4008561 100644
 --- a/src/com/android/providers/contacts/TripwirePeople.java
 +++ b/src/com/android/providers/contacts/TripwirePeople.java
 @@ -4,6 +4,7 @@ package com.android.providers.contacts;

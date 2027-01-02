@@ -1,4 +1,4 @@
-From 17a9a385a06c820b6ee50ec05efbf792863d311c Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sat, 26 Dec 2026 19:21:05 +0100
 Subject: [PATCH] tripwire: leave the row of a file that moved on (TW3-REV-79)
@@ -22,16 +22,18 @@ delete nothing by a number, drop deletes by the path. A move through
 MediaStore and one of a folder change the path of the row as well.
 Tests: rowThatMovedWithItsFileStays and rowOfAFileThatCameBackStays in
 RealProviderAttackTest of the package.
+
+Patch-File: privacy/tripwire/0042-leave-the-row-of-a-file-that-moved-on
 ---
  src/com/android/providers/media/MediaProvider.java |  5 +++--
  src/com/android/providers/media/TripwireBait.java  | 13 ++++++++-----
  2 files changed, 11 insertions(+), 7 deletions(-)
 
 diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
-index 7bb702c..14686de 100644
+index 484dd76a6b68aca9ffe78f2b60b7b47d64decf75..acc5b9bb9a269751d93eadd8ed43ad75e333ab84 100644
 --- a/src/com/android/providers/media/MediaProvider.java
 +++ b/src/com/android/providers/media/MediaProvider.java
-@@ -2601,9 +2601,10 @@ public class MediaProvider extends ContentProvider {
+@@ -2661,9 +2661,10 @@ public class MediaProvider extends ContentProvider {
          }
  
          @Override
@@ -45,7 +47,7 @@ index 7bb702c..14686de 100644
  
          private void drop(Uri uri, String selection, String... args) {
 diff --git a/src/com/android/providers/media/TripwireBait.java b/src/com/android/providers/media/TripwireBait.java
-index aba4040..7e06ed3 100644
+index aba404068d1fafafa2717c2a686d2e48e5d5c1a2..7e06ed383e991dc414d1d9814b4e0e52616e08e9 100644
 --- a/src/com/android/providers/media/TripwireBait.java
 +++ b/src/com/android/providers/media/TripwireBait.java
 @@ -163,8 +163,8 @@ public final class TripwireBait {
@@ -75,6 +77,3 @@ index aba4040..7e06ed3 100644
      }
  
      /**
--- 
-2.47.3
-

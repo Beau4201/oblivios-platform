@@ -1,4 +1,4 @@
-From df124b6ca10d6fe182d59331a17bcc1efd6d892b Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 03:56:03 +0100
 Subject: [PATCH] app-profiles: drop the Compartments entry of an outside
@@ -23,13 +23,15 @@ Kept: the own removals are in memory only.
 Failures: closed, see States.
 Open: a restart between the outside reinstall and its handling, and a failed
 drop followed by a restart, keep the entry.
+
+Patch-File: privacy/app-profiles/0037-drop-compartments-entry-on-reinstall
 ---
  .../appprofiles/AppProfilesController.java    | 22 ++++++++++++-------
  .../AppProfilesControllerTest.java            | 18 +++++++++++++++
  2 files changed, 32 insertions(+), 8 deletions(-)
 
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
-index 1ee9f80..253926a 100644
+index b19cbf38b35763ccde834bf8f1cef4770b7fb5e6..dd03d9db6bb16ee6856b7daf0185b7e950ac3d12 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
 @@ -6,7 +6,6 @@ import com.android.server.appprofiles.AppProfilesStore.SlotRecord;
@@ -93,7 +95,7 @@ index 1ee9f80..253926a 100644
              }
              // Left out of the store like a package the boot cannot close: the next boot takes it in again.
 diff --git a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
-index 280cef0..d3417fa 100644
+index 280cef0a994ebd5dc3c7036231e8a98422146d7b..d3417fa01dbb15e777edaedaf5848ad34e2103af 100644
 --- a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
 +++ b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
 @@ -65,6 +65,7 @@ public final class AppProfilesControllerTest {
@@ -150,6 +152,3 @@ index 280cef0..d3417fa 100644
          check(afterBoot.getProfile(0, "org.signal", 11) != null, "and is then taken in");
          check(ports.events.contains("enabled:org.signal@11:true"), "and runs again");
  
--- 
-2.47.3
-

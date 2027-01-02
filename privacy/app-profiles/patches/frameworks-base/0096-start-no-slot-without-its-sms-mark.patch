@@ -1,4 +1,4 @@
-From 529613cb7f7dae8f4ec5861a9204d150f45b9d98 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Mon, 28 Dec 2026 02:48:35 +0100
 Subject: [PATCH] fix: start no slot whose SMS default was not noted
@@ -20,12 +20,14 @@ the two steps, as the other order leaves SMS open when the second fails. A
 choice made on the profile page while the slot could not start is overruled by
 that try, towards closed.
 Tests: AppProfilesServiceWalk, kept in the patch package.
+
+Patch-File: privacy/app-profiles/0096-start-no-slot-without-its-sms-mark
 ---
- .../server/appprofiles/AppProfilesService.java     | 14 ++++++++++----
- 1 file changed, 10 insertions(+), 4 deletions(-)
+ .../server/appprofiles/AppProfilesService.java     | 14 +++++++++++---
+ 1 file changed, 11 insertions(+), 3 deletions(-)
 
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
-index 67b2158..24a9cc0 100644
+index 67b215853877e208a8911ef99b655f3eb21cb4a9..761fc48ff492371403771402d440d0e8ffc0500c 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 @@ -224,7 +224,10 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
@@ -40,7 +42,7 @@ index 67b2158..24a9cc0 100644
          } catch (RuntimeException e) {
              Slog.e(TAG, "Failed to close slot " + slotUserId, e);
              return false;
-@@ -297,15 +300,18 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+@@ -297,15 +300,20 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
      /**
       * ObliviOS (ADR-545): a slot sends and receives no SMS until the owner turns that on for it, which
       * lifts the restriction on the profile page. Given once, so that the owner's choice stays.
@@ -57,11 +59,9 @@ index 67b2158..24a9cc0 100644
          }
          mContext.getSystemService(UserManager.class).setUserRestriction(
                  UserManager.DISALLOW_SMS, true, UserHandle.of(slotUserId));
--        Settings.Secure.putIntForUser(resolver, SETTING_SMS_DEFAULT_SET, 1, slotUserId);
-+        return Settings.Secure.putIntForUser(resolver, SETTING_SMS_DEFAULT_SET, 1, slotUserId);
++        // Read back: the call is true also for a mark that the provider refused.
+         Settings.Secure.putIntForUser(resolver, SETTING_SMS_DEFAULT_SET, 1, slotUserId);
++        return isSmsDefaultSet(resolver, slotUserId);
      }
  
      private void registerSlotPackageRemovalReceiver() {
--- 
-2.47.3
-

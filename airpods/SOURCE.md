@@ -495,3 +495,22 @@ before, 0 in 45 checks after. Not compiled with the module, not run on a device;
 Upstream moved the device properties to Kotlin, and `setAlias` there keeps and announces the name but no longer
 writes it to the native stack. `packages-modules-bluetooth` `0031` writes it in `setAirPodsAlias`, as
 `setRemoteAlias` of `AdapterServiceBinder` does. Not run on a device.
+
+## Folded patches
+
+Folded by the conversion to git branches on 2026122600 (ADR-575); `-`: a later patch took all of it back, so neither
+is left. A number above that is listed here names a file that is gone; `retired-patches.tsv` holds the whole list.
+
+| Gone | Now in |
+|---|---|
+| `patches/packages-modules-bluetooth/0002-set-airpods-metadata-api.patch` | `patches/packages-modules-bluetooth/0001-scope-device-id-to-registered-peers.patch` |
+| `patches/packages-modules-bluetooth/0004-set-airpods-music-duck-api.patch` | `patches/packages-modules-bluetooth/0003-set-airpods-audio-route-api.patch` |
+| `patches/packages-modules-bluetooth/0008-hold-only-in-system-user.patch` | `patches/packages-modules-bluetooth/0007-stack-side-ear-gate.patch` |
+| `patches/packages-modules-bluetooth/0012-drop-late-route-away.patch` | `patches/packages-modules-bluetooth/0011-route-change-on-handler.patch` |
+| `patches/packages-modules-bluetooth/0013-take-back-hold-after-unbond.patch` | `patches/packages-modules-bluetooth/0006-harden-route-duck-watch-lock.patch` |
+| `patches/packages-modules-bluetooth/0015-manual-selection-for-connected-pods.patch` | `patches/packages-modules-bluetooth/0007-stack-side-ear-gate.patch` |
+| `patches/packages-modules-bluetooth/0016-vendor-id-from-device-id-record.patch` | `patches/packages-modules-bluetooth/0001-scope-device-id-to-registered-peers.patch` |
+| `patches/packages-modules-bluetooth/0017-refuse-alias-that-draws-nothing.patch` | `patches/packages-modules-bluetooth/0005-set-airpods-alias-api.patch` |
+| `patches/packages-modules-bluetooth/0028-say-what-the-route-lock-holds.patch` | `patches/packages-modules-bluetooth/0020-narrow-selection-lock.patch` |
+| `patches/packages-modules-bluetooth/0030-select-no-device-for-a-refused-accept.patch` | `patches/packages-modules-bluetooth/0029-select-no-device-under-call-locks.patch` |
+| `patches/packages-modules-bluetooth/0031-write-alias-to-the-stack-again.patch` | `patches/packages-modules-bluetooth/0005-set-airpods-alias-api.patch` |

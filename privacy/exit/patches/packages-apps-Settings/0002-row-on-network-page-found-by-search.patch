@@ -1,4 +1,4 @@
-From be6b53668fafd65aee253115c034afa50a10a0ec Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Thu, 29 Oct 2026 18:55:08 +0100
 Subject: [PATCH] Settings: Compartments is a row of the Network & internet
@@ -8,16 +8,17 @@ The entry of Compartments used to be a tile that the exit app injected through I
 index injected tiles (a search for Compartments or Atlas found nothing on lynx image 2026102304), so the entry is
 now a preference in network_provider_internet.xml, with a title, a summary and keywords, that starts the main page of the
 exit app by its component. The icon is a copy of the exit app's vector, which the row needs in the Settings resources.
+
+Patch-File: privacy/exit/0002-row-on-network-page-found-by-search
 ---
  res/drawable/ic_compartments.xml      | 14 ++++++++++++++
  res/values/strings_ext.xml            |  5 +++++
  res/xml/network_provider_internet.xml | 16 ++++++++++++++++
  3 files changed, 35 insertions(+)
- create mode 100644 res/drawable/ic_compartments.xml
 
 diff --git a/res/drawable/ic_compartments.xml b/res/drawable/ic_compartments.xml
 new file mode 100644
-index 00000000000..b9c91bd84be
+index 0000000000000000000000000000000000000000..b9c91bd84be584bf738d7a35ea2b9f4698a07a77
 --- /dev/null
 +++ b/res/drawable/ic_compartments.xml
 @@ -0,0 +1,14 @@
@@ -36,10 +37,10 @@ index 00000000000..b9c91bd84be
 +    <path android:fillColor="@android:color/white" android:pathData="M12.666,12.667H18.667A2.333,2.333 0 0 1 21,15V18.667A2.333,2.333 0 0 1 18.667,21H12.666A2.333,2.333 0 0 1 10.333,18.667V15A2.333,2.333 0 0 1 12.666,12.667Z"/>
 +</vector>
 diff --git a/res/values/strings_ext.xml b/res/values/strings_ext.xml
-index 4e6c1109b8e..159b14ec4dd 100644
+index f38254bbcc2270038db3054518db7e019531a00d..e20b5c59326502c6336e0b2d546bc3d210a26e19 100644
 --- a/res/values/strings_ext.xml
 +++ b/res/values/strings_ext.xml
-@@ -378,5 +378,10 @@ For compatibility, this app can still see clipboard metadata, such as whether an
+@@ -395,5 +395,10 @@ For compatibility, this app can still see clipboard metadata, such as whether an
  
      <!-- The page of one app in Compartments (the per-app network exit): the row of the app's info page, under data usage. -->
      <string name="app_compartments_label">Compartments</string>
@@ -51,7 +52,7 @@ index 4e6c1109b8e..159b14ec4dd 100644
  
  </resources>
 diff --git a/res/xml/network_provider_internet.xml b/res/xml/network_provider_internet.xml
-index 0ed7956c448..aeedc874215 100644
+index 0ed7956c44893dc823d647d8ba3ccf2410e52323..7357dd79d570250a72c6161404f2fcf113178a98 100644
 --- a/res/xml/network_provider_internet.xml
 +++ b/res/xml/network_provider_internet.xml
 @@ -72,6 +72,22 @@
@@ -77,6 +78,3 @@ index 0ed7956c448..aeedc874215 100644
      <com.android.settingslib.RestrictedPreference
          android:fragment="com.android.settings.network.tether.TetherSettings"
          android:key="tether_settings"
--- 
-2.39.5
-

@@ -1,4 +1,4 @@
-From 8241ffe32fb498afe3618c74156d7ab7e589a838 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sat, 26 Dec 2026 06:05:06 +0100
 Subject: [PATCH] tripwire: write the decoy people in a profile of a parent too
@@ -22,12 +22,14 @@ isContactSharingEnabledForCloneProfile, newDatabaseHelper, newProfileProvider)
 give out nothing of this.
 Failures: a decoy whose fill throws is dropped, as before.
 Tests: PeopleTwinTest.parentIsNotAskedForAServedApp, through twin.py people.
+
+Patch-File: privacy/tripwire/0019-write-the-decoy-people-in-a-profile-of-a-parent-too
 ---
  src/com/android/providers/contacts/TripwirePeople.java | 6 ++++++
  1 file changed, 6 insertions(+)
 
 diff --git a/src/com/android/providers/contacts/TripwirePeople.java b/src/com/android/providers/contacts/TripwirePeople.java
-index 81e2298..de683b7 100644
+index 81e2298e7318a775262c433647d87a2ae161edcd..de683b7a6d4a282c58d8503f79d8b06877e4ccd7 100644
 --- a/src/com/android/providers/contacts/TripwirePeople.java
 +++ b/src/com/android/providers/contacts/TripwirePeople.java
 @@ -153,6 +153,12 @@ final class TripwirePeople extends ContactsProvider2 {
@@ -43,6 +45,3 @@ index 81e2298..de683b7 100644
      /** The people of a parent profile are real ones. */
      @Override
      protected boolean isContactSharingEnabledForCloneProfile() {
--- 
-2.47.3
-

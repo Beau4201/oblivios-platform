@@ -1,4 +1,4 @@
-From c6fe6fafb3f94c29fb500f944d38941363b18ea9 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 19:43:54 +0100
 Subject: [PATCH] settings: tell each notice's own change to the filter
@@ -12,13 +12,15 @@ Doors: ContentService.dispatch asks on the sending thread; ContentObserverContro
 Kept: mSending is set around one send and removed in finally.
 Failures: a SecurityException of notifyChange is logged as before and the thread keeps nothing.
 Contracts: the object of MSG_NOTIFY_URI_CHANGED is a Notice. A job watching a list is not woken for a change that a second one follows before the job thread asks; it is told of no neighbour's.
+
+Patch-File: privacy/compartments-profiles/0061-send-each-notice-with-its-change
 ---
  .../providers/settings/SettingsHardening.java | 44 ++++---------
- .../providers/settings/SettingsProvider.java  | 64 ++++++++++++-------
- 2 files changed, 56 insertions(+), 52 deletions(-)
+ .../providers/settings/SettingsProvider.java  | 65 ++++++++++++-------
+ 2 files changed, 57 insertions(+), 52 deletions(-)
 
 diff --git a/packages/SettingsProvider/src/com/android/providers/settings/SettingsHardening.java b/packages/SettingsProvider/src/com/android/providers/settings/SettingsHardening.java
-index 834f973..5a6148c 100644
+index 834f97317a397fee9491b0ed5a803d6e9a39008e..5a6148cce6c31badeeba0b5c8f1aa4d5b33197c0 100644
 --- a/packages/SettingsProvider/src/com/android/providers/settings/SettingsHardening.java
 +++ b/packages/SettingsProvider/src/com/android/providers/settings/SettingsHardening.java
 @@ -122,48 +122,32 @@ final class SettingsHardening {
@@ -85,10 +87,10 @@ index 834f973..5a6148c 100644
      }
  
 diff --git a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
-index eca7e9c..e657aa6 100644
+index e26222a2edb50e816958a1f91f32181ad5556243..6d136da2d8b5f03dfb71519436d09e0084d238e1 100644
 --- a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
 +++ b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
-@@ -104,7 +104,6 @@ import android.os.RemoteCallback;
+@@ -105,7 +105,6 @@ import android.os.RemoteCallback;
  import android.os.RemoteException;
  import android.os.SELinux;
  import android.os.ServiceManager;
@@ -96,7 +98,7 @@ index eca7e9c..e657aa6 100644
  import android.os.SystemConfigManager;
  import android.os.SystemProperties;
  import android.os.UserHandle;
-@@ -408,6 +407,18 @@ public class SettingsProvider extends ContentProvider {
+@@ -407,6 +406,18 @@ public class SettingsProvider extends ContentProvider {
       */
      private final Map<String, SettingsHardening.Announced> mAnnounced = new ConcurrentHashMap<>();
  
@@ -115,7 +117,7 @@ index eca7e9c..e657aa6 100644
      @GuardedBy("mLock")
      private RemoteCallback mConfigMonitorCallback;
  
-@@ -2628,11 +2639,14 @@ public class SettingsProvider extends ContentProvider {
+@@ -2665,11 +2676,15 @@ public class SettingsProvider extends ContentProvider {
          // ObliviOS (ADR-173): a change of a list setting is told to a package whose own entries
          // changed. The path is table and key.
          final List<String> path = uri.getPathSegments();
@@ -127,15 +129,16 @@ index eca7e9c..e657aa6 100644
 +        final String id = path.size() == 2 && "secure".equals(path.get(0))
 +                ? resolveOwningUserIdForSecureSetting(userId, path.get(1)) + "/" + path.get(1)
 +                : null;
-+        // A caller on another thread (the job scheduler) is answered from the latest change.
++        // A caller on another thread (the job scheduler) is answered from the latest change. On the sending thread a notice that
++        // is not about this list (a virtual device's) tells no entry, rather than the latest change of the default device.
 +        final Notice sending = mSending.get();
 +        final SettingsHardening.Announced list = id == null ? null
-+                : sending != null && id.equals(sending.list()) ? sending.change()
-+                        : mAnnounced.get(id);
++                : sending == null ? mAnnounced.get(id)
++                        : id.equals(sending.list()) ? sending.change() : null;
          try {
              final String[] packages = mPackageManager.getPackagesForUid(appUid);
              if (packages != null) {
-@@ -4535,13 +4549,15 @@ public class SettingsProvider extends ContentProvider {
+@@ -4605,13 +4620,15 @@ public class SettingsProvider extends ContentProvider {
              // Increment the generation first, so observers always see the new value
              mGenerationRegistry.incrementGeneration(key, name);
  
@@ -156,7 +159,7 @@ index eca7e9c..e657aa6 100644
              }
  
              if (isGlobalSettingsKey(key) || isConfigSettingsKey(key)) {
-@@ -4554,16 +4570,16 @@ public class SettingsProvider extends ContentProvider {
+@@ -4624,16 +4641,16 @@ public class SettingsProvider extends ContentProvider {
              } else {
                  final int userId = SettingsState.getUserIdFromKey(key);
                  final int deviceId = SettingsState.getDeviceIdFromKey(key);
@@ -178,7 +181,7 @@ index eca7e9c..e657aa6 100644
                              sSystemCloneFromParentOnDependency.keySet());
                  }
              }
-@@ -4598,8 +4614,8 @@ public class SettingsProvider extends ContentProvider {
+@@ -4668,8 +4685,8 @@ public class SettingsProvider extends ContentProvider {
              mHandler.obtainMessage(MyHandler.MSG_NOTIFY_DATA_CHANGED).sendToTarget();
          }
  
@@ -189,7 +192,7 @@ index eca7e9c..e657aa6 100644
              if (keysCloned.contains(name)) {
                  for (int profileId : mUserManager.getProfileIdsWithDisabled(userId)) {
                      // the notification for userId has already been sent.
-@@ -4608,7 +4624,7 @@ public class SettingsProvider extends ContentProvider {
+@@ -4678,7 +4695,7 @@ public class SettingsProvider extends ContentProvider {
                          // Increment the generation first, so observers always see the new value
                          mGenerationRegistry.incrementGeneration(key, name);
                          mHandler.obtainMessage(MyHandler.MSG_NOTIFY_URI_CHANGED,
@@ -198,7 +201,7 @@ index eca7e9c..e657aa6 100644
                      }
                  }
              }
-@@ -4618,13 +4634,13 @@ public class SettingsProvider extends ContentProvider {
+@@ -4688,13 +4705,13 @@ public class SettingsProvider extends ContentProvider {
              // Important: No need to update generation for each user as there
              // is a singleton generation entry for the global settings which
              // is already incremented be the caller.
@@ -214,7 +217,7 @@ index eca7e9c..e657aa6 100644
                  }
              }
          }
-@@ -4727,12 +4743,16 @@ public class SettingsProvider extends ContentProvider {
+@@ -4797,12 +4814,16 @@ public class SettingsProvider extends ContentProvider {
                  switch (msg.what) {
                      case MSG_NOTIFY_URI_CHANGED -> {
                          final int userId = msg.arg1;
@@ -232,6 +235,3 @@ index eca7e9c..e657aa6 100644
                          }
                          if (DEBUG) {
                              Slog.v(LOG_TAG, "Notifying for " + userId + ": " + uri);
--- 
-2.47.3
-

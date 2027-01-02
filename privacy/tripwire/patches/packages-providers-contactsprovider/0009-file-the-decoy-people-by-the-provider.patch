@@ -1,4 +1,4 @@
-From 4fd1ee5febb7e24d2309b626e109b73d103e4375 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 03:50:54 +0100
 Subject: [PATCH] tripwire: give the decoy rows the letters of the provider
@@ -21,15 +21,17 @@ languages is followed when initForDefaultLocale has set them.
 Failures: ContactLocaleUtils.getInstance makes its index on the first use, as
 for a real person; a throw fails the query and reads no real row.
 Tests: no provider run; check-contacts-decoy.py with a mutant, type-checked.
+
+Patch-File: privacy/tripwire/0009-file-the-decoy-people-by-the-provider
 ---
- src/com/android/providers/contacts/ContactsProvider2.java | 5 +++++
- 1 file changed, 5 insertions(+)
+ src/com/android/providers/contacts/ContactsProvider2.java | 4 ++++
+ 1 file changed, 4 insertions(+)
 
 diff --git a/src/com/android/providers/contacts/ContactsProvider2.java b/src/com/android/providers/contacts/ContactsProvider2.java
-index fd1d16d..b7e2b45 100644
+index ec8fa27a2f1eb5964e85135d14e1fceda19d465c..74375a19e126f9aa35093048d095367f3d39d008 100644
 --- a/src/com/android/providers/contacts/ContactsProvider2.java
 +++ b/src/com/android/providers/contacts/ContactsProvider2.java
-@@ -248,6 +248,7 @@ import java.util.concurrent.CountDownLatch;
+@@ -250,6 +250,7 @@ import java.util.concurrent.CountDownLatch;
  import java.util.concurrent.atomic.AtomicLong;
  import java.util.function.Supplier;
  import org.oblivios.tripwire.decoy.DecoyRoutes;
@@ -37,7 +39,7 @@ index fd1d16d..b7e2b45 100644
  import org.oblivios.tripwire.decoy.TripwireDecoy;
  
  /**
-@@ -6333,8 +6334,12 @@ public class ContactsProvider2 extends AbstractContactsProvider
+@@ -6694,8 +6695,11 @@ public class ContactsProvider2 extends AbstractContactsProvider
          if (caller == null) {
              return Optional.empty();
          }
@@ -45,11 +47,7 @@ index fd1d16d..b7e2b45 100644
 +        ContactLocaleUtils letters = ContactLocaleUtils.getInstance();
          Optional<SQLiteDatabase> decoy =
                  TripwireDecoy.forCaller(getContext(), TripwireDecoy.Kind.CONTACTS,
-+                new DecoyRows.Phonebook(letters::getBucketIndex, letters::getBucketLabel,
-+                        letters::getLabels),
++                new DecoyRows.Phonebook(letters::getBucketIndex, letters::getBucketLabel, letters),
                  Map.of("contacts", Arrays.asList(sContactsProjectionMap.getColumnNames()),
                          "raw_contacts", Arrays.asList(sRawContactsProjectionMap.getColumnNames()),
                          "data", Arrays.asList(sDataProjectionMap.getColumnNames()),
--- 
-2.47.3
-

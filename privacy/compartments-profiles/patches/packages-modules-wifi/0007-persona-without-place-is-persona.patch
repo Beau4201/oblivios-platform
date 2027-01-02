@@ -1,4 +1,4 @@
-From 96c770b9e163b7a06833481a034c889552616941 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Mon, 2 Nov 2026 13:40:04 +0100
 Subject: [PATCH] wifi: treat an app with a persona but no place as an app with
@@ -10,6 +10,8 @@ while its page said it had a persona. The file now lists such an app on a line "
 hasPersona(), which is true for both a place line and an n line. Review item P8 (rest).
 
 The seven checks of WifiPermissionsUtil and the three of WifiServiceImpl ask hasPersona().
+
+Patch-File: privacy/compartments-profiles/0007-persona-without-place-is-persona
 ---
  .../com/android/server/wifi/PersonaFile.java  | 68 ++++++++++++++++---
  .../android/server/wifi/PersonaReader.java    | 18 ++++-
@@ -18,7 +20,7 @@ The seven checks of WifiPermissionsUtil and the three of WifiServiceImpl ask has
  4 files changed, 85 insertions(+), 21 deletions(-)
 
 diff --git a/service/java/com/android/server/wifi/PersonaFile.java b/service/java/com/android/server/wifi/PersonaFile.java
-index 5dc191a..285110f 100644
+index 5dc191a5deb7e7c47da9348af5761ca64a7dc359..285110f217c90e2e5cc7254043e92345b221e19d 100644
 --- a/service/java/com/android/server/wifi/PersonaFile.java
 +++ b/service/java/com/android/server/wifi/PersonaFile.java
 @@ -3,8 +3,11 @@ package com.android.server.wifi;
@@ -168,7 +170,7 @@ index 5dc191a..285110f 100644
      }
  }
 diff --git a/service/java/com/android/server/wifi/PersonaReader.java b/service/java/com/android/server/wifi/PersonaReader.java
-index d5dd243..036d396 100644
+index d5dd2438bd77afcd591325ba784ed22ab3bb5a72..036d396aa2863f4432df443c01933a228898576d 100644
 --- a/service/java/com/android/server/wifi/PersonaReader.java
 +++ b/service/java/com/android/server/wifi/PersonaReader.java
 @@ -40,12 +40,27 @@ public final class PersonaReader {
@@ -209,10 +211,10 @@ index d5dd243..036d396 100644
  
      private PersonaFile load() {
 diff --git a/service/java/com/android/server/wifi/WifiServiceImpl.java b/service/java/com/android/server/wifi/WifiServiceImpl.java
-index 341d9bd..6574551 100644
+index b98644d95d0ead229578fa1fdda3f5bd6fc7eb25..ae13c87834219ae44d2e3337533298f8cec66e0c 100644
 --- a/service/java/com/android/server/wifi/WifiServiceImpl.java
 +++ b/service/java/com/android/server/wifi/WifiServiceImpl.java
-@@ -5425,7 +5425,7 @@ public class WifiServiceImpl extends IWifiManager.Stub {
+@@ -5633,7 +5633,7 @@ public class WifiServiceImpl extends IWifiManager.Stub {
                              + "(uid=" + uid + ")");
                  }
                  // ObliviOS (ADR-208): an app with a persona keeps the redaction, as an app without the permission does
@@ -221,7 +223,7 @@ index 341d9bd..6574551 100644
                      redactions &= ~NetworkCapabilities.REDACT_FOR_ACCESS_FINE_LOCATION;
                  }
              } catch (SecurityException ignored) {
-@@ -5474,7 +5474,7 @@ public class WifiServiceImpl extends IWifiManager.Stub {
+@@ -5780,7 +5780,7 @@ public class WifiServiceImpl extends IWifiManager.Stub {
              mWifiPermissionsUtil.enforceCanAccessScanResults(callingPackage, callingFeatureId,
                      uid, null);
              // ObliviOS (ADR-208): an app with a persona sees no access point of the real place
@@ -230,7 +232,7 @@ index 341d9bd..6574551 100644
                  return new ParceledListSlice<>(Collections.emptyList());
              }
              List<ScanResult> scanResults = mWifiThreadRunner.call(
-@@ -5562,7 +5562,7 @@ public class WifiServiceImpl extends IWifiManager.Stub {
+@@ -5872,7 +5872,7 @@ public class WifiServiceImpl extends IWifiManager.Stub {
              mWifiPermissionsUtil.enforceCanAccessScanResults(callingPackage, callingFeatureId,
                      uid, null);
              // ObliviOS (ADR-208): an app with a persona sees no access point of the real place
@@ -240,10 +242,10 @@ index 341d9bd..6574551 100644
              }
  
 diff --git a/service/java/com/android/server/wifi/util/WifiPermissionsUtil.java b/service/java/com/android/server/wifi/util/WifiPermissionsUtil.java
-index b833c83..c83c4d0 100644
+index d4d0ad010c7b102d83c5adebd400291cd487a986..2910a12542c0408a78282ba3bbc43ed7e8db95f1 100644
 --- a/service/java/com/android/server/wifi/util/WifiPermissionsUtil.java
 +++ b/service/java/com/android/server/wifi/util/WifiPermissionsUtil.java
-@@ -169,7 +169,7 @@ public class WifiPermissionsUtil {
+@@ -172,7 +172,7 @@ public class WifiPermissionsUtil {
       * @param uid The uid of the package
       */
      public void enforceLocationPermission(String pkgName, @Nullable String featureId, int uid) {
@@ -252,7 +254,7 @@ index b833c83..c83c4d0 100644
              throw new SecurityException("UID " + uid + " has a persona: no location access");
          }
          if (!checkCallersLocationPermission(pkgName, featureId,
-@@ -228,7 +228,7 @@ public class WifiPermissionsUtil {
+@@ -231,7 +231,7 @@ public class WifiPermissionsUtil {
          checkPackage(uid, packageName);
          // Compartments (D6): also an app that renounces location (neverForLocation) is refused; ranging, Aware and Wi-Fi Direct
          // would still give it distances to access points whose place it knows.
@@ -261,7 +263,7 @@ index b833c83..c83c4d0 100644
              throw new SecurityException("UID " + uid + " has a persona: no nearby Wi-Fi devices");
          }
          // Apps with NETWORK_SETTINGS, NETWORK_SETUP_WIZARD, NETWORK_MANAGED_PROVISIONING,
-@@ -471,7 +471,7 @@ public class WifiPermissionsUtil {
+@@ -476,7 +476,7 @@ public class WifiPermissionsUtil {
       */
      public void enforceFineLocationPermission(String pkgName, @Nullable String featureId,
              int uid) {
@@ -270,7 +272,7 @@ index b833c83..c83c4d0 100644
              throw new SecurityException("UID " + uid + " has a persona: no location access");
          }
          if (!checkCallersFineLocationPermission(pkgName, featureId, uid, false, false)) {
-@@ -522,7 +522,7 @@ public class WifiPermissionsUtil {
+@@ -527,7 +527,7 @@ public class WifiPermissionsUtil {
       */
      public void enforceCoarseLocationPermission(String pkgName, @Nullable String featureId,
              int uid) {
@@ -279,7 +281,7 @@ index b833c83..c83c4d0 100644
              throw new SecurityException("UID " + uid + " has a persona: no location access");
          }
          if (!checkCallersCoarseLocationPermission(pkgName, featureId,
-@@ -585,7 +585,7 @@ public class WifiPermissionsUtil {
+@@ -590,7 +590,7 @@ public class WifiPermissionsUtil {
              @Nullable String message)
              throws SecurityException {
          checkPackage(uid, pkgName);
@@ -288,7 +290,7 @@ index b833c83..c83c4d0 100644
              throw new SecurityException("UID " + uid + " has a persona: no location access");
          }
  
-@@ -667,7 +667,7 @@ public class WifiPermissionsUtil {
+@@ -672,7 +672,7 @@ public class WifiPermissionsUtil {
              @Nullable String featureId, int uid, boolean ignoreLocationSettings,
              boolean hideFromAppOps) throws SecurityException {
          checkPackage(uid, pkgName);
@@ -297,7 +299,7 @@ index b833c83..c83c4d0 100644
              throw new SecurityException("UID " + uid + " has a persona: no location access");
          }
  
-@@ -724,7 +724,7 @@ public class WifiPermissionsUtil {
+@@ -729,7 +729,7 @@ public class WifiPermissionsUtil {
              Log.e(TAG, "Package check exception - " + se);
              return false;
          }
@@ -306,6 +308,3 @@ index b833c83..c83c4d0 100644
              return false;
          }
  
--- 
-2.56.0
-

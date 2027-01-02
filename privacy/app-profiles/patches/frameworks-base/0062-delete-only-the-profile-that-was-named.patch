@@ -1,7 +1,7 @@
-From 12a851c0bc2bf7ad86f9e4852a4186c433093cd8 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 18:52:48 +0100
-Subject: [PATCH 1/5] app-profiles: delete only the profile that the uninstall
+Subject: [PATCH] app-profiles: delete only the profile that the uninstall
  question named (AP-AUD-43)
 
 The question "Delete profile" of the uninstall screen read the profile once and then uninstalled the app in the slot. When that profile
@@ -20,15 +20,17 @@ handleUninstallResult gets the same status as for every other failed start. Unin
 Same pattern: an uninstall outside a slot names an app and no profile.
 Test: questionDeletesOnlyTheProfileItNames, red on the code before it.
 Not landed, not built.
+
+Patch-File: privacy/app-profiles/0062-delete-only-the-profile-that-was-named
 ---
  .../packageinstaller/v2/model/UninstallRepository.kt  | 11 +++++++++--
  1 file changed, 9 insertions(+), 2 deletions(-)
 
 diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
-index 8e7ed7f..0020582 100644
+index b2be96e51a6e24c3d77d862cb5e8c2f1b9829922..f2e61add57a4ef9aba8c6c84905865db81857f16 100644
 --- a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
 +++ b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
-@@ -264,8 +264,7 @@ class UninstallRepository(private val context: Context) {
+@@ -263,8 +263,7 @@ class UninstallRepository(private val context: Context) {
          val isPlainUninstall = !uninstallFromAllUsers && callback == null
                  && (deleteFlags and PackageManager.DELETE_ARCHIVE) == 0
          val profile = if (isPlainUninstall) {
@@ -38,7 +40,7 @@ index 8e7ed7f..0020582 100644
          } else {
              null
          }
-@@ -292,6 +291,11 @@ class UninstallRepository(private val context: Context) {
+@@ -291,6 +290,11 @@ class UninstallRepository(private val context: Context) {
          )
      }
  
@@ -50,7 +52,7 @@ index 8e7ed7f..0020582 100644
      fun generateUninstallDetails(): UninstallStage {
          // ObliviOS (ADR-528): before the first context of the target user, which does not exist for an app slot.
          if (isAppSlot(uninstalledUser!!)) {
-@@ -968,6 +972,9 @@ class UninstallRepository(private val context: Context) {
+@@ -944,6 +948,9 @@ class UninstallRepository(private val context: Context) {
  
          try {
              if (appProfile != null) {
@@ -60,6 +62,3 @@ index 8e7ed7f..0020582 100644
                  // ObliviOS (ADR-532): what the call below does, without a context of the slot. The service takes the profile
                  // out of its list when the package is gone, and the slot with the last one.
                  AppGlobals.getPackageManager().packageInstaller.uninstall(
--- 
-2.47.3
-

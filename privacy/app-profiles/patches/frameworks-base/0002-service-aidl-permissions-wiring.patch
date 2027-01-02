@@ -1,9 +1,10 @@
-From 2bfb734de4c86de0634d58af076dd9a71449fd11 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Mon, 30 Nov 2026 03:07:19 +0100
 Subject: [PATCH] app-profiles: add AppProfilesService, AIDL, permissions and
  SystemServer wiring
 
+Patch-File: privacy/app-profiles/0002-service-aidl-permissions-wiring
 ---
  .../app/appprofiles/AppProfileInfo.aidl       |   7 +
  .../app/appprofiles/AppProfileInfo.java       |  68 ++
@@ -15,29 +16,23 @@ Subject: [PATCH] app-profiles: add AppProfilesService, AIDL, permissions and
  data/etc/com.android.launcher3.xml            |   2 +
  data/etc/com.android.settings.xml             |   2 +
  data/etc/com.android.systemui.xml             |   1 +
+ data/etc/privapp-permissions-platform.xml     |   1 +
+ packages/PackageInstaller/AndroidManifest.xml |   2 +
+ .../v2/model/UninstallRepository.kt           |  32 +
+ .../v2/model/UninstallStages.kt               |   4 +
+ .../packageinstaller/v2/ui/UninstallLaunch.kt |  16 +
  .../appprofiles/AppProfilesController.java    | 298 ++++++++
  .../appprofiles/AppProfilesInternal.java      |  21 +
- .../appprofiles/AppProfilesService.java       | 640 ++++++++++++++++++
- .../server/appprofiles/AppProfilesStore.java  | 554 +++++++++++++++
+ .../appprofiles/AppProfilesService.java       | 641 +++++++++++++++++
+ .../server/appprofiles/AppProfilesStore.java  | 556 +++++++++++++++
  .../server/appprofiles/SlotAllocator.java     |  83 +++
  .../java/com/android/server/SystemServer.java |   5 +
- .../AppProfilesControllerTest.java            | 361 ++++++++++
- 17 files changed, 2173 insertions(+)
- create mode 100644 core/java/android/app/appprofiles/AppProfileInfo.aidl
- create mode 100644 core/java/android/app/appprofiles/AppProfileInfo.java
- create mode 100644 core/java/android/app/appprofiles/IAppProfilesService.aidl
- create mode 100644 core/java/android/app/appprofiles/SlotInfo.aidl
- create mode 100644 core/java/android/app/appprofiles/SlotInfo.java
- create mode 100644 services/core/java/com/android/server/appprofiles/AppProfilesController.java
- create mode 100644 services/core/java/com/android/server/appprofiles/AppProfilesInternal.java
- create mode 100644 services/core/java/com/android/server/appprofiles/AppProfilesService.java
- create mode 100644 services/core/java/com/android/server/appprofiles/AppProfilesStore.java
- create mode 100644 services/core/java/com/android/server/appprofiles/SlotAllocator.java
- create mode 100644 services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
+ .../AppProfilesControllerTest.java            | 649 ++++++++++++++++++
+ 22 files changed, 2519 insertions(+)
 
 diff --git a/core/java/android/app/appprofiles/AppProfileInfo.aidl b/core/java/android/app/appprofiles/AppProfileInfo.aidl
 new file mode 100644
-index 000000000..28f00498c
+index 0000000000000000000000000000000000000000..28f00498ca98713ad20e3d8b906cc9603b5136b3
 --- /dev/null
 +++ b/core/java/android/app/appprofiles/AppProfileInfo.aidl
 @@ -0,0 +1,7 @@
@@ -50,7 +45,7 @@ index 000000000..28f00498c
 +parcelable AppProfileInfo;
 diff --git a/core/java/android/app/appprofiles/AppProfileInfo.java b/core/java/android/app/appprofiles/AppProfileInfo.java
 new file mode 100644
-index 000000000..8d48f3045
+index 0000000000000000000000000000000000000000..8d48f3045d20f3a97e054e030c2aebea377de84f
 --- /dev/null
 +++ b/core/java/android/app/appprofiles/AppProfileInfo.java
 @@ -0,0 +1,68 @@
@@ -124,7 +119,7 @@ index 000000000..8d48f3045
 +}
 diff --git a/core/java/android/app/appprofiles/IAppProfilesService.aidl b/core/java/android/app/appprofiles/IAppProfilesService.aidl
 new file mode 100644
-index 000000000..2487cdc93
+index 0000000000000000000000000000000000000000..2487cdc93021db24eb8541146027d9e0d9c52e3d
 --- /dev/null
 +++ b/core/java/android/app/appprofiles/IAppProfilesService.aidl
 @@ -0,0 +1,44 @@
@@ -174,7 +169,7 @@ index 000000000..2487cdc93
 +}
 diff --git a/core/java/android/app/appprofiles/SlotInfo.aidl b/core/java/android/app/appprofiles/SlotInfo.aidl
 new file mode 100644
-index 000000000..a4ca8973b
+index 0000000000000000000000000000000000000000..a4ca8973b159262ff93c3987e0fa9bb78ca3a3a2
 --- /dev/null
 +++ b/core/java/android/app/appprofiles/SlotInfo.aidl
 @@ -0,0 +1,7 @@
@@ -187,7 +182,7 @@ index 000000000..a4ca8973b
 +parcelable SlotInfo;
 diff --git a/core/java/android/app/appprofiles/SlotInfo.java b/core/java/android/app/appprofiles/SlotInfo.java
 new file mode 100644
-index 000000000..4c5210ccc
+index 0000000000000000000000000000000000000000..4c5210ccc14900b00d62bb48c0bc3cc25fde414a
 --- /dev/null
 +++ b/core/java/android/app/appprofiles/SlotInfo.java
 @@ -0,0 +1,59 @@
@@ -251,7 +246,7 @@ index 000000000..4c5210ccc
 +    };
 +}
 diff --git a/core/res/AndroidManifest.xml b/core/res/AndroidManifest.xml
-index b7defd35b..05e36ab4e 100644
+index b7defd35bc2e1f59c050af9473e0b6dd958256ed..75188ec0a92252e91cc25811286d25c881864d1c 100644
 --- a/core/res/AndroidManifest.xml
 +++ b/core/res/AndroidManifest.xml
 @@ -995,6 +995,22 @@
@@ -266,8 +261,8 @@ index b7defd35b..05e36ab4e 100644
 +        android:description="@string/permdesc_obliviosManageAppProfiles"
 +        android:protectionLevel="signature|privileged" />
 +
-+    <!-- Allows Settings, Launcher3, SystemUI, and the exit app in user 0 to read App Profiles
-+         labels, badges, and slot mappings (ADR-371).
++    <!-- Allows Settings, Launcher3, SystemUI, PackageInstaller, and the exit app in user 0 to read
++         App Profiles labels, badges, and slot mappings (ADR-371, ADR-528).
 +         @hide -->
 +    <permission android:name="org.oblivios.permission.READ_APP_PROFILES"
 +        android:label="@string/permlab_obliviosReadAppProfiles"
@@ -278,7 +273,7 @@ index b7defd35b..05e36ab4e 100644
          <p>This permission is only granted to system apps.
          <p>Protection level: signature|privileged
 diff --git a/core/res/res/values/strings.xml b/core/res/res/values/strings.xml
-index a2f8d9361..d867c7446 100644
+index a2f8d9361ab5108614efb724d726168dbd671924..d867c744647e0b49a2316dc3770e1d6711ec58f4 100644
 --- a/core/res/res/values/strings.xml
 +++ b/core/res/res/values/strings.xml
 @@ -1359,6 +1359,11 @@
@@ -294,7 +289,7 @@ index a2f8d9361..d867c7446 100644
      <!-- Description of an application permission. Only the ObliviOS exit app holds it.
       [CHAR LIMIT=NONE] -->
 diff --git a/data/etc/com.android.launcher3.xml b/data/etc/com.android.launcher3.xml
-index fba75b9b9..b82f59f28 100644
+index fba75b9b94f60fcf230c55de90c2f6399459a109..b82f59f2892cbc2bcd5bc59a3e36b5c5536456f9 100644
 --- a/data/etc/com.android.launcher3.xml
 +++ b/data/etc/com.android.launcher3.xml
 @@ -41,5 +41,7 @@
@@ -306,7 +301,7 @@ index fba75b9b9..b82f59f28 100644
      </privapp-permissions>
  </permissions>
 diff --git a/data/etc/com.android.settings.xml b/data/etc/com.android.settings.xml
-index 83ab16696..cdbeb37e8 100644
+index 83ab166962e47b633f2bcbe81aed5c410a703475..cdbeb37e8b01224c3f027cfd6e726e3dc93910aa 100644
 --- a/data/etc/com.android.settings.xml
 +++ b/data/etc/com.android.settings.xml
 @@ -76,5 +76,7 @@
@@ -318,7 +313,7 @@ index 83ab16696..cdbeb37e8 100644
      </privapp-permissions>
  </permissions>
 diff --git a/data/etc/com.android.systemui.xml b/data/etc/com.android.systemui.xml
-index 9b2a648ca..a80d00c38 100644
+index 9b2a648ca7a4d82b3bcd816a230e6cefd3557769..a80d00c38524c4f84be4974f7a82936a0454b5d9 100644
 --- a/data/etc/com.android.systemui.xml
 +++ b/data/etc/com.android.systemui.xml
 @@ -106,5 +106,6 @@
@@ -328,9 +323,146 @@ index 9b2a648ca..a80d00c38 100644
 +        <permission name="org.oblivios.permission.READ_APP_PROFILES"/>
      </privapp-permissions>
  </permissions>
+diff --git a/data/etc/privapp-permissions-platform.xml b/data/etc/privapp-permissions-platform.xml
+index 7874411d632004433ee086554d016ec605941d8c..757eeb2069cd1a51bf7f29aa165310211b1d4390 100644
+--- a/data/etc/privapp-permissions-platform.xml
++++ b/data/etc/privapp-permissions-platform.xml
+@@ -122,6 +122,7 @@ applications that come with the platform
+         <permission name="android.permission.READ_SYSTEM_GRAMMATICAL_GENDER"/>
+         <permission name="android.permission.RESOLVE_COMPONENT_FOR_UID"/>
+         <permission name="android.permission.GET_REGISTERED_APP_STORE_INFO"/>
++        <permission name="org.oblivios.permission.READ_APP_PROFILES"/>
+     </privapp-permissions>
+ 
+     <privapp-permissions package="com.android.phone">
+diff --git a/packages/PackageInstaller/AndroidManifest.xml b/packages/PackageInstaller/AndroidManifest.xml
+index 8ac3adfe4a2e8dc726dd650b96e2d8a5b5067ef3..0d6850ddcc2e83bdfe97282736fc8248ed3e4979 100644
+--- a/packages/PackageInstaller/AndroidManifest.xml
++++ b/packages/PackageInstaller/AndroidManifest.xml
+@@ -31,6 +31,8 @@
+     <uses-permission android:name="android.permission.GET_REGISTERED_APP_STORE_INFO" />
+     <uses-permission android:name="android.permission.MANAGE_ENHANCED_CONFIRMATION_STATES" />
+     <uses-permission android:name="android.permission.ALLOW_TEMPORARY_INSTALL_UNKNOWN_SOURCES" />
++    <!-- ObliviOS (ADR-528): finds the App Profile to delete when the target of an uninstall is an app slot. -->
++    <uses-permission android:name="org.oblivios.permission.READ_APP_PROFILES" />
+ 
+     <application android:name=".PackageInstallerApplication"
+             android:label="@string/app_name"
+diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
+index ec994b3847ef1233b2710e1e72acd7c1a082cb4d..fe2ad7da965df12deff9598f31f9f3ac78171ee5 100644
+--- a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
++++ b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
+@@ -24,6 +24,7 @@ import android.app.NotificationChannel
+ import android.app.NotificationManager
+ import android.app.PendingIntent
+ import android.app.admin.DevicePolicyManager
++import android.app.appprofiles.IAppProfilesService
+ import android.app.usage.StorageStatsManager
+ import android.content.ComponentName
+ import android.content.Context
+@@ -39,6 +40,7 @@ import android.graphics.drawable.Icon
+ import android.os.Build
+ import android.os.Bundle
+ import android.os.Process
++import android.os.ServiceManager
+ import android.os.UserHandle
+ import android.os.UserManager
+ import android.provider.Settings
+@@ -219,7 +221,37 @@ class UninstallRepository(private val context: Context) {
+         deleteFlags = archive or keepData
+     }
+ 
++    /**
++     * ObliviOS (ADR-528): an app slot does not hold this installer, so the dialog cannot act there. Settings asks about the
++     * profile by its name and deletes it. What that question does not cover is refused: an archive keeps the data that it
++     * erases, "all users" is more than one profile, a callback gets no answer from it, and an app of the slot without a
++     * profile (Google Play) has none to delete.
++     */
++    private fun uninstallFromAppSlot(): UninstallStage {
++        val isPlainUninstall = !uninstallFromAllUsers && callback == null
++                && (deleteFlags and PackageManager.DELETE_ARCHIVE) == 0
++        val profile = if (isPlainUninstall) {
++            IAppProfilesService.Stub.asInterface(ServiceManager.getService("oblivios_app_profiles"))
++                ?.getProfile(targetPackageName, uninstalledUser!!.identifier)
++        } else {
++            null
++        }
++        if (profile == null) {
++            Log.e(LOG_TAG, "No App Profile to delete for $targetPackageName in $uninstalledUser")
++            return UninstallAborted(
++                UninstallAborted.ABORT_REASON_USER_NOT_ALLOWED,
++                getAppSnippet(context, targetAppInfo!!)
++            )
++        }
++        return UninstallAppProfile(profile.profileId)
++    }
++
+     fun generateUninstallDetails(): UninstallStage {
++        // ObliviOS (ADR-528): before the first context of the target user, which does not exist for an app slot.
++        if (isAppSlot(uninstalledUser!!)) {
++            return uninstallFromAppSlot()
++        }
++
+         var messageResId: Int? = null
+         var dialogTitleResId = R.string.title_uninstall
+         var positiveButtonResId = R.string.button_uninstall
+diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallStages.kt b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallStages.kt
+index c2b2908c1051971c7427e1e54cf76fcca1a58bb4..76e6a42bc799b7762d94d3b0138f42ec9b08e089 100644
+--- a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallStages.kt
++++ b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallStages.kt
+@@ -33,11 +33,15 @@ sealed class UninstallStage(val stageCode: Int) {
+         const val STAGE_USER_ACTION_REQUIRED = 2
+         const val STAGE_SUCCESS = 3
+         const val STAGE_FAILED = 4
++        const val STAGE_APP_PROFILE = 5
+     }
+ }
+ 
+ class UninstallReady : UninstallStage(STAGE_READY)
+ 
++/** ObliviOS (ADR-528): the target is the App Profile [profileId], which Settings asks about and deletes. */
++data class UninstallAppProfile(val profileId: Long) : UninstallStage(STAGE_APP_PROFILE)
++
+ data class UninstallUserActionRequired(
+     val titleResId: Int,
+     val messageResId: Int? = null,
+diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/v2/ui/UninstallLaunch.kt b/packages/PackageInstaller/src/com/android/packageinstaller/v2/ui/UninstallLaunch.kt
+index 7bb46b9bd6031270bd4d73b36cba3ca4d04818b3..cbfaa1855d2f5aa4599a32d100864eb5038f278e 100644
+--- a/packages/PackageInstaller/src/com/android/packageinstaller/v2/ui/UninstallLaunch.kt
++++ b/packages/PackageInstaller/src/com/android/packageinstaller/v2/ui/UninstallLaunch.kt
+@@ -35,6 +35,7 @@ import com.android.packageinstaller.R
+ import com.android.packageinstaller.v2.model.PackageUtil
+ import com.android.packageinstaller.v2.model.PackageUtil.localLogv
+ import com.android.packageinstaller.v2.model.UninstallAborted
++import com.android.packageinstaller.v2.model.UninstallAppProfile
+ import com.android.packageinstaller.v2.model.UninstallFailed
+ import com.android.packageinstaller.v2.model.UninstallRepository
+ import com.android.packageinstaller.v2.model.UninstallStage
+@@ -145,6 +146,21 @@ class UninstallLaunch : FragmentActivity(), UninstallActionListener {
+                 setResult(success.activityResultCode, success.resultIntent, true)
+             }
+ 
++            UninstallStage.STAGE_APP_PROFILE -> {
++                // ObliviOS (ADR-528): "Delete profile" of Settings asks and deletes; its result goes to our caller.
++                val profile = uninstallStage as UninstallAppProfile
++                startActivity(
++                    Intent()
++                        .setClassName(
++                            "com.android.settings",
++                            "com.android.settings.appprofiles.DeleteAppProfileActivity"
++                        )
++                        .putExtra("org.oblivios.extra.PROFILE_ID", profile.profileId)
++                        .addFlags(Intent.FLAG_ACTIVITY_FORWARD_RESULT)
++                )
++                finish()
++            }
++
+             else -> {
+                 Log.e(LOG_TAG, "Invalid stage: " + uninstallStage.stageCode)
+                 showDialogInner(null)
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
 new file mode 100644
-index 000000000..c7fa39d7c
+index 0000000000000000000000000000000000000000..c7fa39d7c98103f4b25d37f86454f6c3da36e348
 --- /dev/null
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
 @@ -0,0 +1,298 @@
@@ -634,7 +766,7 @@ index 000000000..c7fa39d7c
 +}
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesInternal.java b/services/core/java/com/android/server/appprofiles/AppProfilesInternal.java
 new file mode 100644
-index 000000000..02fef2ecd
+index 0000000000000000000000000000000000000000..02fef2ecd5afa89bec5257e428c209629c8395c5
 --- /dev/null
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesInternal.java
 @@ -0,0 +1,21 @@
@@ -661,10 +793,10 @@ index 000000000..02fef2ecd
 +}
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 new file mode 100644
-index 000000000..b2430fd93
+index 0000000000000000000000000000000000000000..a92d9627209476964dcc1f67e79c63f17bf98ff1
 --- /dev/null
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
-@@ -0,0 +1,640 @@
+@@ -0,0 +1,641 @@
 +// SPDX-License-Identifier: Apache-2.0
 +package com.android.server.appprofiles;
 +
@@ -1271,6 +1403,7 @@ index 000000000..b2430fd93
 +                    }
 +                } catch (RemoteException e) {
 +                    Slog.w(TAG, "Failed to list packages for slot " + info.id, e);
++                    continue; // AP-REV-18: left out of the map, so the store keeps the profiles of this slot
 +                }
 +                out.put(info.id, pkgs);
 +            }
@@ -1307,10 +1440,10 @@ index 000000000..b2430fd93
 +}
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesStore.java b/services/core/java/com/android/server/appprofiles/AppProfilesStore.java
 new file mode 100644
-index 000000000..abc45e2a9
+index 0000000000000000000000000000000000000000..5d65b2cd1c432b0c46e1838e0b0de06e1760c4b4
 --- /dev/null
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesStore.java
-@@ -0,0 +1,554 @@
+@@ -0,0 +1,556 @@
 +// SPDX-License-Identifier: Apache-2.0
 +package com.android.server.appprofiles;
 +
@@ -1809,7 +1942,9 @@ index 000000000..abc45e2a9
 +            Set<String> pkgs = installedThirdPartyBySlot != null
 +                    ? installedThirdPartyBySlot.get(rec.slotUserId)
 +                    : null;
-+            if (pkgs == null || !pkgs.contains(rec.packageName)) {
++            // ObliviOS (AP-REV-18): a slot that is missing from the map could not be listed: unknown, not empty. Its
++            // profiles stay, or an empty slot would be removed with its data.
++            if (pkgs != null && !pkgs.contains(rec.packageName)) {
 +                continue;
 +            }
 +            result = result.withProfile(rec);
@@ -1867,7 +2002,7 @@ index 000000000..abc45e2a9
 +}
 diff --git a/services/core/java/com/android/server/appprofiles/SlotAllocator.java b/services/core/java/com/android/server/appprofiles/SlotAllocator.java
 new file mode 100644
-index 000000000..b2c2ea6c0
+index 0000000000000000000000000000000000000000..b2c2ea6c0ad012c57a3bdf8d1fa4d4cdd99b9f6f
 --- /dev/null
 +++ b/services/core/java/com/android/server/appprofiles/SlotAllocator.java
 @@ -0,0 +1,83 @@
@@ -1955,7 +2090,7 @@ index 000000000..b2c2ea6c0
 +    }
 +}
 diff --git a/services/java/com/android/server/SystemServer.java b/services/java/com/android/server/SystemServer.java
-index 2d6ca14ac..611736aa9 100644
+index 2d6ca14acc857b371d103a75b3bfcbb4af6027be..611736aa9094249827855517ba9a406b75d6b24b 100644
 --- a/services/java/com/android/server/SystemServer.java
 +++ b/services/java/com/android/server/SystemServer.java
 @@ -158,6 +158,7 @@ import com.android.server.clipboard.ClipboardService;
@@ -1979,10 +2114,10 @@ index 2d6ca14ac..611736aa9 100644
              t.traceEnd();
 diff --git a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
 new file mode 100644
-index 000000000..f4472171d
+index 0000000000000000000000000000000000000000..53fd3e5d7dd8aff8d71b616a521a815c15afbf9b
 --- /dev/null
 +++ b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
-@@ -0,0 +1,361 @@
+@@ -0,0 +1,649 @@
 +// SPDX-License-Identifier: Apache-2.0
 +package com.android.server.appprofiles;
 +
@@ -1998,6 +2133,12 @@ index 000000000..f4472171d
 +import java.util.List;
 +import java.util.Map;
 +import java.util.Set;
++import java.util.concurrent.CountDownLatch;
++import java.util.concurrent.ExecutorService;
++import java.util.concurrent.Executors;
++import java.util.concurrent.Future;
++import java.util.concurrent.TimeUnit;
++import java.util.concurrent.TimeoutException;
 +
 +/** Host unit tests for {@link AppProfilesController}. */
 +public final class AppProfilesControllerTest {
@@ -2027,14 +2168,26 @@ index 000000000..f4472171d
 +    private static final class FakePorts implements Ports {
 +        final Set<String> user0Installed = new HashSet<>();
 +        final Set<String> platformSigned = new HashSet<>();
++        final Set<String> systemOrGms = new HashSet<>();
 +        final Map<Integer, Boolean> liveSlots = new LinkedHashMap<>();
 +        final Map<Integer, Set<String>> slotApps = new LinkedHashMap<>();
 +        final List<String> events = new ArrayList<>();
++        final List<String> createdSlotNames = new ArrayList<>();
++        final Set<Integer> unlistedSlots = new HashSet<>();
 +        boolean gmsInUser0 = false;
 +        boolean failSlotCreate = false;
 +        boolean failSlotStart = false;
++        boolean failSlotRemove = false;
 +        boolean failInstall = false;
++        boolean failUninstall = false;
 +        boolean failGmsInstall = false;
++        boolean failGmsUninstall = false;
++        boolean failStoragePolicy = false;
++        boolean failContactsPolicy = false;
++        boolean failCompartmentsPolicy = false;
++        boolean failPersist = false;
++        volatile CountDownLatch uninstallEntered;
++        volatile CountDownLatch uninstallRelease;
 +        int nextSlotId = 11;
 +        long nextId = 100L;
 +        long clock = 10_000L;
@@ -2043,6 +2196,7 @@ index 000000000..f4472171d
 +
 +        @Override public boolean isInstalledInUser0(String pkg) { return user0Installed.contains(pkg); }
 +        @Override public boolean isPlatformSigned(String pkg) { return platformSigned.contains(pkg); }
++        @Override public boolean isSystemOrGmsPackage(String pkg) { return systemOrGms.contains(pkg); }
 +        @Override public boolean isGmsInstalledInUser0() { return gmsInUser0; }
 +
 +        @Override public int createAppSlotUser(String name) {
@@ -2050,6 +2204,7 @@ index 000000000..f4472171d
 +            int id = nextSlotId++;
 +            liveSlots.put(id, false);
 +            slotApps.put(id, new HashSet<>());
++            createdSlotNames.add(name);
 +            events.add("createSlot:" + id);
 +            return id;
 +        }
@@ -2060,9 +2215,10 @@ index 000000000..f4472171d
 +        }
 +
 +        @Override public boolean stopAndRemoveSlotUser(int slotUserId) {
++            events.add("removeSlot:" + slotUserId);
++            if (failSlotRemove) return false;
 +            liveSlots.remove(slotUserId);
 +            slotApps.remove(slotUserId);
-+            events.add("removeSlot:" + slotUserId);
 +            return true;
 +        }
 +
@@ -2075,6 +2231,15 @@ index 000000000..f4472171d
 +
 +        @Override public boolean uninstallPackageFromSlot(String pkg, int slotUserId) {
 +            events.add("uninstall:" + pkg + "@" + slotUserId);
++            if (uninstallRelease != null) {
++                uninstallEntered.countDown();
++                try {
++                    uninstallRelease.await(30, TimeUnit.SECONDS);
++                } catch (InterruptedException e) {
++                    Thread.currentThread().interrupt();
++                }
++            }
++            if (failUninstall) return false;
 +            Set<String> s = slotApps.get(slotUserId);
 +            if (s != null) s.remove(pkg);
 +            return true;
@@ -2089,32 +2254,40 @@ index 000000000..f4472171d
 +
 +        @Override public boolean uninstallGmsFromSlot(int slotUserId) {
 +            events.add("uninstallGms:" + slotUserId);
++            if (failGmsUninstall) return false;
 +            liveSlots.put(slotUserId, false);
 +            return true;
 +        }
 +
 +        @Override public void applyInitialStoragePolicy(String pkg, int slotUserId, boolean sharedFiles) {
 +            events.add("storage:" + pkg + "@" + slotUserId + ":" + sharedFiles);
++            if (failStoragePolicy) throw new IllegalStateException("storage policy failed");
 +        }
 +
-+        @Override public void applyInitialContactsPolicy(String pkg, int slotUserId, boolean allowContacts) {
-+            events.add("contacts:" + pkg + "@" + slotUserId + ":" + allowContacts);
++        @Override public void applyInitialContactsPolicy(String pkg, int slotUserId) {
++            events.add("contacts:" + pkg + "@" + slotUserId);
++            if (failContactsPolicy) throw new IllegalStateException("contacts policy failed");
 +        }
 +
 +        @Override public void applyInitialCompartmentsPolicy(String pkg, int slotUserId, int compartmentsProfile) {
 +            events.add("compartments:" + pkg + "@" + slotUserId + ":" + compartmentsProfile);
++            if (failCompartmentsPolicy) throw new IllegalStateException("compartments policy failed");
 +        }
 +
 +        @Override public void removeCompartmentsPolicy(String pkg, int slotUserId) {
 +            events.add("removeCompartments:" + pkg + "@" + slotUserId);
 +        }
 +
-+        @Override public void persistStore(byte[] encoded) { persisted = encoded.clone(); }
++        @Override public void persistStore(byte[] encoded) {
++            if (failPersist) throw new IllegalStateException("persist failed");
++            persisted = encoded.clone();
++        }
 +        @Override public byte[] loadStore() { return persisted; }
 +        @Override public Map<Integer, Boolean> listLiveSlotsGms() { return new LinkedHashMap<>(liveSlots); }
 +        @Override public Map<Integer, Set<String>> listInstalledThirdPartyBySlot() {
 +            Map<Integer, Set<String>> copy = new LinkedHashMap<>();
 +            for (Map.Entry<Integer, Set<String>> e : slotApps.entrySet()) {
++                if (unlistedSlots.contains(e.getKey())) continue;
 +                copy.put(e.getKey(), new HashSet<>(e.getValue()));
 +            }
 +            return copy;
@@ -2241,10 +2414,10 @@ index 000000000..f4472171d
 +        AppProfileRecord sig = ctrl.createProfile(0, "org.signal", "Work", (byte) 3, (byte) 5, false, true, true, 2);
 +        check(wa.slotUserId == 11 && sig.slotUserId == 11, "both share slot 11");
 +        check(ports.events.contains("storage:com.whatsapp@11:false"), "storage default applied");
-+        check(ports.events.contains("contacts:com.whatsapp@11:false"), "contacts default applied");
++        check(ports.events.contains("contacts:com.whatsapp@11"), "contacts default applied");
 +        check(ports.events.contains("compartments:com.whatsapp@11:1"), "compartments default applied");
 +        check(ports.events.contains("storage:org.signal@11:true"), "sharedFiles true applied");
-+        check(ports.events.contains("contacts:org.signal@11:true"), "allowContacts true applied");
++        check(ports.events.contains("contacts:org.signal@11"), "the same empty scopes when allowContacts is true");
 +        check(ports.events.contains("compartments:org.signal@11:2"), "compartments isolated applied");
 +
 +        // Delete 1 of 2 profiles -> slot 11 stays intact.
@@ -2328,22 +2501,269 @@ index 000000000..f4472171d
 +        p2.user0Installed.add("com.whatsapp");
 +        AppProfilesController c2 = new AppProfilesController(p2);
 +        c2.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, false, false, 1);
++        p2.events.clear();
 +        checkThrows(IllegalArgumentException.class,
 +                () -> c2.createProfile(0, "com.whatsapp", "work", (byte) 0, (byte) 0, false, false, false, 1),
 +                "duplicate label rejected early");
-+        check(p2.liveSlots.size() == 1, "no second slot created on duplicate label");
++        check(p2.liveSlots.size() == 1 && p2.events.isEmpty(), "no second slot created on duplicate label");
 +    }
 +
-+    public static void main(String[] args) {
++    private static void startSlotsStartsEverySlotAfterBoot() {
++        FakePorts ports = new FakePorts();
++        ports.user0Installed.add("com.whatsapp");
++        AppProfilesController ctrl = new AppProfilesController(ports);
++        ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, false, false, 1);
++        ctrl.createProfile(0, "com.whatsapp", "Second", (byte) 0, (byte) 0, false, false, false, 1);
++
++        AppProfilesController afterBoot = new AppProfilesController(ports);
++        ports.events.clear();
++        afterBoot.reconcileOnBoot();
++        check(ports.events.isEmpty(), "reconcile starts no slot: user 0 is still locked");
++        afterBoot.startSlots();
++        check(ports.events.equals(java.util.List.of("startSlot:11", "startSlot:12")), "every slot started");
++
++        ports.failSlotStart = true;
++        ports.events.clear();
++        afterBoot.startSlots();
++        check(ports.events.equals(java.util.List.of("startSlot:11", "startSlot:12")),
++                "a slot that does not start does not stop the others");
++        check(ports.liveSlots.size() == 2, "a slot that does not start is kept");
++    }
++
++    /**
++     * AP-REV-13: the package manager is waited on inside deleteProfile, which holds the write monitor. Every read
++     * (the notification path, the Duress quiescing, Settings) must still answer while that wait lasts.
++     */
++    private static void readsDoNotWaitForAWrite() throws Exception {
++        FakePorts ports = new FakePorts();
++        ports.user0Installed.add("com.whatsapp");
++        AppProfilesController ctrl = new AppProfilesController(ports);
++        AppProfileRecord wa = ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, false, false, 1);
++
++        ports.uninstallEntered = new CountDownLatch(1);
++        ports.uninstallRelease = new CountDownLatch(1);
++        ExecutorService pool = Executors.newFixedThreadPool(2);
++        try {
++            Future<?> delete = pool.submit(() -> ctrl.deleteProfile(0, wa.profileId));
++            check(ports.uninstallEntered.await(5, TimeUnit.SECONDS), "delete is inside the package manager wait");
++            Future<Boolean> reads = pool.submit(() -> {
++                return ctrl.getProfileInternal("com.whatsapp", 11) != null
++                        && ctrl.isAppSlotUser(11)
++                        && ctrl.getActiveSlotUserIds().length == 1
++                        && ctrl.listProfiles(0).size() == 1
++                        && ctrl.listProfilesForPackage(0, "com.whatsapp").size() == 1
++                        && ctrl.getProfile(0, "com.whatsapp", 11) != null
++                        && ctrl.listSlots(0).size() == 1;
++            });
++            Boolean answered = null;
++            try {
++                answered = reads.get(2, TimeUnit.SECONDS);
++            } catch (TimeoutException e) {
++                // fall through: the reads waited for the write
++            }
++            check(answered != null, "reads answer while a delete waits for the package manager");
++            check(Boolean.TRUE.equals(answered), "reads show the profile until the delete has finished");
++            ports.uninstallRelease.countDown();
++            delete.get(5, TimeUnit.SECONDS);
++            check(ctrl.listProfiles(0).isEmpty() && !ctrl.isAppSlotUser(11), "delete finished after the release");
++        } finally {
++            ports.uninstallRelease.countDown();
++            pool.shutdownNow();
++        }
++    }
++
++    /** AP-REV-18: a slot whose packages could not be listed at boot is kept with its profiles, and not removed as empty. */
++    private static void bootKeepsASlotThatCouldNotBeListed() {
++        FakePorts ports = new FakePorts();
++        ports.user0Installed.add("com.whatsapp");
++        new AppProfilesController(ports).createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, false, false, 1);
++        ports.unlistedSlots.add(11);
++        ports.events.clear();
++        AppProfilesController afterBoot = new AppProfilesController(ports);
++        afterBoot.reconcileOnBoot();
++        check(!ports.events.contains("removeSlot:11") && ports.liveSlots.containsKey(11),
++                "a slot that could not be listed is not removed at boot");
++        check(afterBoot.getProfile(0, "com.whatsapp", 11) != null, "its profile is kept");
++    }
++
++    public static void main(String[] args) throws Exception {
++        bootKeepsASlotThatCouldNotBeListed();
++        readsDoNotWaitForAWrite();
++        startSlotsStartsEverySlotAfterBoot();
 +        rejectsNonSystemCaller();
 +        rejectsPlatformSignedAndUninstalledPackage();
 +        rollsBackSlotWhenInstallFails();
 +        removesEmptySlotOnLastProfileDelete();
 +        setSlotGmsEnabledFailsWhenUser0LacksGms();
 +        metadataUpdateAndBootReconcile();
++        auditFixesCoreBehavior();
 +        System.out.println("AppProfilesControllerTest: " + passed + " checks passed");
 +    }
++
++    private static void auditFixesCoreBehavior() {
++        // AP-08: rejects non-platform-signed system and Sandboxed Google Play packages.
++        {
++            FakePorts ports = new FakePorts();
++            ports.user0Installed.add("com.android.vending");
++            ports.systemOrGms.add("com.android.vending");
++            AppProfilesController ctrl = new AppProfilesController(ports);
++            checkThrows(IllegalArgumentException.class,
++                    () -> ctrl.createProfile(0, "com.android.vending", "Work", (byte) 0, (byte) 0, false, false, false, 1),
++                    "rejects system/GMS package");
++            check(ports.liveSlots.isEmpty(), "no slot created for system/GMS package");
++        }
++
++        // AP-10: rollback on policy failure (new slot and reused slot) and on persist failure.
++        {
++            FakePorts ports = new FakePorts();
++            ports.user0Installed.add("com.whatsapp");
++            ports.failStoragePolicy = true;
++            AppProfilesController ctrl = new AppProfilesController(ports);
++            checkThrows(IllegalStateException.class,
++                    () -> ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, false, false, 1),
++                    "storage policy failure propagates");
++            check(ports.events.contains("removeCompartments:com.whatsapp@11"), "rollback clears compartments");
++            check(ports.events.contains("uninstall:com.whatsapp@11"), "rollback uninstalls package");
++            check(ports.events.contains("removeSlot:11"), "rollback removes newly created slot");
++            check(ctrl.listProfiles(0).isEmpty() && ctrl.listSlots(0).isEmpty(), "store unchanged on policy rollback");
++        }
++        {
++            FakePorts ports = new FakePorts();
++            ports.user0Installed.add("com.whatsapp");
++            ports.user0Installed.add("org.signal");
++            AppProfilesController ctrl = new AppProfilesController(ports);
++            ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, false, false, 1);
++            ports.failPersist = true;
++            checkThrows(IllegalStateException.class,
++                    () -> ctrl.createProfile(0, "org.signal", "Work", (byte) 0, (byte) 0, false, false, false, 1),
++                    "persist failure propagates on reused slot");
++            check(ports.events.contains("uninstall:org.signal@11"), "reused slot rollback uninstalls failed pkg");
++            check(!ports.events.contains("removeSlot:11"), "reused slot NOT removed on rollback");
++            check(ctrl.listProfiles(0).size() == 1, "mStore unchanged when persist fails");
++
++            // updateProfileMetadata and setSlotGmsEnabled also leave mStore intact if persist fails.
++            long waId = ctrl.listProfiles(0).get(0).profileId;
++            checkThrows(IllegalStateException.class,
++                    () -> ctrl.updateProfileMetadata(0, waId, "Office", (byte) 1, (byte) 1),
++                    "updateProfileMetadata persist failure propagates");
++            check(ctrl.getProfile(0, "com.whatsapp", 11).label.equals("Work"), "label unchanged on persist failure");
++
++            ports.gmsInUser0 = true;
++            checkThrows(IllegalStateException.class,
++                    () -> ctrl.setSlotGmsEnabled(0, 11, true),
++                    "setSlotGmsEnabled persist failure propagates");
++            check(!ctrl.listSlots(0).get(0).gmsEnabled, "gmsEnabled unchanged on persist failure");
++        }
++
++        // AP-10: MAX_PROFILES checked upfront before creating/reusing any slot.
++        {
++            FakePorts ports = new FakePorts();
++            AppProfilesController ctrl = new AppProfilesController(ports);
++            for (int i = 0; i < AppProfilesStore.MAX_PROFILES; i++) {
++                String pkg = "com.app" + i + ".pkg";
++                ports.user0Installed.add(pkg);
++                ctrl.createProfile(0, pkg, "Work", (byte) 0, (byte) 0, false, false, false, 1);
++            }
++            ports.user0Installed.add("com.overflow.pkg");
++            ports.events.clear();
++            ServiceException ex = null;
++            try {
++                ctrl.createProfile(0, "com.overflow.pkg", "Work", (byte) 0, (byte) 0, false, false, false, 1);
++            } catch (ServiceException e) {
++                ex = e;
++            }
++            check(ex != null && ex.errorCode == AppProfilesController.ERROR_PROFILES_FULL, "MAX_PROFILES error code");
++            check(ports.events.isEmpty(), "no install/slot side effects when MAX_PROFILES reached");
++        }
++
++        // AP-10: setSlotGmsEnabled(false) returns error and keeps gmsEnabled=true when uninstallGmsFromSlot fails.
++        {
++            FakePorts ports = new FakePorts();
++            ports.user0Installed.add("com.whatsapp");
++            ports.gmsInUser0 = true;
++            AppProfilesController ctrl = new AppProfilesController(ports);
++            ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, true, false, false, 1);
++            ports.failGmsUninstall = true;
++            int rc = ctrl.setSlotGmsEnabled(0, 11, false);
++            check(rc == AppProfilesController.ERROR_GMS_UNINSTALL_FAILED, "gms uninstall fail returns error");
++            check(ctrl.listSlots(0).get(0).gmsEnabled, "gmsEnabled stays true when uninstall fails");
++        }
++
++        // AP-07: deleteProfile checks uninstallPackageFromSlot and stopAndRemoveSlotUser; onPackageRemovedFromSlot syncs.
++        {
++            FakePorts ports = new FakePorts();
++            ports.user0Installed.add("com.whatsapp");
++            AppProfilesController ctrl = new AppProfilesController(ports);
++            AppProfileRecord wa = ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, false, false, 1);
++            ports.failUninstall = true;
++            ServiceException ex = null;
++            try {
++                ctrl.deleteProfile(0, wa.profileId);
++            } catch (ServiceException e) {
++                ex = e;
++            }
++            check(ex != null && ex.errorCode == AppProfilesController.ERROR_UNINSTALL_FAILED, "delete fail error code");
++            check(ctrl.listProfiles(0).size() == 1 && ctrl.isAppSlotUser(11), "profile kept when uninstall fails");
++
++            ports.failUninstall = false;
++            ports.failSlotRemove = true;
++            ctrl.deleteProfile(0, wa.profileId);
++            check(ctrl.listProfiles(0).isEmpty(), "profile removed after uninstall succeeds");
++            check(ctrl.isAppSlotUser(11), "slot kept in store when stopAndRemoveSlotUser fails");
++        }
++        {
++            FakePorts ports = new FakePorts();
++            ports.user0Installed.add("com.whatsapp");
++            ports.user0Installed.add("org.signal");
++            AppProfilesController ctrl = new AppProfilesController(ports);
++            ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, false, false, 1);
++            ctrl.createProfile(0, "org.signal", "Work", (byte) 0, (byte) 0, false, false, false, 1);
++            check(!ctrl.onPackageRemovedFromSlot(11, "com.unknown.pkg"), "unknown pkg returns false");
++            check(!ctrl.onPackageRemovedFromSlot(0, "com.whatsapp"), "slot 0 returns false");
++            check(ctrl.onPackageRemovedFromSlot(11, "com.whatsapp"), "external uninstall synced");
++            check(ports.events.contains("removeCompartments:com.whatsapp@11"), "external uninstall clears compartments");
++            check(ctrl.isAppSlotUser(11) && ctrl.listProfiles(0).size() == 1, "slot stays alive with remaining app");
++            check(ctrl.onPackageRemovedFromSlot(11, "org.signal"), "last external uninstall removes slot");
++            check(!ctrl.isAppSlotUser(11) && ctrl.listProfiles(0).isEmpty(), "empty slot removed on external uninstall");
++        }
++
++        // AP-18: REUSE slot calls startAndUnlockSlotUser before install; failure does not remove reused slot.
++        {
++            FakePorts ports = new FakePorts();
++            ports.user0Installed.add("com.whatsapp");
++            ports.user0Installed.add("org.signal");
++            AppProfilesController ctrl = new AppProfilesController(ports);
++            ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, false, false, 1);
++            ports.events.clear();
++            ctrl.createProfile(0, "org.signal", "Work", (byte) 0, (byte) 0, false, false, false, 1);
++            check(ports.events.indexOf("startSlot:11") >= 0
++                    && ports.events.indexOf("startSlot:11") < ports.events.indexOf("install:org.signal@11"),
++                    "REUSE starts slot before install");
++
++            ports.user0Installed.add("org.telegram.messenger");
++            ports.failSlotStart = true;
++            ports.events.clear();
++            ServiceException ex = null;
++            try {
++                ctrl.createProfile(0, "org.telegram.messenger", "Work", (byte) 0, (byte) 0, false, false, false, 1);
++            } catch (ServiceException e) {
++                ex = e;
++            }
++            check(ex != null && ex.errorCode == AppProfilesController.ERROR_SLOT_CREATE_FAILED, "REUSE start fail code");
++            check(!ports.events.contains("removeSlot:11"), "REUSE start fail does not remove slot");
++        }
++
++        // AP-23: unique monotonic slot names after deleting an earlier slot.
++        {
++            FakePorts ports = new FakePorts();
++            ports.user0Installed.add("com.whatsapp");
++            AppProfilesController ctrl = new AppProfilesController(ports);
++            AppProfileRecord p1 = ctrl.createProfile(0, "com.whatsapp", "One", (byte) 0, (byte) 0, false, false, false, 1);
++            ctrl.createProfile(0, "com.whatsapp", "Two", (byte) 0, (byte) 0, false, false, false, 1);
++            ctrl.deleteProfile(0, p1.profileId);
++            ctrl.createProfile(0, "com.whatsapp", "Three", (byte) 0, (byte) 0, false, false, false, 1);
++            check(ports.createdSlotNames.equals(java.util.List.of("App Slot 1", "App Slot 2", "App Slot 3")),
++                    "slot names are unique after deletion: " + ports.createdSlotNames);
++        }
++    }
 +}
--- 
-2.47.3
-

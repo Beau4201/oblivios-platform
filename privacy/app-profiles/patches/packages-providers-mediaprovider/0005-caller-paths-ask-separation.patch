@@ -1,7 +1,7 @@
-From 235cda4be7cbf16ea7431201a02c012521149b12 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 05:44:40 +0100
-Subject: [PATCH 5/8] security: no caller-given path reaches a separated user
+Subject: [PATCH] security: no caller-given path reaches a separated user
  (AP-REV-29)
 
 The trash, restore and scan calls took a path from the app and acted on it without asking the
@@ -20,27 +20,38 @@ isSeparatedFromUserForFuse. A path outside /storage cannot be trashed or restore
 and volume path patterns refuse it.
 Checked: javac of MediaProvider.java against the emulator module jar, with all patches of this
 set applied. No run of the behavior.
+
+Patch-File: privacy/app-profiles/0005-caller-paths-ask-separation
 ---
- .../providers/media/MediaProvider.java        | 55 +++++++++++++++++--
- 1 file changed, 49 insertions(+), 6 deletions(-)
+ .../providers/media/MediaProvider.java        | 64 +++++++++++++++++--
+ 1 file changed, 58 insertions(+), 6 deletions(-)
 
 diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
-index 014c7f2..4ea225c 100644
+index 0a47b7ac135ac50362190c8aed5688bc3bd20f99..5c37a284d15f9f11a20eb37c8a7d3ccf805ae442 100644
 --- a/src/com/android/providers/media/MediaProvider.java
 +++ b/src/com/android/providers/media/MediaProvider.java
-@@ -7540,6 +7540,32 @@ public class MediaProvider extends ContentProvider {
+@@ -7625,6 +7625,41 @@ public class MediaProvider extends ContentProvider {
                  callerUserId, pathUserId, mUserCache::isSeparatedUser);
      }
  
-+    /** ObliviOS (ADR-442): the path resolved, so that ".." cannot name another user's storage. */
++    /**
++     * ObliviOS (ADR-442): the path resolved, so that ".." cannot name another user's storage. The
++     * raw mounts of the same files name no user that the separation reads, so no app passes one.
++     */
 +    @Nullable
-+    private static String canonicalPathOrDeny(@Nullable String path) {
++    private String canonicalPathOrDeny(@Nullable String path) {
 +        if (path == null) return null;
++        final String canonical;
 +        try {
-+            return new File(path).getCanonicalPath();
++            canonical = new File(path).getCanonicalPath();
 +        } catch (IOException e) {
 +            throw new SecurityException("No access to " + path);
 +        }
++        if (!isCallingPackageSelf() && !isCallingPackageShell()
++                && (canonical.startsWith("/data/media") || canonical.startsWith("/mnt/"))) {
++            throw new SecurityException("No access to " + path);
++        }
++        return canonical;
 +    }
 +
 +    /**
@@ -61,7 +72,7 @@ index 014c7f2..4ea225c 100644
      /** ObliviOS (PRF-004): no insert or move reaches into a separated user's storage. */
      private void assertPathUserNotSeparated(@Nullable String path) {
          if (path == null || isCallingPackageSelf() || isCallingPackageShell()) {
-@@ -8363,15 +8389,19 @@ public class MediaProvider extends ContentProvider {
+@@ -8461,15 +8496,19 @@ public class MediaProvider extends ContentProvider {
          }
  
          // Verify caller has MANAGE_EXTERNAL_STORAGE permission and access to the file path.
@@ -83,7 +94,7 @@ index 014c7f2..4ea225c 100644
              // Since the trash operation involves low-level file rename and move operations,
              // need to invalidate the dentry cache for the affected paths.
              markPathAsDeletedAndInvalidateFuseDentry(path);
-@@ -8393,9 +8423,10 @@ public class MediaProvider extends ContentProvider {
+@@ -8491,9 +8530,10 @@ public class MediaProvider extends ContentProvider {
          }
  
          // Verify caller has MANAGE_EXTERNAL_STORAGE permission and access to the restored paths.
@@ -97,7 +108,7 @@ index 014c7f2..4ea225c 100644
          verifyCallerHasManageExternalStorageAndAccess(trashedPath);
          if (trashedPath != null) {
              final File trashedFile = new File(trashedPath);
-@@ -8407,11 +8438,21 @@ public class MediaProvider extends ContentProvider {
+@@ -8505,11 +8545,21 @@ public class MediaProvider extends ContentProvider {
              }
          }
  
@@ -120,7 +131,7 @@ index 014c7f2..4ea225c 100644
                      this::scanFileAsMediaProvider);
  
              // Since the restore operation involves low-level file rename and move operations,
-@@ -8702,6 +8743,8 @@ public class MediaProvider extends ContentProvider {
+@@ -8800,6 +8850,8 @@ public class MediaProvider extends ContentProvider {
  
      @NotNull
      private Bundle getResultForScanFile(String arg) {
@@ -129,6 +140,3 @@ index 014c7f2..4ea225c 100644
          final LocalCallingIdentity token = clearLocalCallingIdentity();
          final CallingIdentity providerToken = clearCallingIdentity();
  
--- 
-2.47.3
-

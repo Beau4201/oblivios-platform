@@ -1,4 +1,4 @@
-From f42cb3f4c1f366d75aa45e561b20e7ecc5e6ec59 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Mon, 16 Nov 2026 03:15:03 +0100
 Subject: [PATCH] compartments: a clock app keeps the real time zone under a
@@ -12,16 +12,18 @@ a package of REAL_ZONE_PACKAGES keeps the real zone (the default, the
 persist.sys.timezone read and the TIMEZONE_CHANGED extra) and still has the
 network country and operator of its persona. Host: PersonaProcessTest,
 mutate_process.py.
+
+Patch-File: privacy/compartments-profiles/0035-clock-app-keeps-real-time-zone
 ---
  core/java/android/app/ActivityThread.java     |  2 +-
  .../internal/compartments/PersonaProcess.java | 28 +++++++++++++++----
  2 files changed, 23 insertions(+), 7 deletions(-)
 
 diff --git a/core/java/android/app/ActivityThread.java b/core/java/android/app/ActivityThread.java
-index 832c983..8ebf885 100644
+index b98c70eb21a7101a79a4dcd051e56a3b88a51248..0755834c5f2b5a8995176a221827046acb664d74 100644
 --- a/core/java/android/app/ActivityThread.java
 +++ b/core/java/android/app/ActivityThread.java
-@@ -8117,7 +8117,7 @@ public final class ActivityThread extends ClientTransactionHandler
+@@ -8434,7 +8434,7 @@ public final class ActivityThread extends ClientTransactionHandler
           * settings carries none), and the default time zone is the one of the persona.
           */
          synchronized (mCoreSettingsLock) {
@@ -31,7 +33,7 @@ index 832c983..8ebf885 100644
          PersonaProcess.applyTimeZone();
  
 diff --git a/core/java/com/android/internal/compartments/PersonaProcess.java b/core/java/com/android/internal/compartments/PersonaProcess.java
-index 657bbce..8308002 100644
+index 657bbcec425b617455d816dd8d94188683240cc0..8308002ee452317b39ee94253bf6fbcacba04a18 100644
 --- a/core/java/com/android/internal/compartments/PersonaProcess.java
 +++ b/core/java/com/android/internal/compartments/PersonaProcess.java
 @@ -26,6 +26,15 @@ public final class PersonaProcess {
@@ -100,6 +102,3 @@ index 657bbce..8308002 100644
              case "gsm.operator.numeric":
                  return sOperator;
              case "gsm.operator.iso-country":
--- 
-2.47.3
-

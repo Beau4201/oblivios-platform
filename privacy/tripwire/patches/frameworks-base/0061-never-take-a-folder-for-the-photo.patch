@@ -1,4 +1,4 @@
-From ef2693188f5bd2639d1749844679935c5431f193 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 06:24:22 +0100
 Subject: [PATCH] tripwire: a folder is never the decoy photo (TW3-REV-65)
@@ -15,15 +15,17 @@ Each takes false as "an ordinary document".
 Same pattern: DeviceDisk.stat of TripwireBait answers a regular file only.
 Tests: folderIsNoPhoto of media-bait/test/real runs this class on a folder
 with the number of the photo; it fails without the line.
+
+Patch-File: privacy/tripwire/0061-never-take-a-folder-for-the-photo
 ---
  .../com/android/externalstorage/ExternalStorageProvider.java  | 4 ++++
  1 file changed, 4 insertions(+)
 
 diff --git a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
-index 240b0e4..253e5d1 100644
+index 1e6b2863547c96b684fa389d31636f89d8f563e7..6316602ccbf2d7647451e1d987beede78b6a3024 100644
 --- a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
 +++ b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
-@@ -476,6 +476,10 @@ public class ExternalStorageProvider extends FileSystemProvider {
+@@ -548,6 +548,10 @@ public class ExternalStorageProvider extends FileSystemProvider {
              // may have taken the path, and the number of a deleted photo is used again: the digest keeps a file of the
              // owner in its listing.
              final StructStat stat = Os.lstat(path);
@@ -34,6 +36,3 @@ index 240b0e4..253e5d1 100644
              final boolean sameNumber = stat.st_ino == decoy.number();
              return (atPath && sameNumber) || ((atPath || sameNumber) && stat.st_size == decoy.size()
                      && sha256(path).equals(decoy.sha256()));
--- 
-2.47.3
-

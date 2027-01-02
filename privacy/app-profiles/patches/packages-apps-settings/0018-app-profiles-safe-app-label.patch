@@ -1,13 +1,15 @@
-From c0d1f010fb9e8989037a0ea170af09004c9b85b0 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 02:07:18 +0100
-Subject: [PATCH 18/18] app-profiles: show an app's name trimmed and isolated
- in profile texts
+Subject: [PATCH] app-profiles: show an app's name trimmed and isolated in
+ profile texts
 
 The name is the app's choice and went untrimmed into the uninstall dialog and the profile pages, where it could reorder the text around it.
 
 Consumers: every appLabel caller in the pages, the uninstall dialog and the App Info heading.
 Same pattern: the app list of ChooseAppActivity shows the name alone and keeps loadLabel.
+
+Patch-File: privacy/app-profiles/0018-app-profiles-safe-app-label
 ---
  src/com/android/settings/appprofiles/AppProfiles.java | 11 ++++++++---
  .../settings/spa/app/appinfo/AppProfilesPreference.kt |  4 +---
@@ -15,7 +17,7 @@ Same pattern: the app list of ChooseAppActivity shows the name alone and keeps l
  3 files changed, 10 insertions(+), 7 deletions(-)
 
 diff --git a/src/com/android/settings/appprofiles/AppProfiles.java b/src/com/android/settings/appprofiles/AppProfiles.java
-index 950f1c1..7fd9eff 100644
+index 950f1c121e13c9319e7770700e7f0138fed781e4..7fd9eff7a791e9aef8d0075ad3df7722945ddaed 100644
 --- a/src/com/android/settings/appprofiles/AppProfiles.java
 +++ b/src/com/android/settings/appprofiles/AppProfiles.java
 @@ -18,6 +18,7 @@ import android.graphics.drawable.LayerDrawable;
@@ -46,7 +48,7 @@ index 950f1c1..7fd9eff 100644
              return packageName;
          }
 diff --git a/src/com/android/settings/spa/app/appinfo/AppProfilesPreference.kt b/src/com/android/settings/spa/app/appinfo/AppProfilesPreference.kt
-index 66311ed..6eec766 100644
+index 66311ed6bb59f7aa14d70976a1d774319852046f..6eec766d33d9e279eae6fa26dbed802270a5403d 100644
 --- a/src/com/android/settings/spa/app/appinfo/AppProfilesPreference.kt
 +++ b/src/com/android/settings/spa/app/appinfo/AppProfilesPreference.kt
 @@ -25,7 +25,6 @@ import com.android.settingslib.spa.framework.compose.LifecycleEffect
@@ -68,7 +70,7 @@ index 66311ed..6eec766 100644
  
  /** Asks first, on its own page, then deletes: the profile's data cannot be brought back. */
 diff --git a/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt b/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt
-index 6f39572..72c2a82 100644
+index 6f39572ed8d846f701b9b3469906bf4f3dda41c2..72c2a82fae1b1f331dfe88141c10bfa36dee855c 100644
 --- a/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt
 +++ b/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt
 @@ -130,7 +130,7 @@ class AppUninstallButton(private val packageInfoPresenter: PackageInfoPresenter)
@@ -80,6 +82,3 @@ index 6f39572..72c2a82 100644
          val names = AppProfiles.names(context, profiles)
          var all = false
          AlertDialog.Builder(context)
--- 
-2.47.3
-

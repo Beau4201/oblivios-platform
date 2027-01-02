@@ -1,4 +1,4 @@
-From d8aef10427396cf892378df7cb3635b5e5891cc3 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 1 Jan 2027 07:31:42 +0100
 Subject: [PATCH] fix(private-space): pass the PCC flag to the app-op entry
@@ -10,12 +10,14 @@ the call beside it does.
 Consumers: hasAppOpsEntry is called by onPackageAdded and initializePackageUidStateLocked; both
 pass the uid.
 Same pattern: the other call of getNonDefaultPackageModes in the file is upstream's.
+
+Patch-File: privacy/private-space/0158-pass-pcc-flag-to-app-op-entry-check
 ---
  .../java/com/android/server/appop/AppOpsService.java | 12 +++++++-----
  1 file changed, 7 insertions(+), 5 deletions(-)
 
 diff --git a/services/core/java/com/android/server/appop/AppOpsService.java b/services/core/java/com/android/server/appop/AppOpsService.java
-index 4e2dd81..1f4a61b 100644
+index 4e2dd81aa4ee1661eb5d4f037b5488aeafd08808..1f4a61b4711e1ff9bdf7ffecb08449718b79bbfa 100644
 --- a/services/core/java/com/android/server/appop/AppOpsService.java
 +++ b/services/core/java/com/android/server/appop/AppOpsService.java
 @@ -1139,7 +1139,7 @@ public class AppOpsService extends IAppOpsService.Stub {
@@ -55,6 +57,3 @@ index 4e2dd81..1f4a61b 100644
          if (knownUids != null) {
              knownUids.put(uid, true);
          }
--- 
-2.47.3
-

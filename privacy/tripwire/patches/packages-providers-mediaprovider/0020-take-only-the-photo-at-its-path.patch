@@ -1,4 +1,4 @@
-From e8315f9a91f2078ca6691e0ac32f7008d4336fd9 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 02:44:22 +0100
 Subject: [PATCH] tripwire: take only the decoy photo at its stored path
@@ -20,16 +20,18 @@ States: no identity after a death before the record: the path as before.
 Unmounted or unreadable: find throws, nothing is deleted or planted.
 Kept: forget removes path, row id, number, size and digest in one commit.
 Failures: a plant that fails after forget leaves no file hidden.
+
+Patch-File: privacy/tripwire/0020-take-only-the-photo-at-its-path
 ---
  src/com/android/providers/media/DecoyFile.java    | 11 ++++++++---
  src/com/android/providers/media/TripwireBait.java | 13 ++++++++++++-
  2 files changed, 20 insertions(+), 4 deletions(-)
 
 diff --git a/src/com/android/providers/media/DecoyFile.java b/src/com/android/providers/media/DecoyFile.java
-index f892fd9..3371ecf 100644
+index fd2eb129ba416b4f7692e4a4ef298ecbc80db971..7fa3f2cbfcbc7f06826fbaeaeb40c496607fea98 100644
 --- a/src/com/android/providers/media/DecoyFile.java
 +++ b/src/com/android/providers/media/DecoyFile.java
-@@ -69,9 +69,14 @@ final class DecoyFile {
+@@ -118,9 +118,14 @@ final class DecoyFile {
          if (!disk.mounted()) {
              throw new IOException("storage not mounted");
          }
@@ -48,10 +50,10 @@ index f892fd9..3371ecf 100644
          if (identity == null) {
              return null;
 diff --git a/src/com/android/providers/media/TripwireBait.java b/src/com/android/providers/media/TripwireBait.java
-index 7c9a53b..d01e46b 100644
+index 8534cb3e2f47e01ad5d284e074209568e90517cd..04c301b5c543a4bb38e8d9ab04493d25c329eb87 100644
 --- a/src/com/android/providers/media/TripwireBait.java
 +++ b/src/com/android/providers/media/TripwireBait.java
-@@ -273,7 +273,9 @@ public final class TripwireBait {
+@@ -268,7 +268,9 @@ public final class TripwireBait {
              if (found == null) {
                  String stale = sPath;
                  if (stale != null) {
@@ -62,7 +64,7 @@ index 7c9a53b..d01e46b 100644
                      mScan.apply(new File(stale));
                  }
                  plant();
-@@ -332,6 +334,10 @@ public final class TripwireBait {
+@@ -327,6 +329,10 @@ public final class TripwireBait {
      private void moveTo(String found) {
          String old = sPath;
          if (found.equals(old)) {
@@ -73,7 +75,7 @@ index 7c9a53b..d01e46b 100644
              return;
          }
          sPath = found;
-@@ -471,6 +477,11 @@ public final class TripwireBait {
+@@ -440,6 +446,11 @@ public final class TripwireBait {
              // A move that skipped the database left a row at the stored path.
              mScan.apply(new File(stored));
          }
@@ -85,6 +87,3 @@ index 7c9a53b..d01e46b 100644
          sPath = null;
          sRowId = -1;
          mIdentity = null;
--- 
-2.47.3
-

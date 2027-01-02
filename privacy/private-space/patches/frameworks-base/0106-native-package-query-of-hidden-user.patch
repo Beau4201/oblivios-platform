@@ -11,13 +11,14 @@ Same pattern: IPackageManagerBase.getPackagesForUid already refuses with enforce
 Doors: getPackageUid and checkPermission take a user id and go through ComputerEngine.getPackageUid and PackageManagerService.checkPermission, which hold the gate; getInstallerForPackage, getVersionCodeForPackage, isPackageDebuggable, isAudioPlaybackCaptureAllowed and getLocationFlags ask about the caller's own user; the other calls name no user.
 Failures: null before any package is read.
 No unit test: the test runs as the system uid, which the gate leaves alone; tools/world-probe asks as an app.
+
+Patch-File: privacy/private-space/0106-native-package-query-of-hidden-user
 ---
  .../java/com/android/server/pm/PackageManagerNative.java | 9 +++++++++
- .../com/android/server/pm/PackageManagerService.java     | 2 +-
- 2 files changed, 10 insertions(+), 1 deletion(-)
+ 1 file changed, 9 insertions(+)
 
 diff --git a/services/core/java/com/android/server/pm/PackageManagerNative.java b/services/core/java/com/android/server/pm/PackageManagerNative.java
-index 1a16ddb..7fbc1e7 100644
+index 1a16ddbe15dad194bd1b990e9599b61ff9950f4a..7fbc1e74498ff9fbd7fcc0044a3c190e958b3076 100644
 --- a/services/core/java/com/android/server/pm/PackageManagerNative.java
 +++ b/services/core/java/com/android/server/pm/PackageManagerNative.java
 @@ -31,6 +31,7 @@ import android.content.pm.SignatureNative;
@@ -43,19 +44,3 @@ index 1a16ddb..7fbc1e7 100644
          String[] packageNames = mPm.snapshotComputer().getPackagesForUid(uid);
          if (packageNames == null) {
              return null;
-diff --git a/services/core/java/com/android/server/pm/PackageManagerService.java b/services/core/java/com/android/server/pm/PackageManagerService.java
-index c495713..5dc5339 100644
---- a/services/core/java/com/android/server/pm/PackageManagerService.java
-+++ b/services/core/java/com/android/server/pm/PackageManagerService.java
-@@ -4932,7 +4932,7 @@ public class PackageManagerService implements PackageSender, TestUtilityService
-     // ObliviOS (ADR-462): treat a hidden profile (Private Space) the same as a non-existent user
-     // before permission checks so callers without hidden-profile access cannot distinguish a
-     // Private Space userId from an unused userId (PS-REV-61).
--    private boolean isUserVisibleToCaller(int callingUid, @UserIdInt int userId) {
-+    boolean isUserVisibleToCaller(int callingUid, @UserIdInt int userId) {
-         if (!mUserManager.exists(userId)) {
-             return false;
-         }
--- 
-2.47.3
-

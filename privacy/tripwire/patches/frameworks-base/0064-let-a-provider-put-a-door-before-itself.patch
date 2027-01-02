@@ -1,4 +1,4 @@
-From fc8c82d8955c63d144c7a7df71692a665e7cb2e5 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sat, 26 Dec 2026 05:21:46 +0100
 Subject: [PATCH] tripwire: let a provider put a door before itself (ADR-535)
@@ -16,15 +16,17 @@ getTypeAnonymousAsync and rejectInsert; the providers keep the rule of ADR-530
 for a caller without a name.
 Tests: DoorTest of decoy-provider/test runs all methods; there is none here.
 Not done: the type-check on the emulator tree and a module build.
+
+Patch-File: privacy/tripwire/0064-let-a-provider-put-a-door-before-itself
 ---
- core/java/android/content/ContentProvider.java | 12 ++++++++++++
- 1 file changed, 12 insertions(+)
+ core/java/android/content/ContentProvider.java | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
 
 diff --git a/core/java/android/content/ContentProvider.java b/core/java/android/content/ContentProvider.java
-index 49a910b..c27ba34 100644
+index 0ffd08ce865162a7726a78b24ee900f770bd1803..a5b2ac70e36daed1a08c262bafd18690133dd33b 100644
 --- a/core/java/android/content/ContentProvider.java
 +++ b/core/java/android/content/ContentProvider.java
-@@ -1497,6 +1497,18 @@ public abstract class ContentProvider implements ContentInterface, ComponentCall
+@@ -1496,6 +1496,17 @@ public abstract class ContentProvider implements ContentInterface, ComponentCall
          }
      }
  
@@ -33,9 +35,8 @@ index 49a910b..c27ba34 100644
 +     * of the caller are checked before, and its identity is that of this provider, as without it. A
 +     * provider has this done in {@link #onCreate}: before that the logging above takes the place, and
 +     * no call has come in yet.
-+     *
-+     * @hide
 +     */
++    @Hide
 +    public final void setTransportInterface(@NonNull ContentInterface door) {
 +        mTransport.mInterface = Objects.requireNonNull(door);
 +    }
@@ -43,6 +44,3 @@ index 49a910b..c27ba34 100644
      /**
       * Implement this to initialize your content provider on startup.
       * This method is called for all registered content providers on the
--- 
-2.47.3
-

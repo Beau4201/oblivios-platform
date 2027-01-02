@@ -1,14 +1,15 @@
-From 3ef82d1382fe0bdef63d83b2adf976bd785d891c Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Mon, 30 Nov 2026 16:40:07 +0100
 Subject: [PATCH] bluetooth: key PersonaFile by full uid (ADR-371)
 
+Patch-File: privacy/compartments-profiles/0007-key-persona-file-by-full-uid
 ---
  .../bluetooth/le_scan/PersonaFile.java        | 105 ++++++++++--------
  1 file changed, 57 insertions(+), 48 deletions(-)
 
 diff --git a/android/app/src/com/android/bluetooth/le_scan/PersonaFile.java b/android/app/src/com/android/bluetooth/le_scan/PersonaFile.java
-index 3cb4bd9..6af0a49 100644
+index 3cb4bd929d9441054df1b32216e4fd14dece2a63..b4760dd2bffa118c22ea6078e5bcf17ba90d6db1 100644
 --- a/android/app/src/com/android/bluetooth/le_scan/PersonaFile.java
 +++ b/android/app/src/com/android/bluetooth/le_scan/PersonaFile.java
 @@ -11,16 +11,16 @@ import java.util.TreeSet;
@@ -28,7 +29,7 @@ index 3cb4bd9..6af0a49 100644
 - * ordinary app (10000 to 19999) and a place is a positive number of {@link Places}. An app id is on one line only. A reader
 - * that gets anything else refuses the whole file. An {@code n} app is given nothing of the real radio, scans or network
 - * names, as an app with a place is, but no place to take the invented data from.
-+ * <p>Format: {@code s} and the 16 lower-case hex digits of the salt, then one line {@code p UID PLACE} for each ordinary app
++ * <p>Format: the header line {@code v 1}, never the salt, then one line {@code p UID PLACE} for each ordinary app
 + * uid that has a persona, in uid order, then one line {@code n UID} for each Isolated app uid that has a persona but no place
 + * (no place data, or no country to choose a place in), in uid order, every line ended by a newline, at most 8192 lines. A uid
 + * belongs to an ordinary app of some user ({@code uid % 100000} in 10000..19999) and a place is a positive number of
@@ -187,6 +188,3 @@ index 3cb4bd9..6af0a49 100644
 +        return uid;
      }
  }
--- 
-2.47.3
-

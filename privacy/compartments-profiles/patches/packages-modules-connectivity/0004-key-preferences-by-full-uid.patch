@@ -1,9 +1,10 @@
-From bbfb27a9ef509bf43238e08a9828564e88513349 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Mon, 30 Nov 2026 16:40:06 +0100
 Subject: [PATCH] connectivity: key loopback, persona and OEM network
  preferences by full uid (ADR-371)
 
+Patch-File: privacy/compartments-profiles/0004-key-preferences-by-full-uid
 ---
  .../android/server/ConnectivityService.java   |  41 ++++++-
  .../server/connectivity/LoopbackAppIds.java   |  46 +++++---
@@ -12,7 +13,7 @@ Subject: [PATCH] connectivity: key loopback, persona and OEM network
  4 files changed, 134 insertions(+), 75 deletions(-)
 
 diff --git a/service/src/com/android/server/ConnectivityService.java b/service/src/com/android/server/ConnectivityService.java
-index 45716c6..94ec578 100644
+index 45716c685d4d936188985818dd795f10106da975..94ec5781286f52724d07aa8c8f11ccabaee1f715 100644
 --- a/service/src/com/android/server/ConnectivityService.java
 +++ b/service/src/com/android/server/ConnectivityService.java
 @@ -10284,7 +10284,17 @@ public class ConnectivityService extends IConnectivityManager.Stub
@@ -74,7 +75,7 @@ index 45716c6..94ec578 100644
                              prefToUids.put(pref, new ArraySet<>());
                          }
 diff --git a/service/src/com/android/server/connectivity/LoopbackAppIds.java b/service/src/com/android/server/connectivity/LoopbackAppIds.java
-index 7375c03..28f7f75 100644
+index 7375c03e277c5fe59e75be7869957c745e5f912b..28f7f75fc0a376ae8c3c0127d5e13be737fae757 100644
 --- a/service/src/com/android/server/connectivity/LoopbackAppIds.java
 +++ b/service/src/com/android/server/connectivity/LoopbackAppIds.java
 @@ -6,27 +6,38 @@ import java.util.Set;
@@ -165,7 +166,7 @@ index 7375c03..28f7f75 100644
                  return out;
              }
 diff --git a/service/src/com/android/server/connectivity/PermissionMonitor.java b/service/src/com/android/server/connectivity/PermissionMonitor.java
-index dd1764b..6765def 100755
+index dd1764b1f5a7c8e58625a5eb69ec0ea737efc777..6765def52e3a61ca57c53d969443997c446dec5a 100755
 --- a/service/src/com/android/server/connectivity/PermissionMonitor.java
 +++ b/service/src/com/android/server/connectivity/PermissionMonitor.java
 @@ -180,10 +180,10 @@ public class PermissionMonitor {
@@ -209,7 +210,7 @@ index dd1764b..6765def 100755
                          convertToChunkPermissionBits(uid, mRawPermissionBits.valueAt(i)));
                  changed.put(uid, chunkPermissions);
 diff --git a/service/src/com/android/server/connectivity/PersonaFile.java b/service/src/com/android/server/connectivity/PersonaFile.java
-index db31687..ec8fae7 100644
+index 6e0bbf640aa6ba39b341ca69ba9023e9c97f72c3..df457ca81d4ce1529cff6514feb7d835e30bc2b8 100644
 --- a/service/src/com/android/server/connectivity/PersonaFile.java
 +++ b/service/src/com/android/server/connectivity/PersonaFile.java
 @@ -11,16 +11,16 @@ import java.util.TreeSet;
@@ -229,7 +230,7 @@ index db31687..ec8fae7 100644
 - * ordinary app (10000 to 19999) and a place is a positive number of {@link Places}. An app id is on one line only. A reader
 - * that gets anything else refuses the whole file. An {@code n} app is given nothing of the real radio, scans or network
 - * names, as an app with a place is, but no place to take the invented data from.
-+ * <p>Format: {@code s} and the 16 lower-case hex digits of the salt, then one line {@code p UID PLACE} for each ordinary app
++ * <p>Format: the header line {@code v 1}, never the salt, then one line {@code p UID PLACE} for each ordinary app
 + * uid that has a persona, in uid order, then one line {@code n UID} for each Isolated app uid that has a persona but no place
 + * (no place data, or no country to choose a place in), in uid order, every line ended by a newline, at most 8192 lines. A uid
 + * belongs to an ordinary app of some user ({@code uid % 100000} in 10000..19999) and a place is a positive number of
@@ -238,7 +239,7 @@ index db31687..ec8fae7 100644
   */
  final class PersonaFile {
      static final int MAX_LINES = 8192;
-@@ -42,31 +42,40 @@ final class PersonaFile {
+@@ -40,39 +40,48 @@ final class PersonaFile {
          this.noPlace = noPlace;
      }
  
@@ -292,9 +293,8 @@ index db31687..ec8fae7 100644
 -            sorted.put(appId, place);
 +            sorted.put(uid, place);
          }
-         // Sixteen hex digits, padded with zeros: String.format is refused by the Bluetooth build (AndroidFrameworkEfficientStrings).
-         String hex = Long.toHexString(salt);
-@@ -78,8 +87,8 @@ final class PersonaFile {
+         // Dedicated version header only; the master salt is never written to the 0644 persona file (audit L1).
+         StringBuilder b = new StringBuilder(HEADER).append('\n');
          for (Map.Entry<Integer, Integer> e : sorted.entrySet()) {
              b.append("p ").append(e.getKey()).append(' ').append(e.getValue()).append('\n');
          }
@@ -305,7 +305,7 @@ index db31687..ec8fae7 100644
          }
          return b.toString();
      }
-@@ -109,12 +118,12 @@ final class PersonaFile {
+@@ -100,12 +109,12 @@ final class PersonaFile {
                  continue;
              }
              if (NONE_LINE.matcher(line).matches()) {
@@ -323,7 +323,7 @@ index db31687..ec8fae7 100644
                  }
                  continue;
              }
-@@ -122,13 +131,13 @@ final class PersonaFile {
+@@ -113,46 +122,46 @@ final class PersonaFile {
                  throw new IllegalArgumentException("not a place line");
              }
              int space = line.indexOf(' ', 2);
@@ -341,8 +341,7 @@ index db31687..ec8fae7 100644
 +                throw new IllegalArgumentException("a uid is repeated");
              }
          }
-         return new PersonaFile(salt, Collections.unmodifiableMap(out), Collections.unmodifiableSet(none));
-@@ -139,33 +148,33 @@ final class PersonaFile {
+         return new PersonaFile(Collections.unmodifiableMap(out), Collections.unmodifiableSet(none));
      }
  
      /**
@@ -388,6 +387,3 @@ index db31687..ec8fae7 100644
 +        return uid;
      }
  }
--- 
-2.47.3
-

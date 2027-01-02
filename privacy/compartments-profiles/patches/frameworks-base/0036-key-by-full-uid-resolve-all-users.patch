@@ -1,9 +1,10 @@
-From d6e984073e766d5e88f16d79e67633ca445e8beb Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Mon, 30 Nov 2026 16:40:06 +0100
 Subject: [PATCH] compartments: key policies and mirrors by full uid and
  resolve all users (ADR-371, H2)
 
+Patch-File: privacy/compartments-profiles/0036-key-by-full-uid-resolve-all-users
 ---
  .../compartments/ICompartmentsPolicy.aidl     |  30 ++
  .../providers/settings/SettingsHardening.java |  15 +-
@@ -18,7 +19,7 @@ Subject: [PATCH] compartments: key policies and mirrors by full uid and
  10 files changed, 809 insertions(+), 380 deletions(-)
 
 diff --git a/core/java/com/android/internal/compartments/ICompartmentsPolicy.aidl b/core/java/com/android/internal/compartments/ICompartmentsPolicy.aidl
-index 77ec25d..0cc4729 100644
+index 812e2e5c22649ceaf1bf126d5b47de86eb11d72e..fc995244ae318bd279a276b8a0380f8ad6c82e99 100644
 --- a/core/java/com/android/internal/compartments/ICompartmentsPolicy.aidl
 +++ b/core/java/com/android/internal/compartments/ICompartmentsPolicy.aidl
 @@ -97,4 +97,34 @@ interface ICompartmentsPolicy {
@@ -57,7 +58,7 @@ index 77ec25d..0cc4729 100644
 +    int getIdentityForUser(int userId, String packageName);
  }
 diff --git a/packages/SettingsProvider/src/com/android/providers/settings/SettingsHardening.java b/packages/SettingsProvider/src/com/android/providers/settings/SettingsHardening.java
-index 1919b72..55a7441 100644
+index 1919b72ac71aea7f8ad8d9c38f76e25cbde23d28..55a7441c71608b7f65a737ac68127c2a2caa7cfa 100644
 --- a/packages/SettingsProvider/src/com/android/providers/settings/SettingsHardening.java
 +++ b/packages/SettingsProvider/src/com/android/providers/settings/SettingsHardening.java
 @@ -96,16 +96,23 @@ final class SettingsHardening {
@@ -89,10 +90,10 @@ index 1919b72..55a7441 100644
 +    }
  }
 diff --git a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
-index e3da197..a45ee1d 100644
+index 19713302f18f1a72f4e3a1fccf6cb2f22338f19a..0448f2c4caeb782637b8b3276c082f3ad3ec03f6 100644
 --- a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
 +++ b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
-@@ -2590,7 +2590,8 @@ public class SettingsProvider extends ContentProvider {
+@@ -2627,7 +2627,8 @@ public class SettingsProvider extends ContentProvider {
              return false;
          }
          return !SettingsHardening.listContains(
@@ -103,7 +104,7 @@ index e3da197..a45ee1d 100644
  
      private String getFreeholdGlobalValue(String key) {
 diff --git a/services/core/java/com/android/server/compartments/CompartmentsInternal.java b/services/core/java/com/android/server/compartments/CompartmentsInternal.java
-index 3236f7c..580b8e1 100644
+index 3236f7c936dd61ac6d253b9945ac0533ddf7c0c8..580b8e16ec3e11873a7dcf1e990815b136be1831 100644
 --- a/services/core/java/com/android/server/compartments/CompartmentsInternal.java
 +++ b/services/core/java/com/android/server/compartments/CompartmentsInternal.java
 @@ -13,12 +13,18 @@ public interface CompartmentsInternal {
@@ -127,7 +128,7 @@ index 3236f7c..580b8e1 100644
      final class PersonaView {
          public final int placeId;
 diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
-index e9da0f9..ff5c22e 100644
+index e9da0f9c9c581e279bb60115d5461a6fee7009b5..ff5c22e0d14c841b1c43e293b3d8d77da6e9d714 100644
 --- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 +++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 @@ -36,6 +36,7 @@ import com.android.server.EventLogTags;
@@ -877,7 +878,7 @@ index e9da0f9..ff5c22e 100644
  
          /** The SDK sandbox of an app runs under a uid of its own (P21); its persona and its withheld location are the app's. */
 diff --git a/services/core/java/com/android/server/compartments/LoopbackAppIds.java b/services/core/java/com/android/server/compartments/LoopbackAppIds.java
-index f5384c6..0841dc1 100644
+index f5384c67b3e0e2f28c55a8f877adeca2d93d5d16..0841dc1fc3d32befe10197229a9030586756630a 100644
 --- a/services/core/java/com/android/server/compartments/LoopbackAppIds.java
 +++ b/services/core/java/com/android/server/compartments/LoopbackAppIds.java
 @@ -6,27 +6,38 @@ import java.util.Set;
@@ -968,7 +969,7 @@ index f5384c6..0841dc1 100644
                  return out;
              }
 diff --git a/services/core/java/com/android/server/compartments/MirrorPlan.java b/services/core/java/com/android/server/compartments/MirrorPlan.java
-index c75e113..7892e61 100644
+index c75e1132a2c27fa860b3b86d350ee80217861317..7892e61772858dab1a8e8e9919e836f89adf875f 100644
 --- a/services/core/java/com/android/server/compartments/MirrorPlan.java
 +++ b/services/core/java/com/android/server/compartments/MirrorPlan.java
 @@ -1,12 +1,15 @@
@@ -1513,7 +1514,7 @@ index c75e113..7892e61 100644
          }
          return out;
 diff --git a/services/core/java/com/android/server/compartments/PersonaFile.java b/services/core/java/com/android/server/compartments/PersonaFile.java
-index 38f0799..215051c 100644
+index 38f079998b51698ffe5419d8e54c587324b2bdaa..55953243e5272f1e1b00251ad831a330a97234ce 100644
 --- a/services/core/java/com/android/server/compartments/PersonaFile.java
 +++ b/services/core/java/com/android/server/compartments/PersonaFile.java
 @@ -11,16 +11,16 @@ import java.util.TreeSet;
@@ -1533,7 +1534,7 @@ index 38f0799..215051c 100644
 - * ordinary app (10000 to 19999) and a place is a positive number of {@link Places}. An app id is on one line only. A reader
 - * that gets anything else refuses the whole file. An {@code n} app is given nothing of the real radio, scans or network
 - * names, as an app with a place is, but no place to take the invented data from.
-+ * <p>Format: {@code s} and the 16 lower-case hex digits of the salt, then one line {@code p UID PLACE} for each ordinary app
++ * <p>Format: the header line {@code v 1}, never the salt, then one line {@code p UID PLACE} for each ordinary app
 + * uid that has a persona, in uid order, then one line {@code n UID} for each Isolated app uid that has a persona but no place
 + * (no place data, or no country to choose a place in), in uid order, every line ended by a newline, at most 8192 lines. A uid
 + * belongs to an ordinary app of some user ({@code uid % 100000} in 10000..19999) and a place is a positive number of
@@ -1693,7 +1694,7 @@ index 38f0799..215051c 100644
      }
  }
 diff --git a/services/core/java/com/android/server/compartments/PolicyStore.java b/services/core/java/com/android/server/compartments/PolicyStore.java
-index a498d7e..897e68c 100644
+index a498d7ef12946ed6035adb076840c81b5cf13344..897e68c9c78503b0a4b15bff5d05f9c19ddb7008 100644
 --- a/services/core/java/com/android/server/compartments/PolicyStore.java
 +++ b/services/core/java/com/android/server/compartments/PolicyStore.java
 @@ -14,26 +14,76 @@ import java.util.Collections;
@@ -1990,7 +1991,7 @@ index a498d7e..897e68c 100644
                  }
              }
 diff --git a/services/core/java/com/android/server/compartments/RevokedLedger.java b/services/core/java/com/android/server/compartments/RevokedLedger.java
-index faafaa9..68f8923 100644
+index faafaa947036fd65de209629be396777674b657e..68f8923869aff94004a6ab124f1b1262cfb55812 100644
 --- a/services/core/java/com/android/server/compartments/RevokedLedger.java
 +++ b/services/core/java/com/android/server/compartments/RevokedLedger.java
 @@ -98,6 +98,17 @@ final class RevokedLedger {
@@ -2011,6 +2012,3 @@ index faafaa9..68f8923 100644
      /** Forgets an entry: it was given back, or the package no longer asks for the permission or is gone. */
      void settle(Entry e) {
          entries.remove(e);
--- 
-2.47.3
-

@@ -1,9 +1,10 @@
-From ac8ad2e661818d015bf888862ee73933e60af723 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Mon, 30 Nov 2026 03:14:19 +0100
 Subject: [PATCH] app-profiles: recognize Android/media bind mount in
  FuseUtils.containsMount
 
+Patch-File: privacy/app-profiles/0001-recognize-media-bind-mount
 ---
  jni/FuseUtils.cpp                   | 2 ++
  jni/FuseUtilsTest.cpp               | 2 ++
@@ -11,10 +12,10 @@ Subject: [PATCH] app-profiles: recognize Android/media bind mount in
  3 files changed, 5 insertions(+)
 
 diff --git a/jni/FuseUtils.cpp b/jni/FuseUtils.cpp
-index a74b560..e490310 100644
+index 60f101fcf1a4d5504ee1f56b6542fd0f6ad78ddd..cdaf2f7666970e5058e51f4065c2df8b421a2607 100644
 --- a/jni/FuseUtils.cpp
 +++ b/jni/FuseUtils.cpp
-@@ -45,10 +45,12 @@ bool containsMount(const string& path) {
+@@ -47,10 +47,12 @@ bool containsMount(const string& path) {
  
      static const string android_suffix = "/Android";
      static const string data_suffix = "/Android/data";
@@ -28,7 +29,7 @@ index a74b560..e490310 100644
  }
  
 diff --git a/jni/FuseUtilsTest.cpp b/jni/FuseUtilsTest.cpp
-index a1b03e0..2e68d15 100644
+index 92aefca828c61cd9841b9a8f9b7f5e0292acd455..d68d31067fbddd6e75dbb6b8babe9431290eafcd 100644
 --- a/jni/FuseUtilsTest.cpp
 +++ b/jni/FuseUtilsTest.cpp
 @@ -29,6 +29,8 @@ TEST(FuseUtilsTest, testContainsMount_isTrueForAndroidDataObb) {
@@ -41,7 +42,7 @@ index a1b03e0..2e68d15 100644
  
  TEST(FuseUtilsTest, testContainsMount) {
 diff --git a/jni/include/libfuse_jni/FuseUtils.h b/jni/include/libfuse_jni/FuseUtils.h
-index 11f880f..61f73ee 100644
+index 11f880f7ab657ae0799a69b20adc2379d12323e1..61f73ee0ca6928a78ecde37b190fab858bc7097a 100644
 --- a/jni/include/libfuse_jni/FuseUtils.h
 +++ b/jni/include/libfuse_jni/FuseUtils.h
 @@ -31,6 +31,7 @@ static constexpr char PRIMARY_VOLUME_PREFIX[] = "/storage/emulated";
@@ -52,6 +53,3 @@ index 11f880f..61f73ee 100644
   * "/storage/emulated/<userid>/Android/obb" *
   */
  bool containsMount(const std::string& path);
--- 
-2.47.3
-

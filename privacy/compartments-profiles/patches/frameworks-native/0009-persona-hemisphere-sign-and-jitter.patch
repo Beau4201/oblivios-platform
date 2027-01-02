@@ -1,4 +1,4 @@
-From 5057c0c8d85bedcbc876229fb515ec4a1663c91b Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: oblivios <dev@oblivios.invalid>
 Date: Mon, 30 Nov 2026 22:03:36 +0100
 Subject: [PATCH] sensorservice: real persona hemisphere sign and per-app
@@ -8,6 +8,8 @@ Parses h <uid> S|N hemisphere overrides in sensor_modes so southern-hemisphere
 personas get negative magnetic inclination (positive Z), and delays activity
 transitions by a deterministic 0..15 s per-app jitter in CLOCK_BOOTTIME so two
 Isolated apps cannot correlate activity changes to the same timestamp (M3).
+
+Patch-File: privacy/compartments-profiles/0009-persona-hemisphere-sign-and-jitter
 ---
  .../sensorservice/SensorEventConnection.cpp   |  7 +-
  services/sensorservice/SensorModeSource.h     | 22 +++++-
@@ -16,7 +18,7 @@ Isolated apps cannot correlate activity changes to the same timestamp (M3).
  4 files changed, 110 insertions(+), 20 deletions(-)
 
 diff --git a/services/sensorservice/SensorEventConnection.cpp b/services/sensorservice/SensorEventConnection.cpp
-index ea2e680..a64c790 100644
+index ea2e6803e9b48656a2e4102882c063e68a53280a..a64c7904a832771b3b5134cb8dd5039b60f18744 100644
 --- a/services/sensorservice/SensorEventConnection.cpp
 +++ b/services/sensorservice/SensorEventConnection.cpp
 @@ -336,7 +336,7 @@ status_t SensorService::SensorEventConnection::sendEvents(
@@ -48,7 +50,7 @@ index ea2e680..a64c790 100644
                  scratch = const_cast<sensors_event_t *>(buffer);
                  count = numEvents;
 diff --git a/services/sensorservice/SensorModeSource.h b/services/sensorservice/SensorModeSource.h
-index 98da334..bb460c2 100644
+index 98da334c4be6eb98c443157f1525d37b01137e2d..bb460c275416250fb35d6929b646f00eaf586a6e 100644
 --- a/services/sensorservice/SensorModeSource.h
 +++ b/services/sensorservice/SensorModeSource.h
 @@ -15,6 +15,7 @@
@@ -105,7 +107,7 @@ index 98da334..bb460c2 100644
      std::atomic<std::chrono::steady_clock::rep> mNextCheckTicks{std::numeric_limits<std::chrono::steady_clock::rep>::min()};
      bool mHaveSignature = false;
 diff --git a/services/sensorservice/SensorModes.h b/services/sensorservice/SensorModes.h
-index 768a4d3..940a2be 100644
+index 5f1158ae3797abc4da37423c836b9e2da753f594..bdceda81c60e4a95c8ab04b03a6e652a340cdbdd 100644
 --- a/services/sensorservice/SensorModes.h
 +++ b/services/sensorservice/SensorModes.h
 @@ -24,6 +24,7 @@
@@ -116,7 +118,7 @@ index 768a4d3..940a2be 100644
  #include <string>
  
  namespace android {
-@@ -107,28 +108,35 @@ public:
+@@ -108,28 +109,35 @@ public:
      // Replaces the table with what text holds. Any text that is not exactly a file of the format above (a missing or repeated
      // "s" or "d" line, an unknown mode, an app id outside 10000 to 19999, a line without a newline, more than 8192 lines) leaves
      // the status quo and returns false.
@@ -156,7 +158,7 @@ index 768a4d3..940a2be 100644
                  const size_t sp = line.find(' ', 2);
                  uint64_t uid = 0;
                  SensorMode m;
-@@ -138,6 +146,20 @@ public:
+@@ -139,6 +147,20 @@ public:
                      !perApp.emplace(static_cast<uint32_t>(uid), m).second) {
                      return false;
                  }
@@ -177,7 +179,7 @@ index 768a4d3..940a2be 100644
              } else {
                  return false;
              }
-@@ -146,7 +168,10 @@ public:
+@@ -147,7 +169,10 @@ public:
          mSalt = salt;
          mDefault = dflt;
          mActivity = activity;
@@ -188,7 +190,7 @@ index 768a4d3..940a2be 100644
          return true;
      }
  
-@@ -158,12 +183,35 @@ public:
+@@ -159,12 +184,35 @@ public:
          return it != mPerApp.end() ? it->second : mDefault;
      }
  
@@ -225,7 +227,7 @@ index 768a4d3..940a2be 100644
  
      static uint64_t mix(uint64_t z) {
          z += 0x9E3779B97F4A7C15ull;
-@@ -175,7 +223,15 @@ public:
+@@ -176,7 +224,15 @@ public:
  private:
      static constexpr size_t kMaxLines = 8192;
  
@@ -242,7 +244,7 @@ index 768a4d3..940a2be 100644
  
      static bool parseActivity(const std::string& s, Activity* out) {
          if (s == "STILL") *out = Activity::STILL;
-@@ -222,7 +278,10 @@ private:
+@@ -223,7 +279,10 @@ private:
      uint64_t mSalt = 0;
      SensorMode mDefault = SensorMode::FOLDED;
      Activity mActivity = Activity::STILL;
@@ -254,7 +256,7 @@ index 768a4d3..940a2be 100644
  
  }  // namespace android
 diff --git a/services/sensorservice/SubstituteStream.h b/services/sensorservice/SubstituteStream.h
-index c06fb64..9668a51 100644
+index c06fb64843bd7abd6d7f7168ed80b1e12395b178..9668a51d97ce46eadee8e1083142193e7b366684 100644
 --- a/services/sensorservice/SubstituteStream.h
 +++ b/services/sensorservice/SubstituteStream.h
 @@ -70,7 +70,7 @@ inline bool substitutes(int32_t type) {
@@ -325,5 +327,3 @@ index c06fb64..9668a51 100644
      }
      return count;
  }
--- 
-2.47.3

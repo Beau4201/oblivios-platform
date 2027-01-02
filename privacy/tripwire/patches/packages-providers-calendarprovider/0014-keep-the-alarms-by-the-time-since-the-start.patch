@@ -1,4 +1,4 @@
-From 39bd4771c9bcdd1ecf4ff8ddaa6eed3a6416aaf0 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sat, 26 Dec 2026 20:52:01 +0100
 Subject: [PATCH] tripwire: keep the alarms of a decoy by the time since the
@@ -19,12 +19,14 @@ Kept: when each alarm is due, beside the time that was asked for; in memory, gon
 Failures: a check that fails leaves the alarms that are left.
 States: awake, asleep, clock set ahead, back, by less than a second, told and not yet told.
 Tests: CalendarTwinTest.clockPassesAnAlarm, nextAlertIsListedWhenOneGoesOff, alertsInAnyOrder.
+
+Patch-File: privacy/tripwire/0014-keep-the-alarms-by-the-time-since-the-start
 ---
  .../providers/calendar/TripwireCalendar.java  | 108 ++++++++++--------
  1 file changed, 63 insertions(+), 45 deletions(-)
 
 diff --git a/src/com/android/providers/calendar/TripwireCalendar.java b/src/com/android/providers/calendar/TripwireCalendar.java
-index 723badf..dc77e40 100644
+index 723badfb07060901fc5028a61842b842b1299ef1..dc77e406baf262038798a7cd7a07b585bd65ebf2 100644
 --- a/src/com/android/providers/calendar/TripwireCalendar.java
 +++ b/src/com/android/providers/calendar/TripwireCalendar.java
 @@ -34,10 +34,11 @@ import org.oblivios.tripwire.decoy.TripwireDoor;
@@ -236,6 +238,3 @@ index 723badf..dc77e40 100644
          }
      }
  
--- 
-2.47.3
-

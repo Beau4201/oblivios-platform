@@ -238,3 +238,14 @@ file. Not landed, no mutation run, not read, not in `patch-order.txt`. The app s
 ## Regenerated without Guardian (2026-11-16, ADR-240)
 
 `vendor-adevtool/0001` and `0002` were regenerated when Guardian left the product: the block that shipped Guardian and every mention of it left `device-common.mk`, so the context of the patches changed. The change is textual. The `index` lines of the changed hunks were removed, because the blob hashes of the new chain exist only after it is landed. The twelve `vendor-adevtool` patches that touch that file apply in landed order with `git am` on an offline skeleton of the file, and the final file equals the old final file minus the Guardian block (checked 2026-11-16). The hashes and landing commits recorded above describe the earlier landing. Not done: landing on a build-server tree, which needs the new blob hashes and the pin update of `adevtool-version-check.mk`.
+
+## Folded patches
+
+Folded by the conversion to git branches on 2026122600 (ADR-575); `-`: a later patch took all of it back, so neither
+is left. A number above that is listed here names a file that is gone; `retired-patches.tsv` holds the whole list.
+
+| Gone | Now in |
+|---|---|
+| `patches/frameworks-base/0005-free-netd-thread-refuse-unknown-choice.patch` | `patches/frameworks-base/0004-service-started-with-system-server.patch` |
+| `patches/frameworks-base/0008-hide-permission-from-public-api.patch` | `patches/frameworks-base/0003-binder-interface-and-read-permission.patch` |
+| `patches/frameworks-base/0011-register-after-the-metrics-service.patch` | `patches/frameworks-base/0004-service-started-with-system-server.patch` |

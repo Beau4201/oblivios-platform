@@ -1,15 +1,16 @@
-From fdebd476fe033e6becb510d3ecc3b3bf224da6b4 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 21:11:59 +0100
 Subject: [PATCH] tripwire: say what a later update writes of a forgotten start
  (TW3-REV-29)
 
+Patch-File: privacy/tripwire/0043-say-what-is-written-of-a-forgotten-start
 ---
  .../core/java/com/android/server/tripwire/UpdateLog.java     | 5 +++--
  1 file changed, 3 insertions(+), 2 deletions(-)
 
 diff --git a/services/core/java/com/android/server/tripwire/UpdateLog.java b/services/core/java/com/android/server/tripwire/UpdateLog.java
-index 09f45fa..53c8680 100644
+index 09f45fa9fcfeb11eb8ffcba42cb20e28cdfc4a92..53c8680ed4ac236d8122751e6993adeb94ffd39b 100644
 --- a/services/core/java/com/android/server/tripwire/UpdateLog.java
 +++ b/services/core/java/com/android/server/tripwire/UpdateLog.java
 @@ -93,8 +93,9 @@ public final class UpdateLog {
@@ -24,6 +25,3 @@ index 09f45fa..53c8680 100644
       */
      public synchronized void forgetStored(int userId) {
          Map<String, Entry> apps = mByUser.get(userId);
--- 
-2.47.3
-

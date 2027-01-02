@@ -1,9 +1,10 @@
-From fc117728f4a0979032ebce1c3cb5f906b3d494da Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Sun, 13 Dec 2026 20:35:08 +0100
-Subject: [PATCH 2/3] tripwire: add TripwireService, TripwireInternal and
+Subject: [PATCH] tripwire: add TripwireService, TripwireInternal and
  SystemServer registration (ADR-449)
 
+Patch-File: privacy/tripwire/0002-service-internal-and-registration
 ---
  .../compartments/CompartmentsInternal.java    |   12 +
  .../CompartmentsPolicyService.java            |   33 +
@@ -17,17 +18,9 @@ Subject: [PATCH 2/3] tripwire: add TripwireService, TripwireInternal and
  .../server/tripwire/TripwireStore.java        |  681 ++++++++++
  .../java/com/android/server/SystemServer.java |    5 +
  11 files changed, 2862 insertions(+)
- create mode 100644 services/core/java/com/android/server/tripwire/DecoyPolicy.java
- create mode 100644 services/core/java/com/android/server/tripwire/HistoryCodec.java
- create mode 100644 services/core/java/com/android/server/tripwire/PendingWipes.java
- create mode 100644 services/core/java/com/android/server/tripwire/SessionCoalescer.java
- create mode 100644 services/core/java/com/android/server/tripwire/SurfaceCatalog.java
- create mode 100644 services/core/java/com/android/server/tripwire/TripwireInternal.java
- create mode 100644 services/core/java/com/android/server/tripwire/TripwireService.java
- create mode 100644 services/core/java/com/android/server/tripwire/TripwireStore.java
 
 diff --git a/services/core/java/com/android/server/compartments/CompartmentsInternal.java b/services/core/java/com/android/server/compartments/CompartmentsInternal.java
-index 6408a76..4c44b74 100644
+index 6408a76ba8c007e5f8fe3c4a066ca1133622e684..4c44b74e1026428ddeb3f2dbd15c1df1afe68caf 100644
 --- a/services/core/java/com/android/server/compartments/CompartmentsInternal.java
 +++ b/services/core/java/com/android/server/compartments/CompartmentsInternal.java
 @@ -30,6 +30,18 @@ public interface CompartmentsInternal {
@@ -50,7 +43,7 @@ index 6408a76..4c44b74 100644
      final class PersonaView {
          public final int placeId;
 diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
-index 4436c31..b413121 100644
+index 4436c31813052206b0b8a55637464ed4d1827f58..b413121ad6b95ab9f27f6b7802a02d976f00a303 100644
 --- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 +++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 @@ -1212,6 +1212,39 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
@@ -95,7 +88,7 @@ index 4436c31..b413121 100644
              return Process.isSdkSandboxUid(uid) ? Process.getAppUidForSdkSandboxUid(uid) : uid;
 diff --git a/services/core/java/com/android/server/tripwire/DecoyPolicy.java b/services/core/java/com/android/server/tripwire/DecoyPolicy.java
 new file mode 100644
-index 0000000..06a8141
+index 0000000000000000000000000000000000000000..06a8141dce015b27f5b9fa5ae2077b6253c2927e
 --- /dev/null
 +++ b/services/core/java/com/android/server/tripwire/DecoyPolicy.java
 @@ -0,0 +1,240 @@
@@ -341,7 +334,7 @@ index 0000000..06a8141
 +}
 diff --git a/services/core/java/com/android/server/tripwire/HistoryCodec.java b/services/core/java/com/android/server/tripwire/HistoryCodec.java
 new file mode 100644
-index 0000000..5743850
+index 0000000000000000000000000000000000000000..5743850d33b0af4778cd8354e36556c024c316a8
 --- /dev/null
 +++ b/services/core/java/com/android/server/tripwire/HistoryCodec.java
 @@ -0,0 +1,256 @@
@@ -603,7 +596,7 @@ index 0000000..5743850
 +}
 diff --git a/services/core/java/com/android/server/tripwire/PendingWipes.java b/services/core/java/com/android/server/tripwire/PendingWipes.java
 new file mode 100644
-index 0000000..268ac35
+index 0000000000000000000000000000000000000000..268ac3580b6ca87c67905508cf15d61ee5eaa146
 --- /dev/null
 +++ b/services/core/java/com/android/server/tripwire/PendingWipes.java
 @@ -0,0 +1,68 @@
@@ -677,7 +670,7 @@ index 0000000..268ac35
 +}
 diff --git a/services/core/java/com/android/server/tripwire/SessionCoalescer.java b/services/core/java/com/android/server/tripwire/SessionCoalescer.java
 new file mode 100644
-index 0000000..c988bd7
+index 0000000000000000000000000000000000000000..c988bd705f974848fc7c037f3d4be831be0fb15b
 --- /dev/null
 +++ b/services/core/java/com/android/server/tripwire/SessionCoalescer.java
 @@ -0,0 +1,234 @@
@@ -917,7 +910,7 @@ index 0000000..c988bd7
 +}
 diff --git a/services/core/java/com/android/server/tripwire/SurfaceCatalog.java b/services/core/java/com/android/server/tripwire/SurfaceCatalog.java
 new file mode 100644
-index 0000000..6fcfef9
+index 0000000000000000000000000000000000000000..6fcfef9a9fd76e46fc4e60f5abd792abf92a5172
 --- /dev/null
 +++ b/services/core/java/com/android/server/tripwire/SurfaceCatalog.java
 @@ -0,0 +1,141 @@
@@ -1064,7 +1057,7 @@ index 0000000..6fcfef9
 +}
 diff --git a/services/core/java/com/android/server/tripwire/TripwireInternal.java b/services/core/java/com/android/server/tripwire/TripwireInternal.java
 new file mode 100644
-index 0000000..4ccba87
+index 0000000000000000000000000000000000000000..4ccba87c8f1d3168675fde6e6145c3bceea3c414
 --- /dev/null
 +++ b/services/core/java/com/android/server/tripwire/TripwireInternal.java
 @@ -0,0 +1,39 @@
@@ -1109,7 +1102,7 @@ index 0000000..4ccba87
 +}
 diff --git a/services/core/java/com/android/server/tripwire/TripwireService.java b/services/core/java/com/android/server/tripwire/TripwireService.java
 new file mode 100644
-index 0000000..8ef1a2b
+index 0000000000000000000000000000000000000000..8ef1a2b8538530f6c84175e9b3a5aa4e68237228
 --- /dev/null
 +++ b/services/core/java/com/android/server/tripwire/TripwireService.java
 @@ -0,0 +1,1153 @@
@@ -2268,7 +2261,7 @@ index 0000000..8ef1a2b
 +}
 diff --git a/services/core/java/com/android/server/tripwire/TripwireStore.java b/services/core/java/com/android/server/tripwire/TripwireStore.java
 new file mode 100644
-index 0000000..872d572
+index 0000000000000000000000000000000000000000..872d572bf81b207377af38005b40144b229f45ff
 --- /dev/null
 +++ b/services/core/java/com/android/server/tripwire/TripwireStore.java
 @@ -0,0 +1,681 @@
@@ -2954,10 +2947,10 @@ index 0000000..872d572
 +    }
 +}
 diff --git a/services/java/com/android/server/SystemServer.java b/services/java/com/android/server/SystemServer.java
-index c8b4394..da83d49 100644
+index 611736aa9094249827855517ba9a406b75d6b24b..a7b0be7356f69c4521708ef432e500d3518cf71f 100644
 --- a/services/java/com/android/server/SystemServer.java
 +++ b/services/java/com/android/server/SystemServer.java
-@@ -161,6 +161,7 @@ import com.android.server.companion.datatransfer.continuity.TaskContinuityManage
+@@ -160,6 +160,7 @@ import com.android.server.companion.datatransfer.continuity.TaskContinuityManage
  import com.android.server.companion.virtual.VirtualDeviceManagerService;
  import com.android.server.appprofiles.AppProfilesService;
  import com.android.server.compartments.CompartmentsPolicyService;
@@ -2965,7 +2958,7 @@ index c8b4394..da83d49 100644
  import com.android.server.compat.PlatformCompat;
  import com.android.server.compat.PlatformCompatNative;
  import com.android.server.compat.overrides.AppCompatOverridesService;
-@@ -1843,6 +1844,10 @@ public final class SystemServer implements Dumpable {
+@@ -1869,6 +1870,10 @@ public final class SystemServer implements Dumpable {
              mSystemServiceManager.startService(AppProfilesService.Lifecycle.class);
              t.traceEnd();
  
@@ -2976,6 +2969,3 @@ index c8b4394..da83d49 100644
              t.traceBegin("PinnerService");
              mSystemServiceManager.startService(PinnerService.class);
              t.traceEnd();
--- 
-2.47.3
-

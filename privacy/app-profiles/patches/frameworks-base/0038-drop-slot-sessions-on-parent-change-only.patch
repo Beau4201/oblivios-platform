@@ -1,4 +1,4 @@
-From 1dab3dab5af04e925b882b55b1e5a8d60016d80c Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 05:17:43 +0100
 Subject: [PATCH] app-profiles: drop slot autofill sessions on a parent change
@@ -20,15 +20,17 @@ Doors: the two callers above are the only ways into the drop.
 States: parent drops its slots; slot, Private Space, work and clone profile
 drop nothing of the others; a user without a parent and without profiles has
 nothing to drop.
+
+Patch-File: privacy/app-profiles/0038-drop-slot-sessions-on-parent-change-only
 ---
  .../com/android/server/autofill/AutofillManagerService.java   | 4 ++++
  1 file changed, 4 insertions(+)
 
 diff --git a/services/autofill/java/com/android/server/autofill/AutofillManagerService.java b/services/autofill/java/com/android/server/autofill/AutofillManagerService.java
-index 8e0636a..42fa5de 100644
+index 6422696798bc57beeb067d6d2568cbe1960bc0c9..1892eda3ece479bd16841f67a37c3231091ccc1e 100644
 --- a/services/autofill/java/com/android/server/autofill/AutofillManagerService.java
 +++ b/services/autofill/java/com/android/server/autofill/AutofillManagerService.java
-@@ -618,6 +618,10 @@ public final class AutofillManagerService
+@@ -612,6 +612,10 @@ public final class AutofillManagerService
      // the parent reaches the slot's object: drop it, with its sessions, and let the next use make a new one.
      @GuardedBy("mLock")
      private void dropSlotServicesLocked(@UserIdInt int userId) {
@@ -39,6 +41,3 @@ index 8e0636a..42fa5de 100644
          for (int profileId : mUm.getProfileIds(userId, false)) {
              final UserInfo info = profileId == userId ? null : mUm.getUserInfo(profileId);
              if (info != null && info.isAppSlotProfile()) {
--- 
-2.47.3
-

@@ -1,4 +1,4 @@
-From c30fabe350a7417775f4a96a07744999395bd442 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 23 Dec 2026 04:06:58 +0100
 Subject: [PATCH] security: keep the media session of a Private Space out of
@@ -21,6 +21,8 @@ mayKnowHiddenProfiles is new in UserManagerInternal and RemoteUidQuery.
 Same pattern: getSessions and the session2 tokens are filtered by user;
 pushSessionsChanged reaches only listeners of that user or of all users; the
 remote volume callback demands STATUS_BAR_SERVICE. MediaRouter2 was not read.
+
+Patch-File: privacy/private-space/0067-keep-space-media-session-from-parent
 ---
  .../server/media/MediaSessionService.java     | 192 +++++++++++++++---
  .../com/android/server/pm/RemoteUidQuery.java |  12 ++
@@ -29,7 +31,7 @@ remote volume callback demands STATUS_BAR_SERVICE. MediaRouter2 was not read.
  4 files changed, 185 insertions(+), 32 deletions(-)
 
 diff --git a/services/core/java/com/android/server/media/MediaSessionService.java b/services/core/java/com/android/server/media/MediaSessionService.java
-index 57f6c2f37..a852ef036 100644
+index 57f6c2f37ec964e687fca1bf483be90f7d8fa8b7..a852ef0361e758547c98afc0721adabbaea4d1d4 100644
 --- a/services/core/java/com/android/server/media/MediaSessionService.java
 +++ b/services/core/java/com/android/server/media/MediaSessionService.java
 @@ -45,6 +45,7 @@ import android.content.Intent;
@@ -429,7 +431,7 @@ index 57f6c2f37..a852ef036 100644
                                  keyEvent, session.getPackageName(), session.getSessionToken());
                      }
 diff --git a/services/core/java/com/android/server/pm/RemoteUidQuery.java b/services/core/java/com/android/server/pm/RemoteUidQuery.java
-index 4ec71e328..08e78bb5a 100644
+index 4ec71e32888231072694464492656996ec019a3b..08e78bb5a2ce600fd9d4ca7de1f6c92563b80438 100644
 --- a/services/core/java/com/android/server/pm/RemoteUidQuery.java
 +++ b/services/core/java/com/android/server/pm/RemoteUidQuery.java
 @@ -113,6 +113,18 @@ public final class RemoteUidQuery {
@@ -452,7 +454,7 @@ index 4ec71e328..08e78bb5a 100644
          return mayTell(Binder.getCallingUid(), userId) ? userId : NO_USER_ID;
      }
 diff --git a/services/core/java/com/android/server/pm/UserManagerInternal.java b/services/core/java/com/android/server/pm/UserManagerInternal.java
-index 3f6bf8c3a..46dc8203d 100644
+index 3f6bf8c3af60596393cedd5f364f0ad5fc32a1ba..46dc8203dd3ba03ee30b3eb2086f2ba512cfc649 100644
 --- a/services/core/java/com/android/server/pm/UserManagerInternal.java
 +++ b/services/core/java/com/android/server/pm/UserManagerInternal.java
 @@ -792,6 +792,13 @@ public abstract class UserManagerInternal {
@@ -470,10 +472,10 @@ index 3f6bf8c3a..46dc8203d 100644
       * ObliviOS (ADR-462): for a broadcast that names a hidden profile, the receiver filter that
       * leaves out who may not know it; null for any other user. Not to be called under the activity
 diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
-index 3a94bd6f9..3d6982591 100644
+index 08bbbc2d469e413da79f620bc3ead5cc2a71a9f5..d157b9c2495723073674fe95731daf4ed38db65e 100644
 --- a/services/core/java/com/android/server/pm/UserManagerService.java
 +++ b/services/core/java/com/android/server/pm/UserManagerService.java
-@@ -10346,6 +10346,12 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -10350,6 +10350,12 @@ public class UserManagerService extends IUserManager.Stub {
              return hiddenProfileReceiverFilter(userId);
          }
  
@@ -486,6 +488,3 @@ index 3a94bd6f9..3d6982591 100644
          @Override
          public boolean hidesProfileFromCaller(int callingUid, @UserIdInt int targetUserId) {
              return HiddenProfileGate.hides(
--- 
-2.47.3
-

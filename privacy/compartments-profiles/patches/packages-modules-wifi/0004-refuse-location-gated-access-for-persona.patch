@@ -1,24 +1,17 @@
-From a878358584c0bf79db14a946950c1e0fef9ff402 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Sat, 31 Oct 2026 02:04:07 +0100
 Subject: [PATCH] wifi: refuse location-gated access to an app with a persona
 
 Scan results, the scanner, suggestions, Aware, ranging and Wi-Fi Direct all pass WifiPermissionsUtil. An app with a persona now fails the location checks there (enforceLocationPermission, the fine and coarse variants, both scan-result checks, the nearby-devices check when it requires location, and Wi-Fi Direct), so none of those paths shows it the real surroundings.
----
- .claude/work/compartments-profiles.md         |  1 +
- .../server/wifi/util/WifiPermissionsUtil.java | 24 +++++++++++++++++++
- 2 files changed, 25 insertions(+)
- create mode 100644 .claude/work/compartments-profiles.md
 
-diff --git a/.claude/work/compartments-profiles.md b/.claude/work/compartments-profiles.md
-new file mode 100644
-index 0000000..1650364
---- /dev/null
-+++ b/.claude/work/compartments-profiles.md
-@@ -0,0 +1 @@
-+2026-10-31T02:02 [DECISION] 2026-10-31 P8 Wi-Fi: persona guard (PersonaReader.placeOf(uid)!=0 -> SecurityException / false) added centrally in WifiPermissionsUtil enforceLocationPermission, enforceFine/CoarseLocationPermission, enforceCanAccessScanResults, enforceCanAccessScanResultsForWifiScanner, enforceNearbyDevicesPermission(checkForLocation only), checkCanAccessWifiDirect; repo .worktrees/rest-fixes/wifi; rejected: per-feature hooks in Aware/RTT/P2P (all route through these). Next: bluetooth same way, then format-patch + git am.
+Patch-File: privacy/compartments-profiles/0004-refuse-location-gated-access-for-persona
+---
+ .../server/wifi/util/WifiPermissionsUtil.java | 26 +++++++++++++++++++
+ 1 file changed, 26 insertions(+)
+
 diff --git a/service/java/com/android/server/wifi/util/WifiPermissionsUtil.java b/service/java/com/android/server/wifi/util/WifiPermissionsUtil.java
-index e794512..145815d 100644
+index 92b4a6212f66cac3deb62b3c4d0ee31fc0802600..d4d0ad010c7b102d83c5adebd400291cd487a986 100644
 --- a/service/java/com/android/server/wifi/util/WifiPermissionsUtil.java
 +++ b/service/java/com/android/server/wifi/util/WifiPermissionsUtil.java
 @@ -64,6 +64,7 @@ import androidx.annotation.RequiresApi;
@@ -48,17 +41,19 @@ index e794512..145815d 100644
          if (!checkCallersLocationPermission(pkgName, featureId,
                  uid, /* coarseForTargetSdkLessThanQ */ true, null)) {
              throw new SecurityException(
-@@ -223,6 +229,9 @@ public class WifiPermissionsUtil {
+@@ -223,6 +229,11 @@ public class WifiPermissionsUtil {
          String packageName = attributionSource.getPackageName();
          int uid = attributionSource.getUid();
          checkPackage(uid, packageName);
-+        if (checkForLocation && mPersona.placeOf(uid) != 0) {
-+            throw new SecurityException("UID " + uid + " has a persona: no location access");
++        // Compartments (D6): also an app that renounces location (neverForLocation) is refused; ranging, Aware and Wi-Fi Direct
++        // would still give it distances to access points whose place it knows.
++        if (mPersona.placeOf(uid) != 0) {
++            throw new SecurityException("UID " + uid + " has a persona: no nearby Wi-Fi devices");
 +        }
          // Apps with NETWORK_SETTINGS, NETWORK_SETUP_WIZARD, NETWORK_MANAGED_PROVISIONING,
          // NETWORK_STACK & MAINLINE_NETWORK_STACK, RADIO_SCAN_WITHOUT_LOCATION are granted a bypass.
          if (checkNetworkSettingsPermission(uid) || checkNetworkSetupWizardPermission(uid)
-@@ -463,6 +472,9 @@ public class WifiPermissionsUtil {
+@@ -465,6 +476,9 @@ public class WifiPermissionsUtil {
       */
      public void enforceFineLocationPermission(String pkgName, @Nullable String featureId,
              int uid) {
@@ -68,7 +63,7 @@ index e794512..145815d 100644
          if (!checkCallersFineLocationPermission(pkgName, featureId, uid, false, false)) {
              throw new SecurityException("UID " + uid + " does not have Fine Location permission");
          }
-@@ -511,6 +523,9 @@ public class WifiPermissionsUtil {
+@@ -513,6 +527,9 @@ public class WifiPermissionsUtil {
       */
      public void enforceCoarseLocationPermission(String pkgName, @Nullable String featureId,
              int uid) {
@@ -78,7 +73,7 @@ index e794512..145815d 100644
          if (!checkCallersCoarseLocationPermission(pkgName, featureId,
                  uid, null)) {
              throw new SecurityException(
-@@ -571,6 +586,9 @@ public class WifiPermissionsUtil {
+@@ -573,6 +590,9 @@ public class WifiPermissionsUtil {
              @Nullable String message)
              throws SecurityException {
          checkPackage(uid, pkgName);
@@ -88,7 +83,7 @@ index e794512..145815d 100644
  
          // Apps with NETWORK_SETTINGS, NETWORK_SETUP_WIZARD, NETWORK_MANAGED_PROVISIONING,
          // NETWORK_STACK & MAINLINE_NETWORK_STACK, RADIO_SCAN_WITHOUT_LOCATION are granted a bypass.
-@@ -650,6 +668,9 @@ public class WifiPermissionsUtil {
+@@ -652,6 +672,9 @@ public class WifiPermissionsUtil {
              @Nullable String featureId, int uid, boolean ignoreLocationSettings,
              boolean hideFromAppOps) throws SecurityException {
          checkPackage(uid, pkgName);
@@ -98,7 +93,7 @@ index e794512..145815d 100644
  
          // Apps with NETWORK_SETTINGS or NETWORK_SETUP_WIZARD get a bypass
          if (checkNetworkSettingsPermission(uid) || checkNetworkSetupWizardPermission(uid)) {
-@@ -704,6 +725,9 @@ public class WifiPermissionsUtil {
+@@ -706,6 +729,9 @@ public class WifiPermissionsUtil {
              Log.e(TAG, "Package check exception - " + se);
              return false;
          }
@@ -108,6 +103,3 @@ index e794512..145815d 100644
  
          // Apps with NETWORK_SETTINGS are granted a bypass.
          if (checkNetworkSettingsPermission(uid)) {
--- 
-2.47.3
-

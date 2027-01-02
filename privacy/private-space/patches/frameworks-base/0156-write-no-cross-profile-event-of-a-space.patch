@@ -1,4 +1,4 @@
-From b35e4806bb1430ed765de43537c66dc59bb38eb3 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: rebase <rebase@invalid>
 Date: Wed, 30 Dec 2026 21:45:32 +0100
 Subject: [PATCH] fix: write no cross-profile event of a Private Space
@@ -6,12 +6,14 @@ Subject: [PATCH] fix: write no cross-profile event of a Private Space
 
 Consumers: statsd only; the calls themselves are unchanged.
 Same pattern: all four events of the class.
+
+Patch-File: privacy/private-space/0156-write-no-cross-profile-event-of-a-space
 ---
  .../pm/CrossProfileAppsServiceImpl.java       | 32 +++++++++++++------
  1 file changed, 22 insertions(+), 10 deletions(-)
 
 diff --git a/services/core/java/com/android/server/pm/CrossProfileAppsServiceImpl.java b/services/core/java/com/android/server/pm/CrossProfileAppsServiceImpl.java
-index 9d7a1907c..45fa918e5 100644
+index 9d7a1907cfa42d747c76bc2ee8cf364cef361177..45fa918e5dd3f503fc3b9bf19870b23533b7fba9 100644
 --- a/services/core/java/com/android/server/pm/CrossProfileAppsServiceImpl.java
 +++ b/services/core/java/com/android/server/pm/CrossProfileAppsServiceImpl.java
 @@ -98,10 +98,13 @@ public class CrossProfileAppsServiceImpl extends ICrossProfileApps.Stub {
@@ -74,6 +76,3 @@ index 9d7a1907c..45fa918e5 100644
              return;
          }
          DevicePolicyEventLogger
--- 
-2.47.3
-

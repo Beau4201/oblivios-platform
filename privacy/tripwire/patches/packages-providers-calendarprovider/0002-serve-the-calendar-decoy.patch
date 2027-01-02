@@ -1,4 +1,4 @@
-From dae618b0b896cf3aab0a2e8a969f526c9a7465bb Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 17 Dec 2026 21:35:02 +0100
 Subject: [PATCH] serve the calendar decoy
@@ -7,15 +7,16 @@ Tripwire (ADR-470): a chosen app reads the decoy events, calendars and
 instances of a time or day window, and an empty cursor for every other URI.
 Its writes, batches included, change nothing (ADR-474). The decoy is asked
 before the provider clears the calling identity.
+
+Patch-File: privacy/tripwire/0002-serve-the-calendar-decoy
 ---
  Android.bp                                    |  2 +
  .../providers/calendar/CalendarProvider2.java | 33 +++++++-
  .../providers/calendar/TripwireCalendar.java  | 78 +++++++++++++++++++
  3 files changed, 111 insertions(+), 2 deletions(-)
- create mode 100644 src/com/android/providers/calendar/TripwireCalendar.java
 
 diff --git a/Android.bp b/Android.bp
-index 90f2f0c..48503af 100644
+index 90f2f0c6ea63047960d9ccb568da3ed4fd54babb..48503affeb5cb442756946c6a9ed6a010ce8f705 100644
 --- a/Android.bp
 +++ b/Android.bp
 @@ -27,6 +27,8 @@ android_app {
@@ -28,7 +29,7 @@ index 90f2f0c..48503af 100644
      srcs: [
          "src/**/*.java",
 diff --git a/src/com/android/providers/calendar/CalendarProvider2.java b/src/com/android/providers/calendar/CalendarProvider2.java
-index 3e5c788..3380963 100644
+index 3e5c7887f9eeec3d7e753ab35486961870bea73b..338096368eecb882855b07bcce1878349776d48c 100644
 --- a/src/com/android/providers/calendar/CalendarProvider2.java
 +++ b/src/com/android/providers/calendar/CalendarProvider2.java
 @@ -17,6 +17,7 @@
@@ -135,7 +136,7 @@ index 3e5c788..3380963 100644
      protected static final HashMap<String, String> sEventsProjectionMap;
 diff --git a/src/com/android/providers/calendar/TripwireCalendar.java b/src/com/android/providers/calendar/TripwireCalendar.java
 new file mode 100644
-index 0000000..99310ac
+index 0000000000000000000000000000000000000000..99310ac0f415ab09e3319df63b35ab3516f1f5d3
 --- /dev/null
 +++ b/src/com/android/providers/calendar/TripwireCalendar.java
 @@ -0,0 +1,78 @@
@@ -217,6 +218,3 @@ index 0000000..99310ac
 +        return results;
 +    }
 +}
--- 
-2.47.3
-

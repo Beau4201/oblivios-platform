@@ -1,17 +1,18 @@
-From cb306ca8f382dbed064c88d00c37718c37f09273 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: oblivios <dev@invalid>
 Date: Thu, 17 Dec 2026 15:41:37 +0100
-Subject: [PATCH 31/32] fix ExtSettings.isPrivateProfileUser warning text
+Subject: [PATCH] fix ExtSettings.isPrivateProfileUser warning text
 
+Patch-File: privacy/private-space/0031-fix-extsettings-private-profile-log-message
 ---
  core/java/android/ext/settings/ExtSettings.java | 4 ++--
  1 file changed, 2 insertions(+), 2 deletions(-)
 
 diff --git a/core/java/android/ext/settings/ExtSettings.java b/core/java/android/ext/settings/ExtSettings.java
-index 00feca2..3b2d200 100644
+index de2923dfc60a536c67510da57f24918b389e11c8..b5b37222bb5a3f5ada0cff4add0bf4b9c8d66180 100644
 --- a/core/java/android/ext/settings/ExtSettings.java
 +++ b/core/java/android/ext/settings/ExtSettings.java
-@@ -180,7 +180,7 @@ public class ExtSettings {
+@@ -167,7 +167,7 @@ public class ExtSettings {
      static boolean isPrivateProfileUser(Context ctx, int userId) {
          UserManager um = ctx.getSystemService(UserManager.class);
          if (um == null) {
@@ -20,7 +21,7 @@ index 00feca2..3b2d200 100644
                      + "to false for user " + userId);
              return false;
          }
-@@ -192,7 +192,7 @@ public class ExtSettings {
+@@ -179,7 +179,7 @@ public class ExtSettings {
              return ui != null && ui.isPrivateProfile();
          } catch (SecurityException e) {
              Log.w("ExtSettings", "SecurityException checking private profile for user " + userId
@@ -29,5 +30,3 @@ index 00feca2..3b2d200 100644
              return false;
          }
      }
--- 
-2.47.3

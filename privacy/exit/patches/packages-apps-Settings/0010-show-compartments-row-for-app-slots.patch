@@ -1,26 +1,41 @@
-From f1f60c38707c032b82a0c95f11b1610c939d3b0a Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 17 Dec 2026 06:16:44 +0100
 Subject: [PATCH] oblivios: show Compartments row for App Profiles slots with
  per-user identity (AP-02)
 
+Patch-File: privacy/exit/0010-show-compartments-row-for-app-slots
 ---
- .../app/appinfo/AppCompartmentsPreference.kt  | 45 +++++++++++++++----
- 1 file changed, 36 insertions(+), 9 deletions(-)
+ .../app/appinfo/AppCompartmentsPreference.kt  | 60 ++++++++++++++++---
+ 1 file changed, 51 insertions(+), 9 deletions(-)
 
 diff --git a/src/com/android/settings/spa/app/appinfo/AppCompartmentsPreference.kt b/src/com/android/settings/spa/app/appinfo/AppCompartmentsPreference.kt
-index 3afe0a0..087c726 100644
+index 3afe0a05e6242a49d35873b193004ca2c9ede564..878f6a7c8ed8e4c0fa8cefb589746c9cd96f581f 100644
 --- a/src/com/android/settings/spa/app/appinfo/AppCompartmentsPreference.kt
 +++ b/src/com/android/settings/spa/app/appinfo/AppCompartmentsPreference.kt
-@@ -13,6 +13,7 @@ import android.net.Uri
+@@ -13,10 +13,14 @@ import android.net.Uri
  import android.os.Process
  import android.os.ServiceManager
  import android.os.UserHandle
 +import android.os.UserManager
  import androidx.compose.runtime.Composable
  import androidx.compose.runtime.getValue
++import androidx.compose.runtime.key
  import androidx.compose.runtime.mutableStateOf
-@@ -30,6 +31,7 @@ import com.android.settingslib.spaprivileged.model.app.installed
++import androidx.compose.runtime.produceState
+ import androidx.compose.runtime.remember
++import androidx.compose.runtime.rememberCoroutineScope
+ import androidx.compose.runtime.setValue
+ import androidx.compose.ui.platform.LocalContext
+ import androidx.compose.ui.res.stringResource
+@@ -26,10 +30,14 @@ import com.android.settingslib.spa.framework.compose.LifecycleEffect
+ import com.android.settingslib.spa.widget.preference.Preference
+ import com.android.settingslib.spa.widget.preference.PreferenceModel
+ import com.android.settingslib.spaprivileged.model.app.installed
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.withContext
+ 
  private const val COMPARTMENTS_PACKAGE = "org.oblivios.exit"
  private const val COMPARTMENTS_PAGE = "org.oblivios.exit.ExitAppActivity"
  private const val COMPARTMENTS_SERVICE = "compartments"
@@ -28,7 +43,7 @@ index 3afe0a0..087c726 100644
  
  /**
   * The "Compartments" row of an app's info page: it opens the page of this app in the Compartments app, where the app's profile,
-@@ -45,10 +47,16 @@ private const val COMPARTMENTS_SERVICE = "compartments"
+@@ -45,10 +53,16 @@ private const val COMPARTMENTS_SERVICE = "compartments"
  @Composable
  fun AppCompartmentsPreference(app: ApplicationInfo) {
      val context = LocalContext.current
@@ -46,12 +61,14 @@ index 3afe0a0..087c726 100644
      }
      // MATCH_SYSTEM_ONLY: only the page of the Compartments app of the system image counts. An app installed under the same package
      // name cannot take the row (the package name is the system app's, and a name is held by one signature), and the row would be
-@@ -56,20 +64,25 @@ fun AppCompartmentsPreference(app: ApplicationInfo) {
+@@ -56,20 +70,34 @@ fun AppCompartmentsPreference(app: ApplicationInfo) {
      val available = remember(intent) {
          context.packageManager.resolveActivity(intent, PackageManager.MATCH_SYSTEM_ONLY) != null
      }
-+    val isAppSlot = remember(appUserId) {
-+        appUserId != UserHandle.USER_SYSTEM && isAppSlotUser(context, appUserId)
++    // ObliviOS (ADR-208): the slot answer here and the identity below come over Binder and are asked off the UI thread
++    val isAppSlot by produceState(false, appUserId) {
++        value = appUserId != UserHandle.USER_SYSTEM &&
++            withContext(Dispatchers.IO) { isAppSlotUser(context, appUserId) }
 +    }
      // Only the owner has the row: in any other user (the Duress decoy among them) it would show a ObliviOS-only entry and the owner's
      // choice for the app, which a decoy that must look like a fresh phone cannot afford (review A4).
@@ -70,14 +87,21 @@ index 3afe0a0..087c726 100644
      }
 -    var profile by remember(app.packageName) { mutableStateOf(profileLabel(context, app.packageName)) }
 -    LifecycleEffect(onStart = { profile = profileLabel(context, app.packageName) })
-+    var profile by remember(app.packageName, appUserId) {
-+        mutableStateOf(profileLabel(context, appUserId, app.packageName))
++    var profile by remember(app.packageName, appUserId) { mutableStateOf("") }
++    val scope = rememberCoroutineScope()
++    // runs on the first composition too: a new observer of a started lifecycle gets ON_START. The effect keeps the callback of its
++    // first composition, so it is keyed: the row of another app or user reads its own identity.
++    key(app.packageName, appUserId) {
++        LifecycleEffect(onStart = {
++            scope.launch {
++                profile = withContext(Dispatchers.IO) { profileLabel(context, appUserId, app.packageName) }
++            }
++        })
 +    }
-+    LifecycleEffect(onStart = { profile = profileLabel(context, appUserId, app.packageName) })
      Preference(object : PreferenceModel {
          override val title = stringResource(R.string.app_compartments_label)
          override val summary = { profile }
-@@ -78,11 +91,25 @@ fun AppCompartmentsPreference(app: ApplicationInfo) {
+@@ -78,11 +106,25 @@ fun AppCompartmentsPreference(app: ApplicationInfo) {
      })
  }
  
@@ -106,6 +130,3 @@ index 3afe0a0..087c726 100644
              ICompartmentsPolicy.IDENTITY_CUSTOM -> context.getString(R.string.app_compartments_profile_custom)
              ICompartmentsPolicy.IDENTITY_SYSTEM -> context.getString(R.string.app_compartments_profile_system)
              ICompartmentsPolicy.PROFILE_TRUSTED -> context.getString(R.string.app_compartments_profile_trusted)
--- 
-2.47.3
-

@@ -1,20 +1,22 @@
-From e604cef6dab2d68e61a59fddae4ec0f9b3d70cd1 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 20 Dec 2026 19:52:12 +0100
 Subject: [PATCH] Gate NotificationListenerService cancelAll on listener
  visibility (PS-REV-48)
 
 Pass ManagedServiceInfo into cancelAllNotificationsByListLocked, cancelSnoozedForListenerLocked, and maybeNotifySystemUiListenerLifetimeExtendedListLocked so a listener calling cancelAllNotifications() cancels only notifications visible to it under isVisibleToListener (both directions of PrivateSpaceListenerGate). Filter snoozed records under mNotificationLock outside SnoozeHelper.mLock.
+
+Patch-File: privacy/private-space/0045-gate-listener-cancel-all-on-visibility
 ---
  .../NotificationManagerService.java           | 75 ++++++++++++++++---
  .../server/notification/SnoozeHelper.java     | 15 ++++
  2 files changed, 78 insertions(+), 12 deletions(-)
 
 diff --git a/services/core/java/com/android/server/notification/NotificationManagerService.java b/services/core/java/com/android/server/notification/NotificationManagerService.java
-index cd1f0b3..5904ae3 100644
+index 34acb456d59fa9f2bede790c3518043dbba9d397..0c85a678729c16e78e2ef13154cdae732abd817f 100644
 --- a/services/core/java/com/android/server/notification/NotificationManagerService.java
 +++ b/services/core/java/com/android/server/notification/NotificationManagerService.java
-@@ -4714,9 +4714,9 @@ public class NotificationManagerService extends SystemService {
+@@ -4900,9 +4900,9 @@ public class NotificationManagerService extends SystemService {
              // to system UI.
              synchronized (mNotificationLock) {
                  maybeNotifySystemUiListenerLifetimeExtendedListLocked(mNotificationList,
@@ -26,7 +28,7 @@ index cd1f0b3..5904ae3 100644
              }
          }
  
-@@ -6283,6 +6283,11 @@ public class NotificationManagerService extends SystemService {
+@@ -6641,6 +6641,11 @@ public class NotificationManagerService extends SystemService {
                          }
                      } else {
                          for (NotificationRecord notificationRecord : mNotificationList) {
@@ -38,7 +40,7 @@ index cd1f0b3..5904ae3 100644
                              if (isNotificationRecent(notificationRecord.getUpdateTimeMs())) {
                                  notificationsRapidlyCleared = true;
                                  break;
-@@ -6295,9 +6300,9 @@ public class NotificationManagerService extends SystemService {
+@@ -6653,9 +6658,9 @@ public class NotificationManagerService extends SystemService {
                          // If cancellation will be prevented due to lifetime extension, we send
                          // an update to system UI.
                          maybeNotifySystemUiListenerLifetimeExtendedListLocked(
@@ -50,7 +52,7 @@ index cd1f0b3..5904ae3 100644
                      }
                  }
                  if (notificationsRapidlyCleared) {
-@@ -12899,12 +12904,12 @@ public class NotificationManagerService extends SystemService {
+@@ -13457,12 +13462,12 @@ public class NotificationManagerService extends SystemService {
                              true /*nullPkgIndicatesUserSwitch*/, channelId, flagChecker,
                              false /*includeCurrentProfiles*/, userId, false /*sendDelete*/, reason,
                              null /* listenerName */, true /* wasPosted */,
@@ -65,7 +67,7 @@ index cd1f0b3..5904ae3 100644
                      List<NotificationRecord> snoozed = mSnoozeHelper.cancel(userId, pkg);
                      for (NotificationRecord r : snoozed) {
                          markOffloadedBitmapsForDeletion(r);
-@@ -13015,7 +13020,8 @@ public class NotificationManagerService extends SystemService {
+@@ -13573,7 +13578,8 @@ public class NotificationManagerService extends SystemService {
              @Nullable String pkg, boolean nullPkgIndicatesUserSwitch, @Nullable String channelId,
              FlagChecker flagChecker, boolean includeCurrentProfiles, int userId, boolean sendDelete,
              int reason, String listenerName, boolean wasPosted,
@@ -75,7 +77,7 @@ index cd1f0b3..5904ae3 100644
          Set<String> childNotifications = null;
          for (int i = notificationList.size() - 1; i >= 0; --i) {
              NotificationRecord r = notificationList.get(i);
-@@ -13026,6 +13032,11 @@ public class NotificationManagerService extends SystemService {
+@@ -13584,6 +13590,11 @@ public class NotificationManagerService extends SystemService {
              } else if (!notificationMatchesUserId(r, userId, false)) {
                  continue;
              }
@@ -87,7 +89,7 @@ index cd1f0b3..5904ae3 100644
              // Don't remove notifications to all, if there's no package name specified
              if (nullPkgIndicatesUserSwitch && pkg == null && r.getUserId() == USER_ALL) {
                  continue;
-@@ -13159,13 +13170,19 @@ public class NotificationManagerService extends SystemService {
+@@ -13718,13 +13729,19 @@ public class NotificationManagerService extends SystemService {
                      cancelAllNotificationsByListLocked(mNotificationList,
                              null, false /*nullPkgIndicatesUserSwitch*/, null, flagChecker,
                              includeCurrentProfiles, userId, true /*sendDelete*/, reason,
@@ -111,7 +113,7 @@ index cd1f0b3..5904ae3 100644
                      for (NotificationRecord r : snoozed) {
                          markOffloadedBitmapsForDeletion(r);
                      }
-@@ -13174,6 +13191,34 @@ public class NotificationManagerService extends SystemService {
+@@ -13733,6 +13750,34 @@ public class NotificationManagerService extends SystemService {
          });
      }
  
@@ -146,7 +148,7 @@ index cd1f0b3..5904ae3 100644
      // Warning: The caller is responsible for invoking updateLightsLocked().
      @GuardedBy("mNotificationLock")
      private void cancelGroupChildrenLocked(int userId, String pkg, int callingUid, int callingPid,
-@@ -15030,9 +15075,15 @@ public class NotificationManagerService extends SystemService {
+@@ -15738,9 +15783,15 @@ public class NotificationManagerService extends SystemService {
  
      @GuardedBy("mNotificationLock")
      private void maybeNotifySystemUiListenerLifetimeExtendedListLocked(
@@ -164,7 +166,7 @@ index cd1f0b3..5904ae3 100644
                      record.getSbn().getPackageName(), packageImportance);
          }
 diff --git a/services/core/java/com/android/server/notification/SnoozeHelper.java b/services/core/java/com/android/server/notification/SnoozeHelper.java
-index e14ae55..1c4707d 100644
+index e14ae559bc1ee0e464220b4fea4a0d2011455fc1..1c4707d586ea2a89b6ab7e08ec537cc3156b7a69 100644
 --- a/services/core/java/com/android/server/notification/SnoozeHelper.java
 +++ b/services/core/java/com/android/server/notification/SnoozeHelper.java
 @@ -285,6 +285,21 @@ public final class SnoozeHelper {
@@ -189,5 +191,3 @@ index e14ae55..1c4707d 100644
      protected List<NotificationRecord> cancel(int userId, String pkg) {
          List<NotificationRecord> records = new ArrayList<>();
          synchronized (mLock) {
--- 
-2.47.3

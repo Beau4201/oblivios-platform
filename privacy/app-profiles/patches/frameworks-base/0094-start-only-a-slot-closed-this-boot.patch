@@ -1,4 +1,4 @@
-From 4129a5286431df0749a67378f0e0d4189bd20341 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 27 Dec 2026 22:21:44 +0100
 Subject: [PATCH] fix: start only a slot that this boot has closed (AP-REV-36)
@@ -20,13 +20,15 @@ Consumers: mayStartSlot is read by UserController.startUserInternal only;
 closeSlot is used by the boot pass and createAppSlotUser.
 Same pattern: none.
 No test reaches this service; read only.
+
+Patch-File: privacy/app-profiles/0094-start-only-a-slot-closed-this-boot
 ---
  .../appprofiles/AppProfilesInternal.java      |  2 +-
  .../appprofiles/AppProfilesService.java       | 49 +++++++++++++------
  2 files changed, 36 insertions(+), 15 deletions(-)
 
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesInternal.java b/services/core/java/com/android/server/appprofiles/AppProfilesInternal.java
-index 4abdcc2..adb36c2 100644
+index 4abdcc206a8b7fdde19c90cb83ae927a1ccee83d..adb36c2082081cdb61208a654cc852bc67f866ad 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesInternal.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesInternal.java
 @@ -15,7 +15,7 @@ public interface AppProfilesInternal {
@@ -39,7 +41,7 @@ index 4abdcc2..adb36c2 100644
  
      /** Returns profile metadata for {@code (packageName, slotUserId)}, or null if absent. */
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
-index aa4033e..f9e6aef 100644
+index aa4033ee970ff6e563afd21b1326f62f926ef28d..f9e6aef1726c6d15dc482aa9118df39183b6976d 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 @@ -107,8 +107,8 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
@@ -148,6 +150,3 @@ index aa4033e..f9e6aef 100644
          }
  
          @Override
--- 
-2.47.3
-

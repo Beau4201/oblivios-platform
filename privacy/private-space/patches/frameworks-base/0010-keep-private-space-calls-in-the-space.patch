@@ -1,21 +1,22 @@
-From 4b1a981249e6292adc77f733010d82da8f1d255a Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: oblivios <dev@invalid>
 Date: Wed, 16 Dec 2026 19:33:23 +0100
 Subject: [PATCH] keep private space calls in the space
 
 The default cross-profile intent filters of a Private Space send DIAL, CALL, CALL_BUTTON and SMS/MMS to the parent, so the call history and the messages of the space land in the personal profile. The six filters are now installed only when PRIVATE_SPACE_ALLOW_CROSS_PROFILE_CALLS_SMS is on; the emergency pair always stays. A change of the setting re-installs the set at once, and the set is restored at boot after an OTA, which installs the emergency pair because the settings provider does not exist yet.
+
+Patch-File: privacy/private-space/0010-keep-private-space-calls-in-the-space
 ---
  ...DefaultCrossProfileIntentFiltersUtils.java |  27 +++++
  .../server/pm/PrivateProfileCallFilters.java  |  35 ++++++
  .../android/server/pm/UserManagerService.java | 103 +++++++++++++++++-
  3 files changed, 160 insertions(+), 5 deletions(-)
- create mode 100644 services/core/java/com/android/server/pm/PrivateProfileCallFilters.java
 
 diff --git a/services/core/java/com/android/server/pm/DefaultCrossProfileIntentFiltersUtils.java b/services/core/java/com/android/server/pm/DefaultCrossProfileIntentFiltersUtils.java
-index fb282319f..3db78d46d 100644
+index ec1dc4ab042bdb97350db0185532d910e1c4114f..945cf5766180759f952245f2502e8f7263e22078 100644
 --- a/services/core/java/com/android/server/pm/DefaultCrossProfileIntentFiltersUtils.java
 +++ b/services/core/java/com/android/server/pm/DefaultCrossProfileIntentFiltersUtils.java
-@@ -795,6 +795,33 @@ public class DefaultCrossProfileIntentFiltersUtils {
+@@ -840,6 +840,33 @@ public class DefaultCrossProfileIntentFiltersUtils {
                      .addDataScheme("mmsto")
                      .build();
  
@@ -51,7 +52,7 @@ index fb282319f..3db78d46d 100644
                  DIAL_MIME_PRIVATE_PROFILE,
 diff --git a/services/core/java/com/android/server/pm/PrivateProfileCallFilters.java b/services/core/java/com/android/server/pm/PrivateProfileCallFilters.java
 new file mode 100644
-index 000000000..37521e02f
+index 0000000000000000000000000000000000000000..37521e02faa82077e35edffc88aa71fa4359fc9e
 --- /dev/null
 +++ b/services/core/java/com/android/server/pm/PrivateProfileCallFilters.java
 @@ -0,0 +1,35 @@
@@ -91,7 +92,7 @@ index 000000000..37521e02f
 +    }
 +}
 diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
-index fdff43117..02acea1fa 100644
+index cbeac36a70315707161434120e89c81307a8ad6e..204736e4df2b28d7bc3d4e589c3d6a68206998d3 100644
 --- a/services/core/java/com/android/server/pm/UserManagerService.java
 +++ b/services/core/java/com/android/server/pm/UserManagerService.java
 @@ -110,6 +110,7 @@ import android.content.pm.parsing.FrameworkParsingPackageUtils;
@@ -218,7 +219,7 @@ index fdff43117..02acea1fa 100644
          showHsumNotificationIfNeeded();
  
          if (UserManagerInternal.shouldShowNotificationForBackgroundUserSounds()) {
-@@ -7341,8 +7429,14 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -7345,8 +7433,14 @@ public class UserManagerService extends IUserManager.Stub {
          if (profileDetails == null || !profileDetails.isProfile()) {
              return;
          }
@@ -234,7 +235,7 @@ index fdff43117..02acea1fa 100644
          if (filters.isEmpty()) {
              return;
          }
-@@ -7352,10 +7446,9 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -7356,10 +7450,9 @@ public class UserManagerService extends IUserManager.Stub {
                  profileRestrictions.getBoolean(
                          UserManager.DISALLOW_SHARE_INTO_MANAGED_PROFILE,
                          /* defaultValue = */ false);
@@ -247,6 +248,3 @@ index fdff43117..02acea1fa 100644
              if (disallowSharingIntoProfile && filter.letsPersonalDataIntoProfile) {
                  continue;
              }
--- 
-2.47.3
-

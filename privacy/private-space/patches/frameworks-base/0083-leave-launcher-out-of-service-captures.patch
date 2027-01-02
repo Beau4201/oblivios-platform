@@ -1,4 +1,4 @@
-From 8b3735fc8c85bb91adafd5f387fe88bd5107a7c6 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 23 Dec 2026 04:38:34 +0100
 Subject: [PATCH] security: leave a launcher that draws an open Private Space
@@ -8,29 +8,32 @@ A service screenshot, a window screenshot and the screenshot action of a service
 
 Consumers: copyWindowSurfacesOfUsers has one caller, takeScreenshot; the two new WindowManagerInternal methods are called from AbstractAccessibilityServiceConnection only.
 Same pattern: the accessibility tree of these windows is withheld by the launcher (0069, Launcher3 0001).
+
+Patch-File: privacy/private-space/0083-leave-launcher-out-of-service-captures
 ---
- ...bstractAccessibilityServiceConnection.java | 25 +++++++-
- .../server/wm/WindowManagerInternal.java      | 10 ++++
- .../server/wm/WindowManagerService.java       | 60 ++++++++++++++++++-
- 3 files changed, 93 insertions(+), 2 deletions(-)
+ ...bstractAccessibilityServiceConnection.java | 30 +++++++++++-
+ .../server/wm/WindowManagerInternal.java      |  7 +++
+ .../server/wm/WindowManagerService.java       | 48 ++++++++++++++++++-
+ 3 files changed, 83 insertions(+), 2 deletions(-)
 
 diff --git a/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java b/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
-index 6aaf8d641..25a34b4b0 100644
+index 8d7e255fc534f78bd36865ee679719fed92e9529..41a8d5554a241bb4135a7ab64b2182a23ff972f8 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
-@@ -1071,6 +1071,11 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+@@ -1071,6 +1071,12 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
                      mSystemSupport::isClosedPrivateSpaceVisible)) {
                  return false;
              }
-+            // ObliviOS (ADR-497): a screenshot would keep what home or recents draws of a space
++            // ObliviOS (ADR-497): the screenshot is taken later and whole, so it could hold what
++            // home or recents draws of an open space by then (PS-REV-79)
 +            if (action == AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT
-+                    && isLauncherOfOpenSpaceVisible()) {
++                    && isClosedSpaceOpen()) {
 +                return false;
 +            }
              return mSystemActionPerformer.performSystemAction(action);
          } finally {
              Binder.restoreCallingIdentity(identity);
-@@ -1405,10 +1410,18 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+@@ -1405,10 +1411,18 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
              final int resolvedWindowId = resolveAccessibilityWindowIdLocked(accessibilityWindowId);
              // ObliviOS (PS-16): a window of a Private Space is an invalid window for a service
              final boolean privateSpaceBlocked;
@@ -50,28 +53,32 @@ index 6aaf8d641..25a34b4b0 100644
                      : mA11yWindowManager.getConnectionLocked(
                              resolveCallingUserId(), resolvedWindowId);
              if (connection == null) {
-@@ -1494,6 +1507,16 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+@@ -1494,6 +1508,20 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
          }
      }
  
-+    // ObliviOS (ADR-497): home or recents on screen draws an open space that is closed to services
-+    private boolean isLauncherOfOpenSpaceVisible() {
++    // ObliviOS (ADR-497): an unlocked space that is closed to services; one that is stopping counts
++    private boolean isClosedSpaceOpen() {
 +        final int[] blockedUsers;
 +        synchronized (mLock) {
 +            blockedUsers = mSecurityPolicy.getBlockedPrivateSpaceUserIdsLocked();
 +        }
-+        return blockedUsers.length > 0
-+                && mWindowManagerService.hasVisibleLauncherWindowOfOpenSpace(blockedUsers);
++        for (int userId : blockedUsers) {
++            if (android.os.storage.StorageManager.isCeStorageUnlocked(userId)) {
++                return true;
++            }
++        }
++        return false;
 +    }
 +
      @RequiresNoPermission
      @Override
      public void takeScreenshot(int displayId, RemoteCallback callback) {
 diff --git a/services/core/java/com/android/server/wm/WindowManagerInternal.java b/services/core/java/com/android/server/wm/WindowManagerInternal.java
-index 957bb0edc..f7e781f88 100644
+index 957bb0edcdb5cf38668fad6bbc7cb4f3aff79808..40f1d229961f73967688b2db19c9797bacce729a 100644
 --- a/services/core/java/com/android/server/wm/WindowManagerInternal.java
 +++ b/services/core/java/com/android/server/wm/WindowManagerInternal.java
-@@ -1232,6 +1232,16 @@ public abstract class WindowManagerInternal {
+@@ -1232,6 +1232,13 @@ public abstract class WindowManagerInternal {
       */
      public abstract boolean isWindowOfUsers(IBinder token, int[] userIds);
  
@@ -82,14 +89,11 @@ index 957bb0edc..f7e781f88 100644
 +     */
 +    public abstract boolean isLauncherWindowOfOpenSpace(IBinder token, int[] userIds);
 +
-+    /** ObliviOS (ADR-497): the same question for every visible window, before a whole capture. */
-+    public abstract boolean hasVisibleLauncherWindowOfOpenSpace(int[] userIds);
-+
      /**
       * ObliviOS (PS-25): sets whether third-party accessibility overlays must be hidden while a
       * Private Space window is visible.
 diff --git a/services/core/java/com/android/server/wm/WindowManagerService.java b/services/core/java/com/android/server/wm/WindowManagerService.java
-index 2875cd909..9dde07454 100644
+index 2875cd9093e4cb9d48846fde47bea98b521142dd..7176f8ac20916b6836f40301b460c39186a7fc9f 100644
 --- a/services/core/java/com/android/server/wm/WindowManagerService.java
 +++ b/services/core/java/com/android/server/wm/WindowManagerService.java
 @@ -9937,16 +9937,21 @@ public class WindowManagerService extends IWindowManager.Stub
@@ -124,7 +128,7 @@ index 2875cd909..9dde07454 100644
                          copies.add(new SurfaceControl(surface, "PrivateSpaceA11yExclude"));
                      }
                  });
-@@ -9971,6 +9977,58 @@ public class WindowManagerService extends IWindowManager.Stub
+@@ -9971,6 +9977,46 @@ public class WindowManagerService extends IWindowManager.Stub
              return copies.toArray(new SurfaceControl[0]);
          }
  
@@ -136,18 +140,6 @@ index 2875cd909..9dde07454 100644
 +            synchronized (mGlobalLock) {
 +                final WindowState window = mWindowMap.get(token);
 +                return window != null && getLauncherUidsLocked().contains(window.getOwningUid());
-+            }
-+        }
-+
-+        @Override
-+        public boolean hasVisibleLauncherWindowOfOpenSpace(int[] userIds) {
-+            if (!isStorageOfAnyUserOpen(userIds)) {
-+                return false;
-+            }
-+            synchronized (mGlobalLock) {
-+                final ArraySet<Integer> uids = getLauncherUidsLocked();
-+                return mRoot.getWindow(
-+                        w -> w.isVisible() && uids.contains(w.getOwningUid())) != null;
 +            }
 +        }
 +
@@ -183,6 +175,3 @@ index 2875cd909..9dde07454 100644
          @Override
          public boolean hasVisibleWindowOfUsers(int[] userIds) {
              synchronized (mGlobalLock) {
--- 
-2.47.3
-

@@ -1,4 +1,4 @@
-From fb2ddd76603cad4946af96d038722b05ec8709f2 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 07:08:14 +0100
 Subject: [PATCH] app-profiles: keep no data of an app that leaves a slot
@@ -22,6 +22,8 @@ rollbackInstalledProfile and deleteProfile use it as before, uninstallGmsFromSlo
 aNewProfileStartsWithoutKeptData is the test of this, called by main; installExistingPackageInSlot is changed in the fake only.
 Same pattern: the other install in a slot, installGmsInSlot, is of Google Play and not of a profile.
 No run reaches UninstallRepository: no test of the module builds it on a host.
+
+Patch-File: privacy/app-profiles/0049-keep-no-data-of-a-slot-app
 ---
  .../v2/model/UninstallRepository.kt           | 32 +++++++++++++
  .../appprofiles/AppProfilesController.java    |  6 +++
@@ -29,10 +31,10 @@ No run reaches UninstallRepository: no test of the module builds it on a host.
  3 files changed, 84 insertions(+)
 
 diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
-index c529f20..03d8e3a 100644
+index bbe7c9404d66283bcd77036ffb72529cde4468b0..559038cabcbc9ab9eb6aeee53804844d6b1250a9 100644
 --- a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
 +++ b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
-@@ -342,6 +342,7 @@ class UninstallRepository(private val context: Context) {
+@@ -373,6 +373,7 @@ class UninstallRepository(private val context: Context) {
          var suggestToKeepAppData = pkgInfo?.applicationInfo != null
                  && (pkgInfo.applicationInfo?.hasFragileUserData() == true)
                  && !isArchive
@@ -40,7 +42,7 @@ index c529f20..03d8e3a 100644
  
          var appDataSize: Long = 0
          if (suggestToKeepAppData) {
-@@ -428,6 +429,30 @@ class UninstallRepository(private val context: Context) {
+@@ -459,6 +460,30 @@ class UninstallRepository(private val context: Context) {
          return customUserManager!!.isUserOfType(UserManager.USER_TYPE_PROFILE_CLONE)
      }
  
@@ -71,7 +73,7 @@ index c529f20..03d8e3a 100644
      /**
       * Get number of bytes of the app data of the package.
       *
-@@ -841,6 +866,13 @@ class UninstallRepository(private val context: Context) {
+@@ -849,6 +874,13 @@ class UninstallRepository(private val context: Context) {
          var flags = if (uninstallFromAllUsers) PackageManager.DELETE_ALL_USERS else 0
          flags = flags or if (keepData) PackageManager.DELETE_KEEP_DATA else 0
          flags = flags or deleteFlags
@@ -86,10 +88,10 @@ index c529f20..03d8e3a 100644
          try {
              context.createContextAsUser(targetUser, 0)
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
-index 5304d6a..988c1d5 100644
+index d5201a4cde5123d4426fc4abedc93fb3dd6d77f7..3f63751122b2f3ebb763401029d2e1dbba28c259 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
-@@ -250,6 +250,12 @@ public final class AppProfilesController {
+@@ -253,6 +253,12 @@ public final class AppProfilesController {
  
          // An app that was installed inside the slot since the boot has no profile yet, but it has data.
          boolean wasThere = !createdSlot && mPorts.isPackageInstalledInSlot(packageName, slotUserId);
@@ -103,7 +105,7 @@ index 5304d6a..988c1d5 100644
              if (createdSlot) {
                  mPorts.stopAndRemoveSlotUser(slotUserId);
 diff --git a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
-index 51e4be0..fd9a2da 100644
+index 51e4be05ad7db7964a699350267b552fc3451124..fd9a2dac1b7bcbfe351ddcff485e7f004820622f 100644
 --- a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
 +++ b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
 @@ -56,6 +56,9 @@ public final class AppProfilesControllerTest {
@@ -191,6 +193,3 @@ index 51e4be0..fd9a2da 100644
          theDeviceIsFollowedWithoutAWrite();
          aFailedCreationKeepsAnAppThatWasThere();
          aSlotWithAnAppIsKept();
--- 
-2.47.3
-

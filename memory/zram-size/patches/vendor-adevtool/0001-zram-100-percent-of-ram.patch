@@ -22,16 +22,18 @@ with the same load of 4 GB of cold swap, 80% was below that line 55% of
 the time and 100% never, with the same physical zram (1405 MB against
 1452 MB). The stock 50% was below it all the time. zram is compressed RAM
 used only when filled, so the larger limit costs no memory until needed.
+
+Patch-File: memory/zram-size/0001-zram-100-percent-of-ram
 ---
  config/device/common/sysprop-inclusion.yml       |  2 --
  config/mk/google_devices/common/device-common.mk | 15 +++++++++++++++
  2 files changed, 15 insertions(+), 2 deletions(-)
 
 diff --git a/config/device/common/sysprop-inclusion.yml b/config/device/common/sysprop-inclusion.yml
-index b01fc41..ab73e1e 100644
+index 6c786a60799b68987dc93d00b122bc7c7e72116b..d314d1d84506972ed9681e70d6d9eb34dc7e58f2 100644
 --- a/config/device/common/sysprop-inclusion.yml
 +++ b/config/device/common/sysprop-inclusion.yml
-@@ -139,8 +139,6 @@ sysprop_inclusions:
+@@ -149,8 +149,6 @@ sysprop_inclusions:
    - mmd.zram.comp_algorithm = lz4
    - mmd.zram.comp_algorithm = lz77eh
    - mmd.zram.enabled = true
@@ -41,9 +43,10 @@ index b01fc41..ab73e1e 100644
    - mmd.zram.writeback.device_size = 2147483648
    - mmd.zram.writeback.enabled = true
 diff --git a/config/mk/google_devices/common/device-common.mk b/config/mk/google_devices/common/device-common.mk
+index 1f3147c41a79cc40f1d99bec7bb52efa798e2a8e..b1aea6bbee34501100105bdf8efd8968de9de832 100644
 --- a/config/mk/google_devices/common/device-common.mk
 +++ b/config/mk/google_devices/common/device-common.mk
-@@ -84,3 +84,18 @@ PRODUCT_PACKAGES_DEBUG += \
+@@ -53,3 +53,18 @@ PRODUCT_PACKAGES_DEBUG += \
      AirPodsDebugHarness \
      AirPodsProbeNoPerm \
      AirPodsProbeBtPriv
@@ -62,6 +65,3 @@ diff --git a/config/mk/google_devices/common/device-common.mk b/config/mk/google
 +# 55% of the time and 100% never, at the same physical zram (docs/research/
 +# stallion-memory-pressure-investigation.md, "Zram capacity").
 +PRODUCT_PRODUCT_PROPERTIES += mmd.zram.size=100%
--- 
-2.56.0
-

@@ -1,24 +1,33 @@
-From 30f2de8717edcc08c02fc234d3828515c13450cc Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 05:29:26 +0100
 Subject: [PATCH] persona: refuse a caller that acts for an app with a persona
  (CMP-AUD-06)
 
+Patch-File: privacy/compartments-profiles/0010-walk-attribution-chain
 ---
- .../server/wifi/util/WifiPermissionsUtil.java        | 12 +++++++++++-
- 1 file changed, 11 insertions(+), 1 deletion(-)
+ .../server/wifi/util/WifiPermissionsUtil.java | 20 ++++++++++++++++++-
+ 1 file changed, 19 insertions(+), 1 deletion(-)
 
 diff --git a/service/java/com/android/server/wifi/util/WifiPermissionsUtil.java b/service/java/com/android/server/wifi/util/WifiPermissionsUtil.java
-index e7ec58c..3f84691 100644
+index 95cd44dbe8a778f23202ccb4993c1088406632f3..11f03406c26b02d8d5a1ac2691f8a3bfe20619fa 100644
 --- a/service/java/com/android/server/wifi/util/WifiPermissionsUtil.java
 +++ b/service/java/com/android/server/wifi/util/WifiPermissionsUtil.java
-@@ -204,6 +204,16 @@ public class WifiPermissionsUtil {
+@@ -207,6 +207,24 @@ public class WifiPermissionsUtil {
          return true;
      }
  
 +    /** ObliviOS (ADR-208): whether the caller, or an app that it acts for, has a persona: a proxy does not scan for one. */
 +    private boolean chainHasPersona(AttributionSource source) {
-+        for (AttributionSource s = source; s != null; s = s.getNext()) {
++        if (mPersona.hasPersona(source.getUid())) {
++            return true;
++        }
++        // The chain is believed only from a caller that may blame other apps, so no app can ask about any uid.
++        if (mContext.checkPermission(Manifest.permission.UPDATE_APP_OPS_STATS, -1, source.getUid())
++                != PackageManager.PERMISSION_GRANTED) {
++            return false;
++        }
++        for (AttributionSource s = source.getNext(); s != null; s = s.getNext()) {
 +            if (mPersona.hasPersona(s.getUid())) {
 +                return true;
 +            }
@@ -29,7 +38,7 @@ index e7ec58c..3f84691 100644
      /**
       * Check and enforce NEARBY_WIFI_DEVICES permission and optionally enforce for either location
       * disavowal or location permission.
-@@ -238,7 +248,7 @@ public class WifiPermissionsUtil {
+@@ -241,7 +259,7 @@ public class WifiPermissionsUtil {
          int uid = attributionSource.getUid();
          checkPackage(uid, packageName);
          // Compartments (D6, audit M1): also an app that renounces location (neverForLocation) is refused; use upstream message.
@@ -38,6 +47,3 @@ index e7ec58c..3f84691 100644
              throw new SecurityException("package=" + packageName + " UID=" + uid
                      + " does not have nearby devices permission.");
          }
--- 
-2.47.3
-

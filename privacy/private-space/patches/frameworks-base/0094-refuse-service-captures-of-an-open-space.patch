@@ -1,4 +1,4 @@
-From 86a9f9ba3c41e0eeddc3f9c2b2726ed034533fd5 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 23 Dec 2026 17:31:24 +0100
 Subject: [PATCH] security: refuse service captures of an open Private Space
@@ -23,6 +23,8 @@ search screenshots and screen recording are not service calls and are not read.
 States: a stopping space counts until its storage is locked; after that its
 windows are gone and the exclusion stays. A failing storage query fails the
 capture. No user stop path is changed.
+
+Patch-File: privacy/private-space/0094-refuse-service-captures-of-an-open-space
 ---
  ...bstractAccessibilityServiceConnection.java | 23 ++++---
  .../server/wm/WindowManagerInternal.java      |  7 ---
@@ -31,7 +33,7 @@ capture. No user stop path is changed.
  4 files changed, 77 insertions(+), 63 deletions(-)
 
 diff --git a/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java b/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
-index 04e8665f4..1c10204c3 100644
+index 5ca2875efaf97d6eb35be521c0aac35afdf2fbb7..8992ac45df1dabc1e4fe0dc4549742afc365f113 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
 @@ -1408,21 +1408,19 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
@@ -78,7 +80,7 @@ index 04e8665f4..1c10204c3 100644
                      new ScreenCaptureInternal.ScreenCaptureListener(
                              (screenshotBuffer, result) -> {
 diff --git a/services/core/java/com/android/server/wm/WindowManagerInternal.java b/services/core/java/com/android/server/wm/WindowManagerInternal.java
-index 7e9c14ac3..66596a9f0 100644
+index 7e9c14ac3006f4a4e1670b359e31742ce2de5a6d..66596a9f0e80c52abaf6151b011f473b2c0c948b 100644
 --- a/services/core/java/com/android/server/wm/WindowManagerInternal.java
 +++ b/services/core/java/com/android/server/wm/WindowManagerInternal.java
 @@ -1232,13 +1232,6 @@ public abstract class WindowManagerInternal {
@@ -96,7 +98,7 @@ index 7e9c14ac3..66596a9f0 100644
       * ObliviOS (ADR-462): sets whether third-party accessibility overlays must be hidden while a
       * Private Space window is visible.
 diff --git a/services/core/java/com/android/server/wm/WindowManagerService.java b/services/core/java/com/android/server/wm/WindowManagerService.java
-index b9277ea18..269c8f3da 100644
+index b9277ea184653e819c5a622afef9eb9f07b8e6ae..269c8f3da800dbb5baa96c2c9d21fc6841314f44 100644
 --- a/services/core/java/com/android/server/wm/WindowManagerService.java
 +++ b/services/core/java/com/android/server/wm/WindowManagerService.java
 @@ -9937,21 +9937,16 @@ public class WindowManagerService extends IWindowManager.Stub
@@ -179,7 +181,7 @@ index b9277ea18..269c8f3da 100644
          public boolean hasVisibleWindowOfUsers(int[] userIds) {
              synchronized (mGlobalLock) {
 diff --git a/services/tests/servicestests/src/com/android/server/accessibility/AbstractAccessibilityServiceConnectionTest.java b/services/tests/servicestests/src/com/android/server/accessibility/AbstractAccessibilityServiceConnectionTest.java
-index 256c3c17b..027f143ae 100644
+index 256c3c17b241d36a65e55fab828cb3bd0014effe..027f143ae4dc57f813c066fa9970222c87fb93a6 100644
 --- a/services/tests/servicestests/src/com/android/server/accessibility/AbstractAccessibilityServiceConnectionTest.java
 +++ b/services/tests/servicestests/src/com/android/server/accessibility/AbstractAccessibilityServiceConnectionTest.java
 @@ -93,6 +93,7 @@ import android.os.PowerManager;
@@ -265,6 +267,3 @@ index 256c3c17b..027f143ae 100644
      @Test
      @EnableFlags(android.view.accessibility.Flags.FLAG_FIX_TAKE_SCREENSHOT_OF_WINDOW_BOUNDS)
      public void takeScreenshotOfWindow_flagOn_withBounds_setsSourceCrop() throws Exception {
--- 
-2.47.3
-

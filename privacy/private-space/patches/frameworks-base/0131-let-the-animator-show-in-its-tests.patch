@@ -1,4 +1,4 @@
-From bab7c359ce18ce5948827844d6b47c35c6ca3185 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 27 Dec 2026 20:11:48 +0100
 Subject: [PATCH] test: let the animator show in the two tests of the chip view
@@ -12,12 +12,14 @@ Consumers: none, test code.
 Same pattern: the first version of the controller has no animator.
 Tests: the two tests themselves; they need the layouts of SystemUI and were
 compiled, not run.
+
+Patch-File: privacy/private-space/0131-let-the-animator-show-in-its-tests
 ---
  .../systemui/privacy/PrivacyDialogControllerV2Test.kt        | 5 +++++
  1 file changed, 5 insertions(+)
 
 diff --git a/packages/SystemUI/multivalentTests/src/com/android/systemui/privacy/PrivacyDialogControllerV2Test.kt b/packages/SystemUI/multivalentTests/src/com/android/systemui/privacy/PrivacyDialogControllerV2Test.kt
-index 47e6f2b..89cd590 100644
+index 47e6f2b94cb9b916de515ff9ed462c7719a73ab7..89cd590ae49d7a1bb9faefd6b3dcd6193fa0d273 100644
 --- a/packages/SystemUI/multivalentTests/src/com/android/systemui/privacy/PrivacyDialogControllerV2Test.kt
 +++ b/packages/SystemUI/multivalentTests/src/com/android/systemui/privacy/PrivacyDialogControllerV2Test.kt
 @@ -236,6 +236,9 @@ class PrivacyDialogControllerV2Test : SysuiTestCase() {

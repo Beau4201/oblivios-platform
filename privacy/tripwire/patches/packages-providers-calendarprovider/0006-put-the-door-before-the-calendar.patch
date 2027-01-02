@@ -1,4 +1,4 @@
-From de59a4472e43ad2146889594668203f3c9fd3b14 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sat, 26 Dec 2026 05:22:04 +0100
 Subject: [PATCH] tripwire: put the door before the calendar (ADR-535,
@@ -14,13 +14,15 @@ starts no sync and registers no receiver.
 Kept: mFilled lives as long as the decoy.
 Tests: decoy-provider/test/twin.py calendar.
 Not done: the mutants, and a reading of each site that selfcheck.py lists.
+
+Patch-File: privacy/tripwire/0006-put-the-door-before-the-calendar
 ---
- .../providers/calendar/CalendarProvider2.java |  37 +-----
- .../providers/calendar/TripwireCalendar.java  | 107 +++++-------------
- 2 files changed, 31 insertions(+), 113 deletions(-)
+ .../providers/calendar/CalendarProvider2.java |  37 +--
+ .../providers/calendar/TripwireCalendar.java  | 223 +++++++++++-------
+ 2 files changed, 146 insertions(+), 114 deletions(-)
 
 diff --git a/src/com/android/providers/calendar/CalendarProvider2.java b/src/com/android/providers/calendar/CalendarProvider2.java
-index 13fc6f2..ba62e9d 100644
+index 4023954d40368893f6340682e3fcc5f0df354889..a164c34f2286b6b60b58178ef9df4e944dc0728b 100644
 --- a/src/com/android/providers/calendar/CalendarProvider2.java
 +++ b/src/com/android/providers/calendar/CalendarProvider2.java
 @@ -17,7 +17,6 @@
@@ -70,7 +72,7 @@ index 13fc6f2..ba62e9d 100644
          } finally {
              restoreCallingIdentityInternal(identity);
              mStats.finishOperation(callingUid);
-@@ -2301,10 +2294,6 @@ public class CalendarProvider2 extends SQLiteContentProvider implements OnAccoun
+@@ -2314,10 +2307,6 @@ public class CalendarProvider2 extends SQLiteContentProvider implements OnAccoun
  
      @Override
      public int bulkInsert(Uri uri, ContentValues[] values) {
@@ -81,7 +83,7 @@ index 13fc6f2..ba62e9d 100644
          final int callingUid = Binder.getCallingUid();
          mCallingUid.set(callingUid);
  
-@@ -2319,15 +2308,6 @@ public class CalendarProvider2 extends SQLiteContentProvider implements OnAccoun
+@@ -2332,15 +2321,6 @@ public class CalendarProvider2 extends SQLiteContentProvider implements OnAccoun
      @Override
      public ContentProviderResult[] applyBatch(ArrayList<ContentProviderOperation> operations)
              throws OperationApplicationException {
@@ -97,7 +99,7 @@ index 13fc6f2..ba62e9d 100644
          final int callingUid = Binder.getCallingUid();
          mCallingUid.set(callingUid);
  
-@@ -2341,11 +2321,6 @@ public class CalendarProvider2 extends SQLiteContentProvider implements OnAccoun
+@@ -2354,11 +2334,6 @@ public class CalendarProvider2 extends SQLiteContentProvider implements OnAccoun
  
      @Override
      public Uri insert(Uri uri, ContentValues values) {
@@ -109,7 +111,7 @@ index 13fc6f2..ba62e9d 100644
          if (!applyingBatch()) {
              mCallingUid.set(Binder.getCallingUid());
          }
-@@ -2355,9 +2330,6 @@ public class CalendarProvider2 extends SQLiteContentProvider implements OnAccoun
+@@ -2368,9 +2343,6 @@ public class CalendarProvider2 extends SQLiteContentProvider implements OnAccoun
  
      @Override
      public int update(Uri uri, ContentValues values, String selection, String[] selectionArgs) {
@@ -119,7 +121,7 @@ index 13fc6f2..ba62e9d 100644
          if (uri.equals(CalendarAlarmManager.SCHEDULE_ALARM_REMOVE_URI)) {
              if (mPostInitializeWorkRunning) {
                  mPendingScheduledAlarmsRemoval = true;
-@@ -2373,9 +2345,6 @@ public class CalendarProvider2 extends SQLiteContentProvider implements OnAccoun
+@@ -2386,9 +2358,6 @@ public class CalendarProvider2 extends SQLiteContentProvider implements OnAccoun
  
      @Override
      public int delete(Uri uri, String selection, String[] selectionArgs) {
@@ -130,10 +132,10 @@ index 13fc6f2..ba62e9d 100644
              mCallingUid.set(Binder.getCallingUid());
          }
 diff --git a/src/com/android/providers/calendar/TripwireCalendar.java b/src/com/android/providers/calendar/TripwireCalendar.java
-index 14715da..cde538a 100644
+index 14715dad49f54f43a9ea349a5f1afe426dc99233..bb3a146192d268b9fe1105c39309a239804f1f6d 100644
 --- a/src/com/android/providers/calendar/TripwireCalendar.java
 +++ b/src/com/android/providers/calendar/TripwireCalendar.java
-@@ -4,79 +4,53 @@
+@@ -4,79 +4,78 @@
  
  package com.android.providers.calendar;
  
@@ -155,9 +157,15 @@ index 14715da..cde538a 100644
 -import android.os.Binder;
 -import android.os.UserHandle;
 +import android.content.pm.ProviderInfo;
++import android.os.Handler;
++import android.os.SystemClock;
  import android.provider.CalendarContract;
  import android.provider.CalendarContract.Calendars;
  import android.provider.CalendarContract.Events;
++import android.text.format.DateUtils;
++import android.util.Log;
++
++import com.android.internal.os.BackgroundThread;
  
  import org.oblivios.decoy.content.TripwirePersona;
  import org.oblivios.decoy.content.surface.CalEvent;
@@ -167,8 +175,10 @@ index 14715da..cde538a 100644
  
 -import java.util.List;
 -import java.util.Optional;
++import java.lang.ref.WeakReference;
  import java.util.TimeZone;
 -import java.util.concurrent.atomic.AtomicLong;
++import java.util.TreeSet;
  
  /**
 - * ObliviOS Tripwire (ADR-470, ADR-533): the calendar of the decoy, a second calendar provider over a
@@ -184,11 +194,10 @@ index 14715da..cde538a 100644
      // the calendar app of the phone, which made the calendar and wrote the entries
      private static final String APP = "com.android.calendar";
      private static final int COLOR = 0xFF2952A3;
- 
+-
 -    // the row ids a served app is told it has written
 -    private static final AtomicLong sWritten = new AtomicLong();
-+    private boolean mFilled;
- 
+-
 -    private long mLast;
 -
 -    private TripwireCalendar(Context context, TripwirePersona persona) {
@@ -198,6 +207,23 @@ index 14715da..cde538a 100644
 -                return null;  // it would hold on to this decoy for good; a new time zone makes a new one
 -            }
 -        }, null);
++    // of CalendarReceiver
++    private static final long CHECK_INTERVAL = 6 * DateUtils.HOUR_IN_MILLIS;
++    private static final long NEVER = Long.MAX_VALUE;
++    // in one go: an app can ask for an alarm at every moment of a day, and the thread is not only for this
++    private static final int MAX_CHECKS = 100;
++
++    private boolean mFilled;
++    /** Held while checks run. They wait for the database, so nothing that has the database takes it. */
++    private final WeakReference<TripwireCalendar> mSelf = new WeakReference<>(this);
++    /** The times of the alarms that the phone would have, by its clock. Guards the times below. */
++    private final TreeSet<Long> mAlarms = new TreeSet<>();
++    /** When the check after a change is due, in the time since the start of the phone. */
++    private long mCheck = NEVER;
++    private boolean mRemoveAlarms;
++    /** When that of {@link CalendarReceiver} is due, every six hours since the start of the phone. */
++    private long mRegularCheck = (SystemClock.elapsedRealtime() / CHECK_INTERVAL + 1) * CHECK_INTERVAL;
++
 +    private TripwireCalendar(DecoyContext context, TripwirePersona persona) {
 +        context.answer(this, CalendarContract.AUTHORITY);
 +        ProviderInfo info = new ProviderInfo();
@@ -206,6 +232,9 @@ index 14715da..cde538a 100644
 +        TripwireDecoy.bounded(getWritableDatabase());
          fill(persona);
 +        mFilled = true;
++        // that of the phone was there before the app
++        checkAlarms(false);
++        waitForCheck();
      }
  
 -    /**
@@ -233,7 +262,7 @@ index 14715da..cde538a 100644
      }
  
      /** A calendar without an account, and the days off in it. */
-@@ -107,7 +81,7 @@ final class TripwireCalendar extends CalendarProvider2 {
+@@ -107,7 +106,7 @@ final class TripwireCalendar extends CalendarProvider2 {
              // every entry of the persona is a day off or more of them; the provider takes those in UTC
              values.put(Events.EVENT_TIMEZONE, "UTC");
              values.put(Events.ALL_DAY, 1);
@@ -242,7 +271,7 @@ index 14715da..cde538a 100644
          }
      }
  
-@@ -123,59 +97,34 @@ final class TripwireCalendar extends CalendarProvider2 {
+@@ -123,59 +122,123 @@ final class TripwireCalendar extends CalendarProvider2 {
          return packages.getApplicationLabel(app).toString();
      }
  
@@ -271,44 +300,129 @@ index 14715da..cde538a 100644
          };
      }
  
-+    /** Without an alarm manager, which the decoy has not, it sets no alarm. */
++    /**
++     * The check for the next alarm also writes: it lists the alerts of the next day, up to those that go
++     * off a minute after the first. The real provider asks the system for a check and for an alarm at
++     * each alert, which runs the next check. From here that would cancel the check that waits there for
++     * the owner and wake the phone, so this one remembers the times and has a thread of the process
++     * wait for them.
++     */
      @Override
      protected void initCalendarAlarm() {
          mCalendarAlarm = new CalendarAlarmManager(getContext()) {
-+            /** It would cancel the check of the real provider that waits. */
              @Override
 -            protected void initializeWithContext(Context context) {
 -                // no alarm manager: it sets no alarm. An entry with a reminder would need more: checkNextAlarm
 -                // cancels the pending check of the real provider
 -                mContext = context;
--            }
-+            void checkNextAlarm(boolean removeAlarms) {}
++            void checkNextAlarm(boolean removeAlarms) {
++                if (mFilled && (!mNextAlarmCheckScheduled.getAndSet(true) || removeAlarms)) {
++                    synchronized (mAlarms) {
++                        mCheck = SystemClock.elapsedRealtime() + ALARM_CHECK_DELAY_MILLIS;
++                        mRemoveAlarms = removeAlarms;
++                    }
++                    waitForCheck();
++                }
++            }
++
++            /** One whose time has passed goes off now. */
++            @Override
++            public void scheduleAlarm(long alarmTime) {
++                synchronized (mAlarms) {
++                    mAlarms.add(Math.max(alarmTime, System.currentTimeMillis()));
++                }
++            }
++        };
++        // It reports a phone that was unlocked long ago and had no check, as a decoy that is being filled.
++        // A clock that stands still has no such phone.
++        mConfidenceChecker = new CalendarConfidenceChecker(getContext()) {
++            @Override
++            protected long getRealtimeMillis() {
++                return 0;
+             }
          };
      }
  
 -    /** What the real provider does in a thread of its own, without the accounts: this calendar has none. */
-+    /** What the real provider does in a thread of its own, without a listener to the accounts of the phone. */
-     @Override
-     protected void postInitialize() {
-         doUpdateTimezoneDependentFields();
+-    @Override
+-    protected void postInitialize() {
+-        doUpdateTimezoneDependentFields();
++    /** Has a thread wait for the next check. That does not keep a decoy that was dropped. */
++    private void waitForCheck() {
++        WeakReference<TripwireCalendar> self = mSelf;
++        Handler handler = BackgroundThread.getHandler();
++        synchronized (mAlarms) {
++            long wait = Math.min(mCheck, mRegularCheck) - SystemClock.elapsedRealtime();
++            if (!mAlarms.isEmpty()) {
++                wait = Math.min(wait, mAlarms.first() - System.currentTimeMillis());
++            }
++            handler.removeCallbacksAndMessages(self);
++            handler.postDelayed(() -> {
++                TripwireCalendar calendar = self.get();
++                if (calendar != null) {
++                    calendar.runChecks();
++                }
++            }, self, Math.max(wait, 0));
++        }
      }
  
 -    @Override
 -    protected void notifyChange(boolean syncToNetwork) {}
--
++    /** Runs the checks that fell due, the oldest first. One can find alarms that are due as well. */
++    private void runChecks() {
++        synchronized (mSelf) {
++            for (int i = 0; i < MAX_CHECKS && runNextCheck(); i++) {}
++        }
++        waitForCheck();
++    }
++
++    private boolean runNextCheck() {
++        boolean removeAlarms = false;
++        synchronized (mAlarms) {
++            long now = SystemClock.elapsedRealtime();
++            long check = now - mCheck;
++            long regular = now - mRegularCheck;
++            long alarm = mAlarms.isEmpty() ? -1 : System.currentTimeMillis() - mAlarms.first();
++            long late = Math.max(Math.max(check, regular), alarm);
++            if (late < 0) {
++                return false;
++            }
++            if (late == check) {
++                mCheck = NEVER;
++                removeAlarms = mRemoveAlarms;
++            } else if (late == alarm) {
++                mAlarms.pollFirst();
++            } else {
++                mRegularCheck += CHECK_INTERVAL;
++            }
++        }
++        checkAlarms(removeAlarms);
++        return true;
++    }
+ 
++    /** What an app wrote can make it fail. That is no reason to end the process of the real provider. */
++    private void checkAlarms(boolean removeAlarms) {
++        try {
++            mCalendarAlarm.runScheduleNextAlarm(removeAlarms, this);
++        } catch (RuntimeException e) {
++            Log.w(TAG, "no check of the alarms", e);
++        }
++    }
++
++    /** What the real provider does in a thread of its own, without a listener to the accounts of the phone. */
+     @Override
+-    protected String getCallingPackageName() {
+-        return APP;
++    protected void postInitialize() {
++        doUpdateTimezoneDependentFields();
+     }
+ 
+-    /** The work profile holds the owner's calendar: a served app is told what a phone without one tells it. */
 +    /** The entries of the persona are those of the calendar app, and later ones those of the app that asks. */
      @Override
-     protected String getCallingPackageName() {
--        return APP;
--    }
--
--    /** The work profile holds the owner's calendar: a served app is told what a phone without one tells it. */
--    @Override
 -    protected int getWorkProfileUserId() {
 -        return UserHandle.USER_NULL;
++    protected String getCallingPackageName() {
 +        return mFilled ? super.getCallingPackageName() : APP;
      }
  }
--- 
-2.47.3
-

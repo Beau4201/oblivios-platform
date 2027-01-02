@@ -1,19 +1,21 @@
-From 65e24e9992fd5233d483c8446945d7dd0664ea8d Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: oblivios <dev@invalid>
 Date: Sun, 20 Dec 2026 08:00:10 +0100
-Subject: [PATCH 42/43] do not hand out a withheld view as the result of a
- focus search (PS-REV-46)
+Subject: [PATCH] do not hand out a withheld view as the result of a focus
+ search (PS-REV-46)
 
 focusSearchUiThread tested the start view only.
+
+Patch-File: privacy/private-space/0042-skip-withheld-views-in-a-focus-search
 ---
  .../java/android/view/AccessibilityInteractionController.java | 4 +++-
  1 file changed, 3 insertions(+), 1 deletion(-)
 
 diff --git a/core/java/android/view/AccessibilityInteractionController.java b/core/java/android/view/AccessibilityInteractionController.java
-index af3b806..5611681 100644
+index f13ca845ed2585c3e49b8ed6cbbec258461e71bd..a2f83579d358d52f5e104b03b307250e5b7f69de 100644
 --- a/core/java/android/view/AccessibilityInteractionController.java
 +++ b/core/java/android/view/AccessibilityInteractionController.java
-@@ -812,7 +812,9 @@ public final class AccessibilityInteractionController {
+@@ -944,7 +944,9 @@ public final class AccessibilityInteractionController {
              final View root = findViewByAccessibilityId(accessibilityViewId);
              if (root != null && isShown(root)) {
                  View nextView = root.focusSearch(direction);
@@ -24,6 +26,3 @@ index af3b806..5611681 100644
                      next = nextView.createAccessibilityNodeInfo();
                  }
              }
--- 
-2.47.3
-

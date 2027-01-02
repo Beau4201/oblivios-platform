@@ -1,4 +1,4 @@
-From 93542bdb504f87c236343edddcf94fe4edcef15d Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Mon, 2 Nov 2026 19:01:12 +0100
 Subject: [PATCH] compartments: give a platform-signed package no persona and
@@ -17,13 +17,15 @@ signature matches that of "android". The persona plan skips them, the
 apps-without-a-persona set skips them, and the sensor file writes
 "a APPID RAW" for them unless an entry of the same app id says
 otherwise. An entry of their own is still honoured.
+
+Patch-File: privacy/compartments-profiles/0020-platform-signed-gets-no-persona
 ---
- .../CompartmentsPolicyService.java            | 12 +++++++++
- .../server/compartments/MirrorPlan.java       | 27 +++++++++++++++++--
- 2 files changed, 37 insertions(+), 2 deletions(-)
+ .../CompartmentsPolicyService.java            | 12 ++++++++
+ .../server/compartments/MirrorPlan.java       | 29 +++++++++++++++++--
+ 2 files changed, 39 insertions(+), 2 deletions(-)
 
 diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
-index df5d7137f527..61ba3d00d755 100644
+index 1e0c7bb781581f827d8aff69bc47a4856478e0a6..75f3bb0e929a14e354b9f4a16b534921b3b83e85 100644
 --- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 +++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 @@ -577,6 +577,18 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
@@ -46,7 +48,7 @@ index df5d7137f527..61ba3d00d755 100644
  
      private int ownerUidOf(String pkg) {
 diff --git a/services/core/java/com/android/server/compartments/MirrorPlan.java b/services/core/java/com/android/server/compartments/MirrorPlan.java
-index f8b0ccd3f540..bb0fae72dfa0 100644
+index f8b0ccd3f540111d2c48e9a327e6c637a31e2f1b..c75e1132a2c27fa860b3b86d350ee80217861317 100644
 --- a/services/core/java/com/android/server/compartments/MirrorPlan.java
 +++ b/services/core/java/com/android/server/compartments/MirrorPlan.java
 @@ -24,6 +24,15 @@ final class MirrorPlan {
@@ -65,20 +67,22 @@ index f8b0ccd3f540..bb0fae72dfa0 100644
      }
  
      static final int USER_OFFSET = 100000;
-@@ -110,6 +119,12 @@ final class MirrorPlan {
+@@ -110,6 +119,14 @@ final class MirrorPlan {
                  perApp.merge(appId, mode(s.policyOf(pkg).profile, s.value(pkg, Cls.SENSORS)), MirrorPlan::stricter);
              }
          }
-+        for (String pkg : r.platformPackages()) {  // part of the system: real sensors, unless an entry (put above) says otherwise
++        // part of the system: the sensors of the Protected baseline (real motion, the bias folded), unless an entry (put above) says otherwise
++        SensorMode baseline = mode(Profiles.Profile.PROTECTED, Value.REAL);
++        for (String pkg : r.platformPackages()) {
 +            int appId = ordinaryAppId(r.uidOf(pkg));
 +            if (appId >= 0) {
-+                perApp.putIfAbsent(appId, SensorMode.RAW);
++                perApp.putIfAbsent(appId, baseline);
 +            }
 +        }
          StringBuilder out = new StringBuilder(String.format("s %016x\n", salt)).append("d ").append(dflt).append('\n');
          if (activity != ActivityEstimator.Activity.STILL) {
              out.append("t ").append(activity).append('\n');
-@@ -138,11 +153,18 @@ final class MirrorPlan {
+@@ -138,11 +155,18 @@ final class MirrorPlan {
       * place data, every installed package, because an app without an entry follows the defaults (D5). Without place data no
       * persona can be made for anyone, and the permissions of every app would be taken at once, so these apps keep their
       * permissions and are only withheld the position at delivery (see {@link #locationWithheldAppIds}) until data is installed.
@@ -98,7 +102,7 @@ index f8b0ccd3f540..bb0fae72dfa0 100644
          }
          return out;
      }
-@@ -295,8 +317,9 @@ final class MirrorPlan {
+@@ -295,8 +319,9 @@ final class MirrorPlan {
              double lon, PolicyStore before, PersonaFile table) {
          Set<String> packages = new TreeSet<>(locationUnresolved(s, r, salt, places, country, lat, lon, before, table));
          if (s.defaults.profile == Profiles.Profile.ISOLATED && places == null) {
@@ -109,6 +113,3 @@ index f8b0ccd3f540..bb0fae72dfa0 100644
                      packages.add(pkg);
                  }
              }
--- 
-2.39.5
-

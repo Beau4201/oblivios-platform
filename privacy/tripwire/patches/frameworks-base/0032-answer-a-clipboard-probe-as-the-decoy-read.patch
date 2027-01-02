@@ -1,15 +1,16 @@
-From bb42181816c2af650504681598f5dd78ebdb6765 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 17:28:05 +0100
 Subject: [PATCH] tripwire: answer a clipboard probe as the decoy read does
  (TW2-REV-12)
 
+Patch-File: privacy/tripwire/0032-answer-a-clipboard-probe-as-the-decoy-read
 ---
  .../server/clipboard/ClipboardService.java    | 56 +++++++++----------
  1 file changed, 28 insertions(+), 28 deletions(-)
 
 diff --git a/services/core/java/com/android/server/clipboard/ClipboardService.java b/services/core/java/com/android/server/clipboard/ClipboardService.java
-index 879881382..a795d7841 100644
+index 87988138298424bc632ded6b9c0199d5317667bf..a795d7841a23704a87dd5f382379c3b218cf7e94 100644
 --- a/services/core/java/com/android/server/clipboard/ClipboardService.java
 +++ b/services/core/java/com/android/server/clipboard/ClipboardService.java
 @@ -561,12 +561,12 @@ public class ClipboardService extends SystemService {
@@ -120,6 +121,3 @@ index 879881382..a795d7841 100644
              }
          }
      }
--- 
-2.47.3
-

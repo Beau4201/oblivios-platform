@@ -1,4 +1,4 @@
-From d9c9593c1363a97e212d4dff3ad8827c634ca169 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sat, 26 Dec 2026 20:45:25 +0100
 Subject: [PATCH] tripwire: leave the row of a scan that comes late
@@ -18,16 +18,18 @@ Kept: mMarks goes; it was never on disk.
 Failures: none added.
 States: photo known, being written (its search finds the row), removed, never planted (nothing is looked at).
 Tests: RealProviderAttackTest.rowOfAFileThatMediaStoreMovesStays, renamedBeforeAScan*, switchedOff*, RealProviderRaceTest.
+
+Patch-File: privacy/tripwire/0043-leave-the-row-of-a-scan-that-comes-late
 ---
  .../providers/media/MediaProvider.java        | 29 +------
  .../android/providers/media/TripwireBait.java | 82 ++-----------------
  2 files changed, 9 insertions(+), 102 deletions(-)
 
 diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
-index 14686de..ae38fc2 100644
+index acc5b9bb9a269751d93eadd8ed43ad75e333ab84..8e4f05164265f5330a7b9aff7944b1fcf0c1bf75 100644
 --- a/src/com/android/providers/media/MediaProvider.java
 +++ b/src/com/android/providers/media/MediaProvider.java
-@@ -2584,38 +2584,17 @@ public class MediaProvider extends ContentProvider {
+@@ -2644,38 +2644,17 @@ public class MediaProvider extends ContentProvider {
              }
          }
  
@@ -71,7 +73,7 @@ index 14686de..ae38fc2 100644
                  restoreLocalCallingIdentity(token);
              }
 diff --git a/src/com/android/providers/media/TripwireBait.java b/src/com/android/providers/media/TripwireBait.java
-index 7e06ed3..4613cbd 100644
+index 7e06ed383e991dc414d1d9814b4e0e52616e08e9..4613cbd483b07908ebbaf70923817522bdfa8a81 100644
 --- a/src/com/android/providers/media/TripwireBait.java
 +++ b/src/com/android/providers/media/TripwireBait.java
 @@ -67,12 +67,9 @@ import java.security.NoSuchAlgorithmException;
@@ -229,6 +231,3 @@ index 7e06ed3..4613cbd 100644
      /**
       * The primary volume is there, after a start of this process too, and nobody was told yet. What this process read
       * from its settings may be older than the files: it may have died between a change and its record. Another file at
--- 
-2.47.3
-

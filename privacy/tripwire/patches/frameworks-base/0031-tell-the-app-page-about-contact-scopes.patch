@@ -1,4 +1,4 @@
-From a5d5904664611be8ad48c4b33af9c50053bc896e Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 17:14:38 +0100
 Subject: [PATCH] fix: tell the app page when Contact Scopes decide the
@@ -12,13 +12,15 @@ Consumers: TripwireAppDetail of getAppDetail; the new field is the last
 one, read by the app page; the other callers of getAppDetail ignore it.
 Same pattern: the flag is the one the contacts provider asks; no other
 surface yields to a scope here.
+
+Patch-File: privacy/tripwire/0031-tell-the-app-page-about-contact-scopes
 ---
  core/java/com/android/internal/tripwire/TripwireAppDetail.aidl | 2 ++
  .../core/java/com/android/server/tripwire/TripwireService.java | 3 +++
  2 files changed, 5 insertions(+)
 
 diff --git a/core/java/com/android/internal/tripwire/TripwireAppDetail.aidl b/core/java/com/android/internal/tripwire/TripwireAppDetail.aidl
-index 51b1483..e8f4c8f 100644
+index 51b14835054a05d89abbbe545f3e48ca01e668c9..e8f4c8f486d35477d4354ee56b95749add21ce61 100644
 --- a/core/java/com/android/internal/tripwire/TripwireAppDetail.aidl
 +++ b/core/java/com/android/internal/tripwire/TripwireAppDetail.aidl
 @@ -23,4 +23,6 @@ parcelable TripwireAppDetail {
@@ -29,7 +31,7 @@ index 51b1483..e8f4c8f 100644
 +    boolean contactScopes;
  }
 diff --git a/services/core/java/com/android/server/tripwire/TripwireService.java b/services/core/java/com/android/server/tripwire/TripwireService.java
-index 6d777e4..3e2d058 100644
+index 99634ca4a63f1ba54f133caa50f19b0a7679013f..78621e70287405179894a5654e2708915f115b9a 100644
 --- a/services/core/java/com/android/server/tripwire/TripwireService.java
 +++ b/services/core/java/com/android/server/tripwire/TripwireService.java
 @@ -610,6 +610,9 @@ public final class TripwireService extends ITripwireService.Stub {
@@ -42,6 +44,3 @@ index 6d777e4..3e2d058 100644
              return detail;
          } finally {
              Binder.restoreCallingIdentity(token);
--- 
-2.47.3
-

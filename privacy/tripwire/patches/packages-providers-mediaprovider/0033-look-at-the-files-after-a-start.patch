@@ -1,4 +1,4 @@
-From 4c66bd9f7d20723b25ab77e21b37c1ad88095b39 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 06:40:38 +0100
 Subject: [PATCH] tripwire: look at the files again after a start (TW3-REV-70)
@@ -45,6 +45,8 @@ Tests: the died tests and theRootIsNotThereYet of media-bait/test/real, and
 the random run, which now also dies in the middle of any step. Four of them
 failed before; the photo picker of a stock provider goes wrong after such a
 death by itself, so there only the photo is looked for.
+
+Patch-File: privacy/tripwire/0033-look-at-the-files-after-a-start
 ---
  .../android/providers/media/DecoyFile.java    |  4 +-
  .../providers/media/MediaProvider.java        |  4 ++
@@ -52,7 +54,7 @@ death by itself, so there only the photo is looked for.
  3 files changed, 60 insertions(+), 5 deletions(-)
 
 diff --git a/src/com/android/providers/media/DecoyFile.java b/src/com/android/providers/media/DecoyFile.java
-index cec9547..efa380d 100644
+index cec9547a595c2c47e5a70de401a31c5982c00474..efa380de4f51d785b7ede43fec66bb2c9fd332c1 100644
 --- a/src/com/android/providers/media/DecoyFile.java
 +++ b/src/com/android/providers/media/DecoyFile.java
 @@ -111,8 +111,8 @@ final class DecoyFile {
@@ -67,10 +69,10 @@ index cec9547..efa380d 100644
                          && file.toString().getBytes(StandardCharsets.UTF_8).length < PATH_MAX) {
                      unlisted[0] = e;
 diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
-index 3eb4696..d88cbb7 100644
+index 2d3984c5256fe2591f273b6f3e27ca6efc03f329..36d0a2cc51db83c247fb81815c01facfb87d5fb3 100644
 --- a/src/com/android/providers/media/MediaProvider.java
 +++ b/src/com/android/providers/media/MediaProvider.java
-@@ -13713,6 +13713,10 @@ public class MediaProvider extends ContentProvider {
+@@ -14293,6 +14293,10 @@ public class MediaProvider extends ContentProvider {
          synchronized (mAttachedVolumes) {
              mAttachedVolumes.add(volume);
          }
@@ -82,7 +84,7 @@ index 3eb4696..d88cbb7 100644
          final ContentResolver resolver = getContext().getContentResolver();
          final Uri uri = getBaseContentUri(volumeName);
 diff --git a/src/com/android/providers/media/TripwireBait.java b/src/com/android/providers/media/TripwireBait.java
-index ddedaa1..a017b0c 100644
+index 83b178140da3cbd93af705107ffc30e163bb3118..dbe352456ff10a4c9e9adbae349ac1bf1a100881 100644
 --- a/src/com/android/providers/media/TripwireBait.java
 +++ b/src/com/android/providers/media/TripwireBait.java
 @@ -167,6 +167,8 @@ public final class TripwireBait {
@@ -94,7 +96,7 @@ index ddedaa1..a017b0c 100644
      private final AtomicLong mWords = new AtomicLong();
      private final DecoyFile.Disk mDisk = new DeviceDisk();
      private volatile Set<String> mHidden;
-@@ -477,7 +479,25 @@ public final class TripwireBait {
+@@ -476,7 +478,25 @@ public final class TripwireBait {
  
      /** Puts what is known on disk. False when it is not there. */
      private boolean keep() {
@@ -121,7 +123,7 @@ index ddedaa1..a017b0c 100644
          SharedPreferences.Editor edit = mPrefs.edit();
          if (known.path == null) {
              edit.remove(KEY_PATH);
-@@ -677,7 +697,7 @@ public final class TripwireBait {
+@@ -676,7 +696,7 @@ public final class TripwireBait {
       * A row was added or updated. When its file is the picture, the row is left out of the queries from here on; when it
       * is another file that took the path or the row of the picture, it is shown from here on. Called after the commit and
       * before the change is told: an app and the photo picker look once when they are told, and a file that is still left
@@ -130,7 +132,7 @@ index ddedaa1..a017b0c 100644
       *
       * @param told the path of the file; null for an update, whose trigger does not tell the new one
       * @param left the path that the row had before an update; null for a row that was added
-@@ -706,13 +726,17 @@ public final class TripwireBait {
+@@ -705,13 +725,17 @@ public final class TripwireBait {
              }
          } while (!sKnown.compareAndSet(before, now));
          final Known was = before;
@@ -149,7 +151,7 @@ index ddedaa1..a017b0c 100644
                  mMedia.drop(path);
              }
              // Kept on disk, and searched when it is no longer known where the photo is.
-@@ -720,6 +744,32 @@ public final class TripwireBait {
+@@ -719,6 +743,32 @@ public final class TripwireBait {
          });
      }
  
@@ -182,7 +184,7 @@ index ddedaa1..a017b0c 100644
      /** Whether the file at this path is the picture. When that cannot be told, what was known of the place stays true. */
      private boolean isPicture(Known known, String path, boolean place) {
          try {
-@@ -780,6 +830,7 @@ public final class TripwireBait {
+@@ -779,6 +829,7 @@ public final class TripwireBait {
              DecoyFile.Stat stat = mDisk.stat(path);
              if (stat != null && stat.number != identity.number && sKnown.compareAndSet(known, new Known(known.path,
                      known.row, new DecoyFile.Identity(stat.number, identity.size, identity.sha256)))) {
@@ -190,6 +192,3 @@ index ddedaa1..a017b0c 100644
                  BackgroundThread.getHandler().post(() -> follow(path));
              }
          } catch (IOException e) {
--- 
-2.47.3
-

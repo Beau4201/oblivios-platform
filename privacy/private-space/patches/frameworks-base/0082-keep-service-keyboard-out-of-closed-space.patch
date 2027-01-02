@@ -1,4 +1,4 @@
-From d53da7b6463d810f9f72551de4ea7ad2fe479c4e Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 23 Dec 2026 04:37:43 +0100
 Subject: [PATCH] security: keep a service's own keyboard out of a closed
@@ -8,16 +8,16 @@ The app of an accessibility service can be a keyboard too, switch to itself and 
 
 Consumers: every switch of the keyboard unbinds the current client, which starts its input again through startInputUncheckedLocked.
 Same pattern: the accessibility input method sessions of a space are closed already (0016, 0017).
+
+Patch-File: privacy/private-space/0082-keep-service-keyboard-out-of-closed-space
 ---
  .../InputMethodManagerService.java            | 87 +++++++++++++++++++
  .../inputmethod/PrivateSpaceKeyboardGate.java | 51 +++++++++++
  .../PrivateSpaceKeyboardGateTest.java         | 49 +++++++++++
  3 files changed, 187 insertions(+)
- create mode 100644 services/core/java/com/android/server/inputmethod/PrivateSpaceKeyboardGate.java
- create mode 100644 services/tests/InputMethodSystemServerTests/src/com/android/server/inputmethod/PrivateSpaceKeyboardGateTest.java
 
 diff --git a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
-index e660e9493..d4d19c665 100644
+index e660e949310a61965c5c306e21438d824f012a07..d4d19c6656df940dcc4cd799528ec7a9e783e0ab 100644
 --- a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
 +++ b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
 @@ -395,6 +395,14 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
@@ -137,7 +137,7 @@ index e660e9493..d4d19c665 100644
       *
 diff --git a/services/core/java/com/android/server/inputmethod/PrivateSpaceKeyboardGate.java b/services/core/java/com/android/server/inputmethod/PrivateSpaceKeyboardGate.java
 new file mode 100644
-index 000000000..5c3dc7860
+index 0000000000000000000000000000000000000000..5c3dc78601352f695c839193ec29e2c4ebe97d21
 --- /dev/null
 +++ b/services/core/java/com/android/server/inputmethod/PrivateSpaceKeyboardGate.java
 @@ -0,0 +1,51 @@
@@ -194,7 +194,7 @@ index 000000000..5c3dc7860
 +}
 diff --git a/services/tests/InputMethodSystemServerTests/src/com/android/server/inputmethod/PrivateSpaceKeyboardGateTest.java b/services/tests/InputMethodSystemServerTests/src/com/android/server/inputmethod/PrivateSpaceKeyboardGateTest.java
 new file mode 100644
-index 000000000..35045f3d2
+index 0000000000000000000000000000000000000000..35045f3d29ec8074a6c7425b3b0170672c02b42a
 --- /dev/null
 +++ b/services/tests/InputMethodSystemServerTests/src/com/android/server/inputmethod/PrivateSpaceKeyboardGateTest.java
 @@ -0,0 +1,49 @@
@@ -247,6 +247,3 @@ index 000000000..35045f3d2
 +        assertNull(PrivateSpaceKeyboardGate.replacement(Collections.emptyList(), id -> false));
 +    }
 +}
--- 
-2.47.3
-

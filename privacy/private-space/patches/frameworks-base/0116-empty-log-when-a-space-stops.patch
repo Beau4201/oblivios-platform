@@ -1,4 +1,4 @@
-From 42a297daa883f6335c09176ece688160f5f1c3ca Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 27 Dec 2026 14:26:24 +0100
 Subject: [PATCH] security: empty the system log when a Private Space stops
@@ -36,183 +36,551 @@ testRun_doesNotWaitForACommandThatHangs); testStopPrivateProfile_forgetsSystemLo
 testStopPrivateProfile_openedAgain_keepsSystemLogs and
 testStopManagedProfile_keepsSystemLogs are the new cases. That the log is
 empty shows only on a running system.
+
+Patch-File: privacy/private-space/0116-empty-log-when-a-space-stops
 ---
- .../com/android/server/am/SystemLogs.java     | 73 +++++++++++++++++++
- .../com/android/server/am/UserController.java |  9 +++
- .../com/android/server/am/SystemLogsTest.java | 51 +++++++++++++
- .../android/server/am/UserControllerTest.java | 30 ++++++++
- 4 files changed, 163 insertions(+)
- create mode 100644 services/core/java/com/android/server/am/SystemLogs.java
- create mode 100644 services/tests/servicestests/src/com/android/server/am/SystemLogsTest.java
+ .../com/android/server/am/SystemLogs.java     | 186 +++++++++++++++
+ .../com/android/server/am/UserController.java |  16 ++
+ .../android/server/pm/UserManagerService.java |  21 ++
+ .../com/android/server/am/SystemLogsTest.java | 221 ++++++++++++++++++
+ .../android/server/am/UserControllerTest.java |  49 ++++
+ 5 files changed, 493 insertions(+)
 
 diff --git a/services/core/java/com/android/server/am/SystemLogs.java b/services/core/java/com/android/server/am/SystemLogs.java
 new file mode 100644
-index 000000000..a1d140a8a
+index 0000000000000000000000000000000000000000..54f1558645c6ed2a90eca6dd455a096fc49bb6a0
 --- /dev/null
 +++ b/services/core/java/com/android/server/am/SystemLogs.java
-@@ -0,0 +1,73 @@
+@@ -0,0 +1,186 @@
 +package com.android.server.am;
 +
 +import android.annotation.UserIdInt;
++import android.content.ComponentName;
++import android.content.pm.ApplicationInfo;
++import android.content.pm.PackageManager;
++import android.content.pm.PackageManagerInternal;
++import android.content.pm.UserInfo;
 +import android.ext.LogViewerApp;
-+import android.os.Handler;
++import android.os.ILogd;
++import android.os.Process;
++import android.os.RemoteException;
++import android.os.ServiceManager;
++import android.os.UserHandle;
++import android.util.IntArray;
 +import android.util.Slog;
 +
 +import com.android.internal.annotations.VisibleForTesting;
 +import com.android.internal.os.BackgroundThread;
 +import com.android.server.LocalServices;
++import com.android.server.pm.UserManagerInternal;
 +import com.android.server.wm.ActivityTaskManagerInternal;
 +
-+import java.io.IOException;
-+import java.util.concurrent.TimeUnit;
++import java.util.List;
++import java.util.TreeMap;
 +
 +/**
-+ * ObliviOS (ADR-542): empties the system log when a Private Space has stopped. The log names each
-+ * app that starts or stops, of every user, and the owner of the phone can read all of it in Settings.
++ * ObliviOS (ADR-542, ADR-544): takes the lines about a Private Space out of the system log when the
++ * space has stopped or was removed, or the system server started again. The log names each app that
++ * starts or stops, of every user, and the owner of the phone can read all of it in Settings.
++ *
++ * <p>What the system and the space wrote goes. The lines of the apps that the owner installed stay:
++ * such an app can read its own lines, and would learn from a gap that a space exists and has locked.
 + */
-+final class SystemLogs {
++public final class SystemLogs {
 +    private static final String TAG = "SystemLogs";
 +
-+    /** Every buffer that the log viewer can show. The security log belongs to a device owner. */
-+    private static final String[] CLEAR_COMMAND = {
-+            "/system/bin/logcat", "-c", "-b", "main,system,crash,events,kernel,radio"};
-+    private static final long CLEAR_TIMEOUT_MS = 5_000;
++    /** main, radio, events, system, crash and kernel. The security log belongs to a device owner. */
++    private static final int[] LOG_IDS = {0, 1, 2, 3, 4, 7};
++    private static final long LAST_UID = 0xFFFFFFFFL;
 +
 +    /** The deaths of the last processes are logged after the user has stopped. */
 +    private static final long LATE_LINES_DELAY_MS = 10_000;
++    private static final long RETRY_DELAY_MS = 30_000;
++    private static final int MAX_RETRIES = 20;
 +
-+    private SystemLogs() {}
-+
-+    /**
-+     * Closes the pages of the log viewer, which keep what they have read, and empties the log: now,
-+     * and once more for the late lines and for a page that was opened in between.
-+     *
-+     * @param viewerUserId the user that can read the whole log
-+     */
-+    static void forget(@UserIdInt int viewerUserId) {
-+        final Handler handler = BackgroundThread.getHandler();
-+        final Runnable forget = () -> forgetNow(viewerUserId);
-+        handler.post(forget);
-+        handler.postDelayed(forget, LATE_LINES_DELAY_MS);
++    @VisibleForTesting
++    interface Scheduler {
++        void postDelayed(Runnable runnable, long delayMs);
 +    }
 +
-+    private static void forgetNow(@UserIdInt int viewerUserId) {
++    @VisibleForTesting
++    interface Logd {
++        /** Whether the lines are gone. See {@link ILogd#clearUids}. */
++        boolean clearUids(int logId, int[] uidRanges);
++    }
++
++    private final Scheduler mScheduler;
++    private final Logd mLogd;
++
++    @VisibleForTesting
++    SystemLogs(Scheduler scheduler, Logd logd) {
++        mScheduler = scheduler;
++        mLogd = logd;
++    }
++
++    /**
++     * Closes the pages of the log viewer, which keep what they have read, and clears the log: now,
++     * and once more for the late lines and for a page that was opened in between.
++     *
++     * @param parentUserId the user that the Private Space belongs to
++     * @param spaceUserId the Private Space, or USER_NULL for one that is gone
++     */
++    public static void forget(@UserIdInt int parentUserId, @UserIdInt int spaceUserId) {
++        new SystemLogs(BackgroundThread.getHandler()::postDelayed, SystemLogs::clearThroughLogd)
++                .schedule(parentUserId, spaceUserId);
++    }
++
++    /** Closes the pages of the log viewer of a user, also those that are only in recents. */
++    static void closeViewer(@UserIdInt int userId) {
 +        LocalServices.getService(ActivityTaskManagerInternal.class)
-+                .removeRecentTasksByPackageName(LogViewerApp.getPackageName(), viewerUserId);
-+        if (!run(CLEAR_TIMEOUT_MS, CLEAR_COMMAND)) {
-+            Slog.e(TAG, "The log was not cleared");
++                .removeRecentTasksByPackageName(LogViewerApp.getPackageName(), userId);
++    }
++
++    @VisibleForTesting
++    void schedule(@UserIdInt int parentUserId, @UserIdInt int spaceUserId) {
++        mScheduler.postDelayed(() -> forgetNow(parentUserId, spaceUserId, MAX_RETRIES), 0);
++        mScheduler.postDelayed(() -> forgetNow(parentUserId, spaceUserId, MAX_RETRIES),
++                LATE_LINES_DELAY_MS);
++    }
++
++    private void forgetNow(@UserIdInt int parentUserId, @UserIdInt int spaceUserId, int retries) {
++        // The first user can read the lines of all users, also about the space of another one.
++        closeViewer(UserHandle.USER_SYSTEM);
++        if (parentUserId != UserHandle.USER_SYSTEM) {
++            closeViewer(parentUserId);
++        }
++        boolean cleared = true;
++        final int[] ranges = rangesToClear(keptUids(parentUserId, spaceUserId));
++        for (int logId : LOG_IDS) {
++            cleared &= mLogd.clearUids(logId, ranges);
++        }
++        if (cleared) {
++            return;
++        }
++        Slog.e(TAG, "The log was not cleared, retries left: " + retries);
++        if (retries > 0) {
++            mScheduler.postDelayed(() -> forgetNow(parentUserId, spaceUserId, retries - 1),
++                    RETRY_DELAY_MS);
 +        }
 +    }
 +
-+    /** Whether the command ended by itself, in time and without an error. */
++    /** The uids whose lines stay, as first and last uid. */
 +    @VisibleForTesting
-+    static boolean run(long timeoutMs, String... command) {
-+        Process process = null;
-+        try {
-+            process = new ProcessBuilder(command).start();
-+            return process.waitFor(timeoutMs, TimeUnit.MILLISECONDS) && process.exitValue() == 0;
-+        } catch (IOException e) {
-+            Slog.e(TAG, "Unable to run " + command[0], e);
-+            return false;
-+        } catch (InterruptedException e) {
-+            Thread.currentThread().interrupt();
-+            return false;
-+        } finally {
-+            if (process != null) {
-+                process.destroyForcibly();
++    static TreeMap<Long, Long> keptUids(@UserIdInt int parentUserId, @UserIdInt int spaceUserId) {
++        final PackageManagerInternal packages =
++                LocalServices.getService(PackageManagerInternal.class);
++        final TreeMap<Long, Long> kept = new TreeMap<>();
++        for (UserInfo user : LocalServices.getService(UserManagerInternal.class).getUserInfos()) {
++            if (user.id == spaceUserId) {
++                continue;
 +            }
++            // The launcher of the parent knows the apps of the space, so what it writes can name
++            // them. Of a space that is gone the parent is not known.
++            final ComponentName home =
++                    user.id == parentUserId || spaceUserId == UserHandle.USER_NULL
++                            ? packages.getDefaultHomeActivity(user.id) : null;
++            final List<ApplicationInfo> apps = packages.getInstalledApplicationsCrossUser(
++                    PackageManager.MATCH_DISABLED_COMPONENTS
++                            | PackageManager.MATCH_DIRECT_BOOT_AWARE
++                            | PackageManager.MATCH_DIRECT_BOOT_UNAWARE,
++                    user.id, Process.SYSTEM_UID);
++            for (ApplicationInfo app : apps) {
++                if (!app.isSystemApp() && !app.isUpdatedSystemApp() && UserHandle.isApp(app.uid)
++                        && (home == null || !home.getPackageName().equals(app.packageName))) {
++                    kept.put((long) app.uid, (long) app.uid);
++                }
++            }
++            // Processes of an app that run under a uid of their own can read their own lines too.
++            keep(kept, user.id, Process.FIRST_SDK_SANDBOX_UID, Process.LAST_SDK_SANDBOX_UID);
++            keep(kept, user.id, Process.FIRST_APP_ZYGOTE_ISOLATED_UID, Process.LAST_ISOLATED_UID);
++        }
++        return kept;
++    }
++
++    private static void keep(TreeMap<Long, Long> kept, @UserIdInt int userId, int firstAppId,
++            int lastAppId) {
++        kept.put((long) UserHandle.getUid(userId, firstAppId),
++                (long) UserHandle.getUid(userId, lastAppId));
++    }
++
++    /** All uids but the kept ones: the first and the last uid of each range, as logd takes them. */
++    @VisibleForTesting
++    static int[] rangesToClear(TreeMap<Long, Long> kept) {
++        final IntArray ranges = new IntArray();
++        long next = 0;
++        for (var range : kept.entrySet()) {
++            addRange(ranges, next, range.getKey() - 1);
++            next = range.getValue() + 1;
++        }
++        addRange(ranges, next, LAST_UID);
++        return ranges.toArray();
++    }
++
++    private static void addRange(IntArray ranges, long first, long last) {
++        if (first <= last) {
++            ranges.add((int) first);
++            ranges.add((int) last);
++        }
++    }
++
++    /** Over Binder: any app can block the command socket of logd (PS-REV-142, PS-REV-144). */
++    private static boolean clearThroughLogd(int logId, int[] uidRanges) {
++        final ILogd logd = ILogd.Stub.asInterface(ServiceManager.getService("logd"));
++        if (logd == null) {
++            Slog.e(TAG, "logd has no service");
++            return false;
++        }
++        try {
++            return logd.clearUids(logId, uidRanges);
++        } catch (RemoteException e) {
++            Slog.e(TAG, "No answer from logd", e);
++            return false;
 +        }
 +    }
 +}
 diff --git a/services/core/java/com/android/server/am/UserController.java b/services/core/java/com/android/server/am/UserController.java
-index 607d4b47e..5f97b26f5 100644
+index 0c7b35524ed64026075731f84e474351c182f1cd..05250d21eca3c2291717a0315b2d6dbbcbd6e930 100644
 --- a/services/core/java/com/android/server/am/UserController.java
 +++ b/services/core/java/com/android/server/am/UserController.java
-@@ -1840,6 +1840,11 @@ class UserController implements Handler.Callback {
+@@ -1841,6 +1841,11 @@ class UserController implements Handler.Callback {
              mInjector.taskSupervisorRemoveUser(userId);
              t.traceEnd();
  
 +            // ObliviOS (ADR-542): the log names the apps of the space, so it goes when the space locks.
 +            if (userInfo.isPrivateProfile()) {
-+                mInjector.forgetSystemLogs(userInfo.profileGroupId);
++                mInjector.forgetSystemLogs(userInfo.profileGroupId, userId);
 +            }
 +
              // Remove the user if it is ephemeral.
              if (userInfo.isEphemeral() && !userInfo.preCreated) {
                  mInjector.getUserManager().removeUserEvenWhenDisallowed(userId);
-@@ -5462,6 +5467,10 @@ class UserController implements Handler.Callback {
+@@ -4875,6 +4880,9 @@ class UserController implements Handler.Callback {
+                 // Loads recents on a worker thread that allows disk I/O
+                 FgThread.getHandler().post(() -> {
+                     mInjector.loadUserRecents(userId);
++                    // ObliviOS (ADR-542): a page of the log viewer from before a restart, when a
++                    // Private Space may have been open, comes back with its picture.
++                    mInjector.closeLogViewer(userId);
+                 });
+ 
+                 mInjector.getUserJourneyLogger().logUserLifecycleEvent(msg.arg1,
+@@ -5475,6 +5483,14 @@ class UserController implements Handler.Callback {
              mService.mAtmInternal.removeUser(userId);
          }
  
-+        void forgetSystemLogs(@UserIdInt int viewerUserId) {
-+            SystemLogs.forget(viewerUserId);
++        void forgetSystemLogs(@UserIdInt int viewerUserId, @UserIdInt int spaceUserId) {
++            SystemLogs.forget(viewerUserId, spaceUserId);
++        }
++
++        void closeLogViewer(@UserIdInt int userId) {
++            SystemLogs.closeViewer(userId);
 +        }
 +
          protected void taskSupervisorResumeFocusedStackTopActivity() {
              mService.mAtmInternal.resumeTopActivities(false /* scheduleIdle */);
          }
+diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
+index 83ff00b8bac1681000a5e80b477273dfaf1e5ac4..f77d0a7910daf1c5c0d99aa613ab1e582ead011e 100644
+--- a/services/core/java/com/android/server/pm/UserManagerService.java
++++ b/services/core/java/com/android/server/pm/UserManagerService.java
+@@ -197,6 +197,7 @@ import com.android.server.LocalServices;
+ import com.android.server.LockGuard;
+ import com.android.server.StorageManagerInternal;
+ import com.android.server.SystemService;
++import com.android.server.SystemServiceManager;
+ import com.android.server.am.ActivityManagerService;
+ import com.android.server.am.StackTracesDumpHelper;
+ import com.android.server.am.UserState;
+@@ -1435,6 +1436,7 @@ public class UserManagerService extends IUserManager.Stub {
+             mUms.mCurrentBootPhase = phase;
+             if (phase == SystemService.PHASE_ACTIVITY_MANAGER_READY) {
+                 mUms.cleanupPartialUsers();
++                mUms.forgetSpacesAfterRuntimeRestart();
+ 
+                 if (mUms.mPm.isDeviceUpgrading()) {
+                     mUms.cleanupPreCreatedUsers();
+@@ -1821,6 +1823,25 @@ public class UserManagerService extends IUserManager.Stub {
+         addUserInfoFlags(ui, UserInfo.FLAG_DISABLED);
+     }
+ 
++    /**
++     * ObliviOS (ADR-542): the log outlives a death of the system server, but a space that was open
++     * is locked after it without a stop, and a clear that was still to come is lost, also that of a
++     * space that is gone. A boot of the phone starts with an empty log.
++     */
++    private void forgetSpacesAfterRuntimeRestart() {
++        if (!LocalServices.getService(SystemServiceManager.class).isRuntimeRestarted()) {
++            return;
++        }
++        for (UserInfo user : mLocalService.getUserInfos()) {
++            if (user.isPrivateProfile()) {
++                SystemLogs.forget(user.profileGroupId, user.id);
++            }
++        }
++        // The parent of a space that is gone is not known, so the home app of every user loses its
++        // lines. With and without a space, or a home app would learn of the space of another user.
++        SystemLogs.forget(UserHandle.USER_SYSTEM, UserHandle.USER_NULL);
++    }
++
+     /* Prunes out any partially created or partially removed users. */
+     private void cleanupPartialUsers() {
+         ArrayList<UserInfo> partials = new ArrayList<>();
 diff --git a/services/tests/servicestests/src/com/android/server/am/SystemLogsTest.java b/services/tests/servicestests/src/com/android/server/am/SystemLogsTest.java
 new file mode 100644
-index 000000000..be456818a
+index 0000000000000000000000000000000000000000..acb000b7a1631bbe36ecffa9cc1853838bb12811
 --- /dev/null
 +++ b/services/tests/servicestests/src/com/android/server/am/SystemLogsTest.java
-@@ -0,0 +1,51 @@
+@@ -0,0 +1,221 @@
 +package com.android.server.am;
 +
++import static org.junit.Assert.assertArrayEquals;
++import static org.junit.Assert.assertEquals;
 +import static org.junit.Assert.assertFalse;
 +import static org.junit.Assert.assertTrue;
-+import static org.mockito.Mockito.atLeastOnce;
++import static org.mockito.ArgumentMatchers.anyInt;
++import static org.mockito.ArgumentMatchers.anyLong;
++import static org.mockito.ArgumentMatchers.eq;
 +import static org.mockito.Mockito.mock;
-+import static org.mockito.Mockito.timeout;
++import static org.mockito.Mockito.times;
 +import static org.mockito.Mockito.verify;
++import static org.mockito.Mockito.when;
 +
++import android.content.ComponentName;
++import android.content.pm.ApplicationInfo;
++import android.content.pm.PackageManagerInternal;
++import android.content.pm.UserInfo;
 +import android.ext.LogViewerApp;
-+import android.os.SystemClock;
++import android.os.UserHandle;
 +
 +import com.android.server.LocalServices;
++import com.android.server.pm.UserManagerInternal;
 +import com.android.server.wm.ActivityTaskManagerInternal;
 +
 +import org.junit.After;
++import org.junit.Before;
 +import org.junit.Test;
 +
-+/** ObliviOS (ADR-542): what a Private Space that locks does to the system log (PS-REV-125). */
++import java.util.ArrayList;
++import java.util.List;
++import java.util.TreeMap;
++
++/** ObliviOS (ADR-542, ADR-544): what a Private Space that locks does to the system log. */
 +public class SystemLogsTest {
++    private static final int OWNER = 0;
++    private static final int SPACE = 10;
++    private static final int WORK = 11;
++
++    private final ActivityTaskManagerInternal mTasks = mock(ActivityTaskManagerInternal.class);
++    private final PackageManagerInternal mPackages = mock(PackageManagerInternal.class);
++    private final UserManagerInternal mUsers = mock(UserManagerInternal.class);
++
++    private final List<Runnable> mPosted = new ArrayList<>();
++    private final List<Long> mDelays = new ArrayList<>();
++    private final List<Integer> mLogIds = new ArrayList<>();
++    private int[] mRanges;
++    private boolean mLogdAnswers = true;
++    private int mRefused = -1;
++    private final SystemLogs mLogs = new SystemLogs((runnable, delayMs) -> {
++        mPosted.add(runnable);
++        mDelays.add(delayMs);
++    }, this::clearUids);
++
++    private boolean clearUids(int logId, int[] ranges) {
++        mLogIds.add(logId);
++        mRanges = ranges;
++        return mLogdAnswers && logId != mRefused;
++    }
++
++    @Before
++    public void setUp() {
++        tearDown();
++        LocalServices.addService(ActivityTaskManagerInternal.class, mTasks);
++        LocalServices.addService(PackageManagerInternal.class, mPackages);
++        LocalServices.addService(UserManagerInternal.class, mUsers);
++        when(mUsers.getUserInfos()).thenReturn(new UserInfo[] {
++                new UserInfo(OWNER, "", 0), new UserInfo(SPACE, "", 0), new UserInfo(WORK, "", 0)});
++        when(mPackages.getDefaultHomeActivity(OWNER))
++                .thenReturn(new ComponentName("app.launcher", "Home"));
++        final List<ApplicationInfo> owner = List.of(
++                app("android", 1000, ApplicationInfo.FLAG_SYSTEM),
++                app("app.system", 10050, ApplicationInfo.FLAG_SYSTEM),
++                app("app.updated", 10051, ApplicationInfo.FLAG_UPDATED_SYSTEM_APP),
++                app("app.with.system.uid", 1000, 0),
++                app("app.launcher", 10100, 0), app("app.own", 10123, 0));
++        when(mPackages.getInstalledApplicationsCrossUser(anyLong(), eq(OWNER), anyInt()))
++                .thenReturn(owner);
++        final List<ApplicationInfo> space = List.of(app("org.space.app", 1010200, 0));
++        when(mPackages.getInstalledApplicationsCrossUser(anyLong(), eq(SPACE), anyInt()))
++                .thenReturn(space);
++        final List<ApplicationInfo> work = List.of(app("app.work", 1110300, 0));
++        when(mPackages.getInstalledApplicationsCrossUser(anyLong(), eq(WORK), anyInt()))
++                .thenReturn(work);
++    }
++
 +    @After
 +    public void tearDown() {
 +        LocalServices.removeServiceForTest(ActivityTaskManagerInternal.class);
++        LocalServices.removeServiceForTest(PackageManagerInternal.class);
++        LocalServices.removeServiceForTest(UserManagerInternal.class);
++    }
++
++    private static ApplicationInfo app(String name, int uid, int flags) {
++        final ApplicationInfo app = new ApplicationInfo();
++        app.packageName = name;
++        app.uid = uid;
++        app.flags = flags;
++        return app;
++    }
++
++    private void runPosted() {
++        final List<Runnable> posted = new ArrayList<>(mPosted);
++        mPosted.clear();
++        posted.forEach(Runnable::run);
++    }
++
++    private boolean isCleared(long uid) {
++        // As logd reads them: each uid has 32 bits and no sign.
++        for (int i = 0; i < mRanges.length; i += 2) {
++            if (Integer.toUnsignedLong(mRanges[i]) <= uid
++                    && uid <= Integer.toUnsignedLong(mRanges[i + 1])) {
++                return true;
++            }
++        }
++        return false;
 +    }
 +
 +    @Test
-+    public void testForget_closesTheLogViewerOfTheParent() {
-+        final ActivityTaskManagerInternal tasks = mock(ActivityTaskManagerInternal.class);
-+        LocalServices.removeServiceForTest(ActivityTaskManagerInternal.class);
-+        LocalServices.addService(ActivityTaskManagerInternal.class, tasks);
++    public void testForget_clearsNowAndLaterAndClosesTheLogViewer() {
++        mLogs.schedule(OWNER, SPACE);
 +
-+        SystemLogs.forget(10);
-+
-+        verify(tasks, timeout(5_000).atLeastOnce())
-+                .removeRecentTasksByPackageName(LogViewerApp.getPackageName(), 10);
++        assertEquals(List.of(0L, 10_000L), mDelays);
++        runPosted();
++        verify(mTasks, times(2)).removeRecentTasksByPackageName(LogViewerApp.getPackageName(), OWNER);
++        assertEquals(List.of(0, 1, 2, 3, 4, 7, 0, 1, 2, 3, 4, 7), mLogIds);
++        assertTrue(mPosted.isEmpty());
 +    }
 +
 +    @Test
-+    public void testRun_tellsHowTheCommandEnded() {
-+        assertTrue(SystemLogs.run(5_000, "sh", "-c", "exit 0"));
-+        assertFalse(SystemLogs.run(5_000, "sh", "-c", "exit 1"));
-+        assertFalse(SystemLogs.run(5_000, "/there/is/no/such/command"));
++    public void testForget_closesTheLogViewerOfTheParentAndTheFirstUser() {
++        mLogs.schedule(WORK, SPACE);
++        runPosted();
++        for (int user : new int[] {OWNER, WORK}) {
++            verify(mTasks, times(2)).removeRecentTasksByPackageName(
++                    LogViewerApp.getPackageName(), user);
++        }
++    }
++
++    // An app that the owner installed would learn from the gap that a space has locked (PS-REV-133).
++    @Test
++    public void testForget_keepsOnlyTheLinesOfInstalledAppsOfOtherUsers() {
++        mLogs.schedule(OWNER, SPACE);
++        runPosted();
++
++        for (long uid : new long[] {10123, 1110300, 20123, 90000, 99999, 1199000}) {
++            assertFalse("the app of uid " + uid + " sees the clear", isCleared(uid));
++        }
++        for (long uid : new long[] {0, 1000, 10050, 10051, 10100, 10122, 10124, 19999, 1001000,
++                1010200, 1020200, 1099000, 1110299, 1110301, 1210123, 4294967295L}) {
++            assertTrue("the lines of uid " + uid + " stay", isCleared(uid));
++        }
++    }
++
++    // After a death of the system server the space may be gone (PS-REV-141).
++    @Test
++    public void testForget_withoutTheSpace() {
++        when(mUsers.getUserInfos()).thenReturn(new UserInfo[] {
++                new UserInfo(OWNER, "", 0), new UserInfo(WORK, "", 0)});
++        mLogs.schedule(OWNER, UserHandle.USER_NULL);
++        runPosted();
++
++        assertFalse(isCleared(10123));
++        assertFalse(isCleared(1110300));
++        assertTrue(isCleared(1000));
++        assertTrue("the lines of the space that is gone stay", isCleared(1010200));
++    }
++
++    // PS-REV-135
++    @Test
++    public void testForget_triesAgainUntilLogdAnswers() {
++        mLogdAnswers = false;
++        mLogs.schedule(OWNER, SPACE);
++        runPosted();
++        assertEquals("the retries", List.of(0L, 10_000L, 30_000L, 30_000L), mDelays);
++
++        mLogdAnswers = true;
++        mLogIds.clear();
++        runPosted();
++        assertEquals(12, mLogIds.size());
++        assertTrue(mPosted.isEmpty());
 +    }
 +
 +    @Test
-+    public void testRun_doesNotWaitForACommandThatHangs() {
-+        final long start = SystemClock.elapsedRealtime();
-+        assertFalse(SystemLogs.run(100, "sh", "-c", "sleep 30"));
-+        assertTrue(SystemClock.elapsedRealtime() - start < 10_000);
++    public void testForget_triesAgainWhenOneBufferIsRefused() {
++        for (int logId : new int[] {0, 1, 2, 3, 4, 7}) {
++            mRefused = logId;
++            mLogs.schedule(OWNER, SPACE);
++            runPosted();
++            assertEquals("the retries for buffer " + logId, 2, mPosted.size());
++            mPosted.clear();
++        }
++    }
++
++    @Test
++    public void testForget_givesUpAtLast() {
++        mLogdAnswers = false;
++        mLogs.schedule(OWNER, SPACE);
++        for (int i = 0; i < 20; i++) {
++            runPosted();
++            assertEquals(2, mPosted.size());
++        }
++        runPosted();
++        assertTrue(mPosted.isEmpty());
++    }
++
++    @Test
++    public void testRangesToClear() {
++        final TreeMap<Long, Long> kept = new TreeMap<>();
++        assertArrayEquals(new int[] {0, -1}, SystemLogs.rangesToClear(kept));
++        kept.put(10123L, 10123L);
++        kept.put(10124L, 10124L);
++        kept.put(20000L, 29999L);
++        assertArrayEquals(new int[] {0, 10122, 10125, 19999, 30000, -1},
++                SystemLogs.rangesToClear(kept));
++        kept.put(0L, 0L);
++        kept.put(4294967295L, 4294967295L);
++        assertArrayEquals(new int[] {1, 10122, 10125, 19999, 30000, -2},
++                SystemLogs.rangesToClear(kept));
 +    }
 +}
 diff --git a/services/tests/servicestests/src/com/android/server/am/UserControllerTest.java b/services/tests/servicestests/src/com/android/server/am/UserControllerTest.java
-index ec7c29ca1..7787a25c9 100644
+index ec7c29ca1dec14d7a606ef756e1a9e66191e1d4a..464dec74a39427dcb8eb508ee8bd5c5991a8885b 100644
 --- a/services/tests/servicestests/src/com/android/server/am/UserControllerTest.java
 +++ b/services/tests/servicestests/src/com/android/server/am/UserControllerTest.java
-@@ -2401,6 +2401,33 @@ public class UserControllerTest {
+@@ -72,6 +72,7 @@ import static org.mockito.Mockito.doAnswer;
+ import static org.mockito.Mockito.doCallRealMethod;
+ import static org.mockito.Mockito.doNothing;
+ import static org.mockito.Mockito.doReturn;
++import static org.mockito.Mockito.inOrder;
+ import static org.mockito.Mockito.mock;
+ import static org.mockito.Mockito.never;
+ import static org.mockito.Mockito.spy;
+@@ -125,6 +126,7 @@ import com.android.server.AlarmManagerInternal;
+ import com.android.server.FgThread;
+ import com.android.server.LocalServices;
+ import com.android.server.SystemService;
++import com.android.server.SystemServiceManager;
+ import com.android.server.am.UserController.UserAndLmkThreshold;
+ import com.android.server.am.UserState.KeyEvictedCallback;
+ import com.android.server.am.psc.OomAdjuster;
+@@ -143,6 +145,7 @@ import org.junit.Before;
+ import org.junit.Rule;
+ import org.junit.Test;
+ import org.mockito.ArgumentCaptor;
++import org.mockito.InOrder;
+ 
+ import java.time.Duration;
+ import java.util.ArrayList;
+@@ -2401,6 +2404,47 @@ public class UserControllerTest {
                  /* keyEvictedCallback */ null, /* expectLocking= */ false);
      }
  
@@ -224,7 +592,7 @@ index ec7c29ca1..7787a25c9 100644
 +                UserHandle.USER_SYSTEM;
 +        assertUserLockedOrUnlockedAfterStopping(TEST_USER_ID1, /* allowDelayedLocking= */ true,
 +                /* keyEvictedCallback */ null, /* expectLocking= */ false);
-+        verify(mInjector, times(1)).forgetSystemLogs(UserHandle.USER_SYSTEM);
++        verify(mInjector, times(1)).forgetSystemLogs(UserHandle.USER_SYSTEM, TEST_USER_ID1);
 +    }
 +
 +    @Test
@@ -233,29 +601,42 @@ index ec7c29ca1..7787a25c9 100644
 +        // Not in STATE_SHUTDOWN: the stop was given up.
 +        mUserController.finishUserStopped(mUserStates.get(TEST_USER_ID1),
 +                /* allowDelayedLocking= */ true);
-+        verify(mInjector, never()).forgetSystemLogs(anyInt());
++        verify(mInjector, never()).forgetSystemLogs(anyInt(), anyInt());
 +    }
 +
 +    @Test
 +    public void testStopManagedProfile_keepsSystemLogs() throws Exception {
 +        setUpAndStartProfileInBackground(TEST_USER_ID1, USER_TYPE_PROFILE_MANAGED);
 +        assertProfileLockedOrUnlockedAfterStopping(TEST_USER_ID1, /* expectLocking= */ true);
-+        verify(mInjector, never()).forgetSystemLogs(anyInt());
++        verify(mInjector, never()).forgetSystemLogs(anyInt(), anyInt());
++    }
++
++    // The recents come from storage, with the picture of a log that named a space (PS-REV-141).
++    @Test
++    public void testUnlockUser_closesLogViewerAfterTheLoadOfRecents() throws Exception {
++        doReturn(mock(SystemServiceManager.class)).when(mInjector).getSystemServiceManager();
++        doNothing().when(mInjector).loadUserRecents(anyInt());
++        mUserController.handleMessage(Message.obtain(null, USER_UNLOCK_MSG, TEST_USER_ID, 0,
++                new UserState(UserHandle.of(TEST_USER_ID))));
++        waitForHandlerToComplete(FgThread.getHandler(), HANDLER_WAIT_TIME_MS);
++
++        final InOrder inOrder = inOrder(mInjector);
++        inOrder.verify(mInjector).loadUserRecents(TEST_USER_ID);
++        inOrder.verify(mInjector).closeLogViewer(TEST_USER_ID);
 +    }
 +
      /** Delayed-locking users (as opposed to devices) have no limits on how many can be unlocked. */
      @Test
      public void testStopPrivateProfileWithDelayedLocking_imperviousToNumberOfRunningUsers()
-@@ -3555,6 +3582,9 @@ public class UserControllerTest {
+@@ -3555,6 +3599,11 @@ public class UserControllerTest {
          public final List<Intent> mSentIntents = new ArrayList<>();
          public final List<String> mFilteredActions = new ArrayList<>();
  
 +        // Without @Override, so that the test compiles, and fails, on the code before ADR-542.
-+        void forgetSystemLogs(int viewerUserId) {}
++        void forgetSystemLogs(int viewerUserId, int spaceUserId) {}
++
++        void closeLogViewer(int userId) {}
 +
          private final TestHandler mUiHandler;
  
          private final UserManagerInternal mUserManagerInternalMock;
--- 
-2.47.3
-

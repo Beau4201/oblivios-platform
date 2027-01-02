@@ -1,17 +1,19 @@
-From 66192b2f66f44b34db5e654eee9c61d6fcdb68ff Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: oblivios <dev@invalid>
 Date: Sun, 20 Dec 2026 08:00:10 +0100
-Subject: [PATCH 41/43] answer for a Private Space like for an unused id in the
+Subject: [PATCH] answer for a Private Space like for an unused id in the
  profile permission (PS-REV-45)
 
 The INTERACT_ACROSS_PROFILES arm and the refusal text of enforceCrossUserOrProfilePermission
 now treat a profile that is hidden from the caller as outside the profile group.
+
+Patch-File: privacy/private-space/0041-hide-a-private-space-in-the-profile-permission
 ---
  .../java/com/android/server/pm/ComputerEngine.java     | 10 +++++++---
  1 file changed, 7 insertions(+), 3 deletions(-)
 
 diff --git a/services/core/java/com/android/server/pm/ComputerEngine.java b/services/core/java/com/android/server/pm/ComputerEngine.java
-index ff51ded53..bc2cfd5d8 100644
+index ff51ded5343175f48ae6cea31e9782a2cc8d9bd3..bc2cfd5d8a1ea401d2c5a62e16611ad302d5e85f 100644
 --- a/services/core/java/com/android/server/pm/ComputerEngine.java
 +++ b/services/core/java/com/android/server/pm/ComputerEngine.java
 @@ -3081,8 +3081,12 @@ public class ComputerEngine implements Computer {
@@ -38,6 +40,3 @@ index ff51ded53..bc2cfd5d8 100644
          Slog.w(TAG, errorMessage);
          throw new SecurityException(errorMessage);
      }
--- 
-2.47.3
-

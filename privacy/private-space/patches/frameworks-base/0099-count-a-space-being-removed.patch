@@ -10,15 +10,17 @@ events, node lookups, gestures and the service capture.
 Same pattern: the input method and SystemUI ask getUserInfo, which knows a user being removed.
 States: created, running, stopped and removing spaces are listed; a removed one is gone.
 Not run: needs a module build.
+
+Patch-File: privacy/private-space/0099-count-a-space-being-removed
 ---
  .../AccessibilitySecurityPolicy.java          | 46 +++++++++----------
  1 file changed, 21 insertions(+), 25 deletions(-)
 
 diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java b/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java
-index f9b9c49..82a8ca5 100644
+index b12688d7c8ac6d9457184bde2a988987c69e9edd..570eba3ae18736f3b864819e26087944b5125739 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java
-@@ -677,32 +677,12 @@ public class AccessibilitySecurityPolicy {
+@@ -699,32 +699,12 @@ public class AccessibilitySecurityPolicy {
      int[] getBlockedPrivateSpaceUserIdsLocked() {
          final int current = mAccessibilityUserManager.getCurrentUserIdLocked();
          final ArrayList<Integer> blocked = new ArrayList<>();
@@ -55,7 +57,7 @@ index f9b9c49..82a8ca5 100644
      }
  
      /**
-@@ -712,9 +692,25 @@ public class AccessibilitySecurityPolicy {
+@@ -734,9 +714,25 @@ public class AccessibilitySecurityPolicy {
       * when a request is decided. Does not take {@code mLock}.
       */
      int[] getPrivateSpaceUserIds(int userId) {

@@ -1,4 +1,4 @@
-From a28213536d110358f49b57d3728b2cddc8bba1c4 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 19:40:20 +0100
 Subject: [PATCH] app-profiles: count no locked Private Space in the words of
@@ -17,15 +17,17 @@ Same pattern: isSingleUser of the handheld and the television screens counts the
 SDK (AP-AUD-46).
 Test: hiddenUserItselfChangesNothing, red on the code before it.
 Not landed, not built.
+
+Patch-File: privacy/app-profiles/0069-count-no-hidden-user-in-the-words
 ---
  .../android/packageinstaller/v2/model/UninstallRepository.kt | 5 ++---
  1 file changed, 2 insertions(+), 3 deletions(-)
 
 diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
-index 9ed12a2..c10c283 100644
+index f8faef7aba485a6b044d10a63b9ab577b47ac2b1..146a2269cab9dc50bc36bcf69dcd43bf05f07dc6 100644
 --- a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
 +++ b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
-@@ -468,9 +468,8 @@ class UninstallRepository(private val context: Context) {
+@@ -467,9 +467,8 @@ class UninstallRepository(private val context: Context) {
       * so it's not be considered in the calculation.
       */
      private fun isSingleUserOnDevice(): Boolean {
@@ -37,6 +39,3 @@ index 9ed12a2..c10c283 100644
          return userCount == 1 || (UserManager.isHeadlessSystemUserMode() && userCount == 2)
      }
  
--- 
-2.47.3
-

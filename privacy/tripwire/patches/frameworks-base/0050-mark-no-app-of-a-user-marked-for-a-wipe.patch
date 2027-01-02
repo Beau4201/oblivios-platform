@@ -1,4 +1,4 @@
-From c93a5da314a766a4f5ee75e2a3823d9a1e682053 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 22:19:41 +0100
 Subject: [PATCH] fix: mark no app of a user marked for a wipe (TW3-REV-36)
@@ -12,12 +12,14 @@ by finishUserUnlockLocked, which reads no history for a marked user.
 Same pattern: markUser already drops the marks that exist.
 Kept: no new field or file.
 Failures: none added.
+
+Patch-File: privacy/tripwire/0050-mark-no-app-of-a-user-marked-for-a-wipe
 ---
  .../java/com/android/server/tripwire/PendingWipes.java     | 7 +++++++
  1 file changed, 7 insertions(+)
 
 diff --git a/services/core/java/com/android/server/tripwire/PendingWipes.java b/services/core/java/com/android/server/tripwire/PendingWipes.java
-index 4adc438..775c083 100644
+index 4adc438ddd9c6a8e41b5c4e9479e7cbacffab59a..775c08381bf48ed20473b1846870f917cf197c0d 100644
 --- a/services/core/java/com/android/server/tripwire/PendingWipes.java
 +++ b/services/core/java/com/android/server/tripwire/PendingWipes.java
 @@ -31,6 +31,10 @@ public final class PendingWipes {
@@ -41,6 +43,3 @@ index 4adc438..775c083 100644
          new File(mDir, dismissed(userId) + packageName).createNewFile();
      }
  
--- 
-2.47.3
-

@@ -1,4 +1,4 @@
-From ad5713166c5436b84f181cb3a6c76d9120ce2074 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 23 Dec 2026 04:13:25 +0100
 Subject: [PATCH] security: withhold a closed Private Space in the drawer and
@@ -24,6 +24,8 @@ cards; TaskbarView and KeyboardQuickSwitchTaskView the recent apps of a large
 screen; PrivateProfileManager the header of the section. ApiWrapper only binds
 outside quickstep.
 Same pattern: SystemUI withholds its own views through PrivateSpaceA11y.
+
+Patch-File: privacy/private-space/0001-withhold-closed-space-from-accessibility
 ---
  .../taskbar/KeyboardQuickSwitchTaskView.java  | 21 +++++
  .../launcher3/taskbar/TaskbarView.java        | 14 +++-
@@ -37,7 +39,7 @@ Same pattern: SystemUI withholds its own views through PrivateSpaceA11y.
  9 files changed, 219 insertions(+), 16 deletions(-)
 
 diff --git a/quickstep/src/com/android/launcher3/taskbar/KeyboardQuickSwitchTaskView.java b/quickstep/src/com/android/launcher3/taskbar/KeyboardQuickSwitchTaskView.java
-index a770f35..cf19f64 100644
+index a770f35cc82c2897781432aab308300122dc35df..cf19f64ff0c7fee20d31f325721f92831bef15c8 100644
 --- a/quickstep/src/com/android/launcher3/taskbar/KeyboardQuickSwitchTaskView.java
 +++ b/quickstep/src/com/android/launcher3/taskbar/KeyboardQuickSwitchTaskView.java
 @@ -25,6 +25,7 @@ import android.graphics.Bitmap;
@@ -90,7 +92,7 @@ index a770f35..cf19f64 100644
          applyThumbnail(mThumbnailView2, task2, thumbnailUpdateFunction);
  
 diff --git a/quickstep/src/com/android/launcher3/taskbar/TaskbarView.java b/quickstep/src/com/android/launcher3/taskbar/TaskbarView.java
-index 85960f3..af6d0a1 100644
+index 85960f351205db3e3c07f4da79e3f3a79e5d6238..af6d0a1cb7f8889b19157572805085f9c05d3de9 100644
 --- a/quickstep/src/com/android/launcher3/taskbar/TaskbarView.java
 +++ b/quickstep/src/com/android/launcher3/taskbar/TaskbarView.java
 @@ -48,6 +48,7 @@ import android.graphics.drawable.Drawable;
@@ -129,7 +131,7 @@ index 85960f3..af6d0a1 100644
      }
  
 diff --git a/quickstep/src/com/android/launcher3/uioverrides/SystemApiWrapper.kt b/quickstep/src/com/android/launcher3/uioverrides/SystemApiWrapper.kt
-index 2988d3f..f766e3e 100644
+index 2988d3f7860a88ae5893e6cf63f3e2c2278a0f30..f766e3e10ba95dbfa6adfd59ebc6138a261e53dd 100644
 --- a/quickstep/src/com/android/launcher3/uioverrides/SystemApiWrapper.kt
 +++ b/quickstep/src/com/android/launcher3/uioverrides/SystemApiWrapper.kt
 @@ -31,11 +31,14 @@ import android.graphics.Bitmap
@@ -240,7 +242,7 @@ index 2988d3f..f766e3e 100644
  
      override fun getActivityOverrides(): Map<String, LauncherActivityInfo> =
 diff --git a/quickstep/src/com/android/quickstep/views/TaskView.kt b/quickstep/src/com/android/quickstep/views/TaskView.kt
-index 7c50f4f..7ac240a 100644
+index 7c50f4f679bc823e4c93d1a6f847a69987dbf83f..7ac240a8180350845570ee92b1fc072f975eac3d 100644
 --- a/quickstep/src/com/android/quickstep/views/TaskView.kt
 +++ b/quickstep/src/com/android/quickstep/views/TaskView.kt
 @@ -30,6 +30,7 @@ import android.graphics.PointF
@@ -307,7 +309,7 @@ index 7c50f4f..7ac240a 100644
  
      protected fun bindTaskContainer(container: TaskContainer) {
 diff --git a/src/com/android/launcher3/BubbleTextView.java b/src/com/android/launcher3/BubbleTextView.java
-index 315600b..69b9194 100644
+index 315600bdfea12282720e0be9ff9c0ce36d8155f0..69b9194e7726b633e35085f89893d28725a837fa 100644
 --- a/src/com/android/launcher3/BubbleTextView.java
 +++ b/src/com/android/launcher3/BubbleTextView.java
 @@ -56,6 +56,7 @@ import android.graphics.RectF;
@@ -387,7 +389,7 @@ index 315600b..69b9194 100644
          boolean isOldIconAutomated = oldIcon != null
                  && oldIcon.getDelegate() instanceof AutomatedIconDelegate;
 diff --git a/src/com/android/launcher3/allapps/PrivateProfileManager.java b/src/com/android/launcher3/allapps/PrivateProfileManager.java
-index 20f28b4..f6b5dce 100644
+index 20f28b4c8891f1fcc2ddb2d314c87a30008f9734..f6b5dceeca4d19a8cc923ba803f0f0746fdbf146 100644
 --- a/src/com/android/launcher3/allapps/PrivateProfileManager.java
 +++ b/src/com/android/launcher3/allapps/PrivateProfileManager.java
 @@ -83,6 +83,7 @@ import com.android.launcher3.views.ActivityContext;
@@ -423,7 +425,7 @@ index 20f28b4..f6b5dce 100644
              mUiExecutor.execute(mOnPSHeaderAdded);
              mOnPSHeaderAdded = null;
 diff --git a/src/com/android/launcher3/apppairs/AppPairIcon.kt b/src/com/android/launcher3/apppairs/AppPairIcon.kt
-index 61482e4..3c91d25 100644
+index 61482e4e037d77becf2894f0343fb7cf95862ab3..3c91d254fceec59b70523e8f7696d66c66e41e06 100644
 --- a/src/com/android/launcher3/apppairs/AppPairIcon.kt
 +++ b/src/com/android/launcher3/apppairs/AppPairIcon.kt
 @@ -41,6 +41,7 @@ import com.android.launcher3.popup.PoppableType
@@ -453,7 +455,7 @@ index 61482e4..3c91d25 100644
  
      /** Updates AppPairInfo with a formatted app pair title, and sets it on the BubbleTextView. */
 diff --git a/src/com/android/launcher3/model/data/PrivateSpaceInstallAppButtonInfo.java b/src/com/android/launcher3/model/data/PrivateSpaceInstallAppButtonInfo.java
-index 1e7281d..bcfddb1 100644
+index 1e7281dd1d723c5ba8678b66674a15c8849ace9f..bcfddb1fd2a99b12e72f3ca8107bca12a7f0d8ae 100644
 --- a/src/com/android/launcher3/model/data/PrivateSpaceInstallAppButtonInfo.java
 +++ b/src/com/android/launcher3/model/data/PrivateSpaceInstallAppButtonInfo.java
 @@ -16,6 +16,8 @@
@@ -477,7 +479,7 @@ index 1e7281d..bcfddb1 100644
          itemType = LauncherSettings.Favorites.ITEM_TYPE_PRIVATE_SPACE_INSTALL_APP_BUTTON;
      }
 diff --git a/src/com/android/launcher3/util/ApiWrapper.java b/src/com/android/launcher3/util/ApiWrapper.java
-index d50fe9e..277e209 100644
+index d50fe9e5efbe0c817cc6476aea7d4841e7d6d5bf..277e209c48ea35a405ddbf31a9cfc2e9deabb75f 100644
 --- a/src/com/android/launcher3/util/ApiWrapper.java
 +++ b/src/com/android/launcher3/util/ApiWrapper.java
 @@ -34,6 +34,7 @@ import android.os.UserHandle;
@@ -518,6 +520,3 @@ index d50fe9e..277e209 100644
      private Intent createMarketIntent(String packageName) {
          return new Intent(Intent.ACTION_VIEW)
                  .setData(new Uri.Builder()
--- 
-2.47.3
-

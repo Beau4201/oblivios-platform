@@ -102,3 +102,15 @@ The blob id of each of the 12 touched files (9 in `frameworks/base`, 3 in `packa
 ## Move to `2026122600`: the API check (2027-01-01)
 
 `frameworks-base` `0003` uses `@Hide` for the added settings, as upstream's API check refuses the javadoc tag.
+
+## Folded patches
+
+Folded by the conversion to git branches on 2026122600 (ADR-575); `-`: a later patch took all of it back, so neither
+is left. A number above that is listed here names a file that is gone; `retired-patches.tsv` holds the whole list.
+
+| Gone | Now in |
+|---|---|
+| `patches/frameworks-base/0002-detection-strictness-set-down-pulse.patch` | `patches/frameworks-base/0001-detect-pulled-phone-and-lock.patch` |
+| `patches/frameworks-base/0003-hide-added-settings-with-the-annotation.patch` | `patches/frameworks-base/0001-detect-pulled-phone-and-lock.patch` |
+| `patches/packages-apps-Settings/0004-shadow-mode-and-screen-lock-prompt.patch` | `patches/packages-apps-Settings/0003-single-row-like-auto-reboot.patch` |
+| `patches/packages-apps-Settings/0005-list-description-and-level-order.patch` | `patches/packages-apps-Settings/0003-single-row-like-auto-reboot.patch` |

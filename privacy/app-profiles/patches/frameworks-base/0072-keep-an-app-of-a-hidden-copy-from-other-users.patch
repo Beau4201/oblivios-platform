@@ -1,4 +1,4 @@
-From 7b9ec48ce6892b6e3acc09122ddd5cb8d76f4e52 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 20:07:52 +0100
 Subject: [PATCH] app-profiles: keep an app of a hidden copy from every other
@@ -33,15 +33,17 @@ Failures: a user that goes away during the question gives no record, which
 hides the app.
 Test: privacy/app-profiles/package-manager/test, every set of holders for
 every kind of caller in six users, installed, archived and with data left.
+
+Patch-File: privacy/app-profiles/0072-keep-an-app-of-a-hidden-copy-from-other-users
 ---
  .../com/android/server/pm/ComputerEngine.java | 21 ++++++++++++++++---
  1 file changed, 18 insertions(+), 3 deletions(-)
 
 diff --git a/services/core/java/com/android/server/pm/ComputerEngine.java b/services/core/java/com/android/server/pm/ComputerEngine.java
-index 2cf4767..cc5a324 100644
+index 1d322dcbb68ac4174f93a3a2616ec0d610176078..d3790d866346f46b130072567a9832105934f30d 100644
 --- a/services/core/java/com/android/server/pm/ComputerEngine.java
 +++ b/services/core/java/com/android/server/pm/ComputerEngine.java
-@@ -2558,8 +2558,8 @@ public class ComputerEngine implements Computer {
+@@ -2672,8 +2672,8 @@ public class ComputerEngine implements Computer {
  
      /**
       * Whether {@code userId} holds nothing of the package and every user that does is a profile
@@ -52,7 +54,7 @@ index 2cf4767..cc5a324 100644
       */
      private boolean isHeldOnlyByHiddenProfiles(@NonNull PackageStateInternal ps, int callingUid,
              @UserIdInt int userId) {
-@@ -2572,7 +2572,8 @@ public class ComputerEngine implements Computer {
+@@ -2686,7 +2686,8 @@ public class ComputerEngine implements Computer {
              if (!isHeld(ps.getUserStateOrDefault(id))) {
                  continue;
              }
@@ -62,7 +64,7 @@ index 2cf4767..cc5a324 100644
                  return false;
              }
              heldByHidden = true;
-@@ -2580,6 +2581,20 @@ public class ComputerEngine implements Computer {
+@@ -2694,6 +2695,20 @@ public class ComputerEngine implements Computer {
          return heldByHidden;
      }
  
@@ -83,6 +85,3 @@ index 2cf4767..cc5a324 100644
      /** Installed, archived, or with data kept for a user. */
      private static boolean isHeld(@NonNull PackageUserState state) {
          return state.isInstalled() || PackageArchiver.isArchived(state) || state.dataExists();
--- 
-2.47.3
-

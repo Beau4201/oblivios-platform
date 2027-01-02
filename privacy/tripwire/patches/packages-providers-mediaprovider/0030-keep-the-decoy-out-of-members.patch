@@ -1,4 +1,4 @@
-From c1e10b4a5ef56ab7bdc23d35cc7d5fe36d4e3f3f Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 03:45:14 +0100
 Subject: [PATCH] tripwire: keep the decoy out of genre and playlist members
@@ -20,15 +20,17 @@ only audio_playlists_map and gets no condition.
 Tests: none, the provider has no host harness. The conditions were run on
 the table and view of DatabaseHelper in sqlite3: the member is left out by
 row and by path, and _id in place of audio_id is refused as ambiguous.
+
+Patch-File: privacy/tripwire/0030-keep-the-decoy-out-of-members
 ---
  .../providers/media/MediaProvider.java        | 34 ++++++++++++-------
  1 file changed, 22 insertions(+), 12 deletions(-)
 
 diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
-index ffc44b9..fe5e349 100644
+index 7fa81bb3ffdd70d71c9ae25625e027e781fc3619..2471fb9091998a2ed49f9e7ed4bc883596c2d1ec 100644
 --- a/src/com/android/providers/media/MediaProvider.java
 +++ b/src/com/android/providers/media/MediaProvider.java
-@@ -7388,6 +7388,7 @@ public class MediaProvider extends ContentProvider {
+@@ -7457,6 +7457,7 @@ public class MediaProvider extends ContentProvider {
          // ObliviOS (ADR-472): the decoy photo of Tripwire is not in what another app is answered
          String bait = TripwireBait.path();
          if (bait != null || TripwireBait.rowId() >= 0 || TripwireBait.newRowId() >= 0) {
@@ -36,7 +38,7 @@ index ffc44b9..fe5e349 100644
              switch (match) {
                  case IMAGES_MEDIA:
                  case IMAGES_MEDIA_ID:
-@@ -7396,27 +7397,36 @@ public class MediaProvider extends ContentProvider {
+@@ -7465,27 +7466,36 @@ public class MediaProvider extends ContentProvider {
                  case VIDEO_MEDIA_ID:
                  case AUDIO_MEDIA:
                  case AUDIO_MEDIA_ID:
@@ -85,6 +87,3 @@ index ffc44b9..fe5e349 100644
          }
  
          // ObliviOS (AP-AUD-02): after the switch, which names the table of each URI: the audio views are replaced here.
--- 
-2.47.3
-

@@ -1,4 +1,4 @@
-From e66d6c78ba9999dc6920889edf21ef120a303905 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 23 Dec 2026 05:04:05 +0100
 Subject: [PATCH] security: ask the keyboard gate again when its inputs change
@@ -8,12 +8,14 @@ A change of the allow switch or of the enabled services left the bound keyboard 
 
 Consumers: refreshPrivateSpaceAllowMainA11y and the settings callback; setSelectedInputMethodAndSubtypeLocked writes only for a keyboard that is no stand-in.
 Same pattern: the accessibility input method sessions have their own test of the client.
+
+Patch-File: privacy/private-space/0092-ask-keyboard-gate-again-on-change
 ---
  .../InputMethodManagerService.java            | 48 ++++++++++++++++---
  1 file changed, 42 insertions(+), 6 deletions(-)
 
 diff --git a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
-index f5f152cdd..e1a9d62e6 100644
+index f5f152cdde895c643ec43e39094b54cec8e0439b..e1a9d62e6bfba44fdcb75d93fe5eb7604d9a9634 100644
 --- a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
 +++ b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
 @@ -670,6 +670,11 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
@@ -107,6 +109,3 @@ index f5f152cdd..e1a9d62e6 100644
              // Set InputMethod here
              settings.putSelectedInputMethod(imi != null ? imi.getId() : "");
          }
--- 
-2.47.3
-

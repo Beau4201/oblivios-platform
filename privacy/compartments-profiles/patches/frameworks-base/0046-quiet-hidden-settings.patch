@@ -1,4 +1,4 @@
-From ecf57ff5da4dab75d696045c783420576272504f Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 05:35:30 +0100
 Subject: [PATCH] settings: tell an app no change of a setting it cannot read
@@ -19,6 +19,8 @@ Not type-checked and not run on a system.
 
 Consumers: isChangeWithheld: isNotificationWithheld, reached through SettingsNotificationFilter.withholds from ObserverCollector.dispatch and ContentObserverController.onChange. readsRealSettings: isHardenedCaller and isNotificationWithheld. isHardenedCaller: isHiddenFromCaller and the three getAll*Settings, unchanged. getSourceUid is the final source uid of the job.
 Same pattern: the three paths that carry a settings change to an app are observers, job triggers and sync adapters (notifyChange now without sync).
+
+Patch-File: privacy/compartments-profiles/0046-quiet-hidden-settings
 ---
  .../ContentObserverController.java            | 12 ++++
  .../SettingsNotificationFilter.java           | 46 ++++++++++++++
@@ -26,10 +28,9 @@ Same pattern: the three paths that carry a settings change to an app are observe
  .../providers/settings/SettingsProvider.java  | 61 ++++++++++++++++---
  .../content/ContentObserverCollector.java     | 10 ++-
  5 files changed, 144 insertions(+), 12 deletions(-)
- create mode 100644 core/java/com/android/internal/compartments/SettingsNotificationFilter.java
 
 diff --git a/apex/jobscheduler/service/java/com/android/server/job/controllers/ContentObserverController.java b/apex/jobscheduler/service/java/com/android/server/job/controllers/ContentObserverController.java
-index 122fe695c..d9718ef23 100644
+index 122fe695c70b55415ace1636064475a44909158f..d9718ef23f83f3be4a05e01d911fd564ea13c723 100644
 --- a/apex/jobscheduler/service/java/com/android/server/job/controllers/ContentObserverController.java
 +++ b/apex/jobscheduler/service/java/com/android/server/job/controllers/ContentObserverController.java
 @@ -33,6 +33,7 @@ import android.util.SparseArray;
@@ -64,7 +65,7 @@ index 122fe695c..d9718ef23 100644
                      }
 diff --git a/core/java/com/android/internal/compartments/SettingsNotificationFilter.java b/core/java/com/android/internal/compartments/SettingsNotificationFilter.java
 new file mode 100644
-index 000000000..202a8ee6e
+index 0000000000000000000000000000000000000000..202a8ee6e69a1c2f62a029aa43e1a91afa559dcd
 --- /dev/null
 +++ b/core/java/com/android/internal/compartments/SettingsNotificationFilter.java
 @@ -0,0 +1,46 @@
@@ -115,7 +116,7 @@ index 000000000..202a8ee6e
 +    }
 +}
 diff --git a/packages/SettingsProvider/src/com/android/providers/settings/SettingsHardening.java b/packages/SettingsProvider/src/com/android/providers/settings/SettingsHardening.java
-index 55a7441c7..6e985a914 100644
+index 55a7441c71608b7f65a737ac68127c2a2caa7cfa..6e985a9146fb20268144c90e479a7fbf3e49c6b6 100644
 --- a/packages/SettingsProvider/src/com/android/providers/settings/SettingsHardening.java
 +++ b/packages/SettingsProvider/src/com/android/providers/settings/SettingsHardening.java
 @@ -1,5 +1,6 @@
@@ -161,7 +162,7 @@ index 55a7441c7..6e985a914 100644
      static boolean isOwnEntryKey(String name) {
          return name != null && OWN_ENTRY_KEYS.contains(name);
 diff --git a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
-index 0ba3da73d..0a519dc90 100644
+index 0ba3da73d10431d66383dbb53dae10d9b504527f..0a519dc90572e26ecb6ad6101307db476b7e4e8b 100644
 --- a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
 +++ b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
 @@ -130,12 +130,14 @@ import android.util.proto.ProtoOutputStream;
@@ -272,7 +273,7 @@ index 0ba3da73d..0a519dc90 100644
                              Slog.w(LOG_TAG, "Failed to notify for " + userId + ": " + uri, e);
                          }
 diff --git a/services/core/java/com/android/server/content/ContentObserverCollector.java b/services/core/java/com/android/server/content/ContentObserverCollector.java
-index a32e7f0ef..808592930 100644
+index a32e7f0ef67971bd1553c83409788bc40180fec0..8085929301aae5425f2773e845a34da798f73420 100644
 --- a/services/core/java/com/android/server/content/ContentObserverCollector.java
 +++ b/services/core/java/com/android/server/content/ContentObserverCollector.java
 @@ -30,6 +30,7 @@ import android.util.ArrayMap;
@@ -299,6 +300,3 @@ index a32e7f0ef..808592930 100644
  
              // Immediately dispatch notifications to foreground apps that
              // are important to the user and to all system apps if there's at least one changed
--- 
-2.47.3
-

@@ -1,4 +1,4 @@
-From a97444c3b8a4416a57ad45b2ca6e4f4b7fb363d1 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 05:37:15 +0100
 Subject: [PATCH] compartments: answer typed property reads and handles from
@@ -12,15 +12,17 @@ Native code that reads a property through libc is not covered.
 
 Consumers: get, getInt, getLong, getBoolean and Handle: a process without a persona reads what it read before; digestOf reads through get; find hands the name to its Handle.
 Same pattern: every Java read of SystemProperties is one of these.
+
+Patch-File: privacy/compartments-profiles/0047-persona-typed-reads
 ---
  core/java/android/os/SystemProperties.java | 66 +++++++++++++++++-----
  1 file changed, 51 insertions(+), 15 deletions(-)
 
 diff --git a/core/java/android/os/SystemProperties.java b/core/java/android/os/SystemProperties.java
-index 3803310..ee7bf76 100644
+index 6a5ff86e31b32db766d6b5f2442ee50582d73b1e..23634022ce6d12053f51ec8085bfd1b84fd0ec67 100644
 --- a/core/java/android/os/SystemProperties.java
 +++ b/core/java/android/os/SystemProperties.java
-@@ -138,6 +138,33 @@ public class SystemProperties {
+@@ -137,6 +137,33 @@ public class SystemProperties {
      private static native void native_add_change_callback();
      private static native void native_report_sysprop_change();
  
@@ -54,7 +56,7 @@ index 3803310..ee7bf76 100644
      /**
       * Get the String value for the given {@code key}.
       *
-@@ -150,9 +177,7 @@ public class SystemProperties {
+@@ -148,9 +175,7 @@ public class SystemProperties {
      public static String get(@NonNull String key) {
          if (TRACK_KEY_ACCESS) onKeyAccess(key);
          // ObliviOS (ADR-208, audit M4): an app with a persona reads the time zone and network operator of its place
@@ -65,7 +67,7 @@ index 3803310..ee7bf76 100644
          if (persona != null) return persona;
          return native_get(key);
      }
-@@ -171,9 +196,7 @@ public class SystemProperties {
+@@ -168,9 +193,7 @@ public class SystemProperties {
      public static String get(@NonNull String key, @Nullable String def) {
          if (TRACK_KEY_ACCESS) onKeyAccess(key);
          // ObliviOS (ADR-208, audit M4): as in get(String)
@@ -76,7 +78,7 @@ index 3803310..ee7bf76 100644
          if (persona != null) return persona;
          return native_get(key, def);
      }
-@@ -190,7 +213,9 @@ public class SystemProperties {
+@@ -186,7 +209,9 @@ public class SystemProperties {
      @SystemApi
      public static int getInt(@NonNull String key, int def) {
          if (TRACK_KEY_ACCESS) onKeyAccess(key);
@@ -87,7 +89,7 @@ index 3803310..ee7bf76 100644
      }
  
      /**
-@@ -205,7 +230,9 @@ public class SystemProperties {
+@@ -200,7 +225,9 @@ public class SystemProperties {
      @SystemApi
      public static long getLong(@NonNull String key, long def) {
          if (TRACK_KEY_ACCESS) onKeyAccess(key);
@@ -98,7 +100,7 @@ index 3803310..ee7bf76 100644
      }
  
      /**
-@@ -225,7 +252,9 @@ public class SystemProperties {
+@@ -219,7 +246,9 @@ public class SystemProperties {
      @SystemApi
      public static boolean getBoolean(@NonNull String key, boolean def) {
          if (TRACK_KEY_ACCESS) onKeyAccess(key);
@@ -109,7 +111,7 @@ index 3803310..ee7bf76 100644
      }
  
      /**
-@@ -361,7 +390,7 @@ public class SystemProperties {
+@@ -354,7 +383,7 @@ public class SystemProperties {
          if (nativeHandle == 0) {
              return null;
          }
@@ -118,7 +120,7 @@ index 3803310..ee7bf76 100644
      }
  
      /**
-@@ -372,37 +401,44 @@ public class SystemProperties {
+@@ -365,37 +394,44 @@ public class SystemProperties {
      public static final class Handle {
  
          private final long mNativeHandle;
@@ -168,6 +170,3 @@ index 3803310..ee7bf76 100644
          }
      }
  }
--- 
-2.47.3
-

@@ -1,4 +1,4 @@
-From 499e2b7e94b04830b283e4d161ad15e43f0823cc Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 23 Dec 2026 20:30:35 +0100
 Subject: [PATCH] tripwire: keep the findings of an update until they are
@@ -11,13 +11,15 @@ entry now keeps its starting point and what was added and is still asked.
 Consumers: add has one caller, refreshBaseline; entry is built as before;
 put stays for restore.
 Same pattern: restore never replaces an entry made since the boot.
+
+Patch-File: privacy/tripwire/0013-keep-findings-until-dismissed
 ---
  .../server/tripwire/TripwireService.java      |  4 +--
  .../android/server/tripwire/UpdateLog.java    | 36 +++++++++++++++----
  2 files changed, 31 insertions(+), 9 deletions(-)
 
 diff --git a/services/core/java/com/android/server/tripwire/TripwireService.java b/services/core/java/com/android/server/tripwire/TripwireService.java
-index 722cb01..3fcd2d1 100644
+index 722cb01be51100187dab5fed6711ca81f1d96332..3fcd2d173e8c08ad560c30282792624a0f9c1971 100644
 --- a/services/core/java/com/android/server/tripwire/TripwireService.java
 +++ b/services/core/java/com/android/server/tripwire/TripwireService.java
 @@ -1278,8 +1278,8 @@ public final class TripwireService extends ITripwireService.Stub {
@@ -32,7 +34,7 @@ index 722cb01..3fcd2d1 100644
                  mUpdates.forgetStored(userId);
              }
 diff --git a/services/core/java/com/android/server/tripwire/UpdateLog.java b/services/core/java/com/android/server/tripwire/UpdateLog.java
-index 071c135..5a63a8f 100644
+index 071c13586972fffec1f4fc3f790f40969344dd2e..5a63a8f05cd5868c6d607af0cb319298920a3ae1 100644
 --- a/services/core/java/com/android/server/tripwire/UpdateLog.java
 +++ b/services/core/java/com/android/server/tripwire/UpdateLog.java
 @@ -76,13 +76,7 @@ public final class UpdateLog {

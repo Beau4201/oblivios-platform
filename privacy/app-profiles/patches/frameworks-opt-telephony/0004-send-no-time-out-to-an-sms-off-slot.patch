@@ -1,4 +1,4 @@
-From 49321b52a339963772f0acd600d993b8709e7ed4 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Mon, 28 Dec 2026 02:51:40 +0100
 Subject: [PATCH] fix: tell a slot with SMS off of no time-out (AP-REV-45)
@@ -14,15 +14,17 @@ Failures: a user that cannot be read counts as SMS off and gets no message.
 States: SMS turned on after the wait ended and before the next text gives the
 message; turned off, none. The request goes in both.
 Tests: AppSmsManagerWalk, kept in the patch package.
+
+Patch-File: privacy/app-profiles/0004-send-no-time-out-to-an-sms-off-slot
 ---
  src/java/com/android/internal/telephony/AppSmsManager.java | 6 +++++-
  1 file changed, 5 insertions(+), 1 deletion(-)
 
 diff --git a/src/java/com/android/internal/telephony/AppSmsManager.java b/src/java/com/android/internal/telephony/AppSmsManager.java
-index 2dcc961..0a4ff06 100644
+index 95ebe1d4139900c5c0009c091f315ef979ba9d94..9c5e8421041f7717f98013deca523a8fe2b15c59 100644
 --- a/src/java/com/android/internal/telephony/AppSmsManager.java
 +++ b/src/java/com/android/internal/telephony/AppSmsManager.java
-@@ -210,6 +210,11 @@ public class AppSmsManager {
+@@ -220,6 +220,11 @@ public class AppSmsManager {
              AppRequestInfo request = iterator.next();
              if (request.packageBasedToken
                      && (currentTimeMillis - TIMEOUT_MILLIS > request.timestamp)) {
@@ -34,7 +36,7 @@ index 2dcc961..0a4ff06 100644
                  // Send the provided intent with SMS retriever status
                  try {
                      Intent fillIn = new Intent()
-@@ -220,7 +225,6 @@ public class AppSmsManager {
+@@ -230,7 +235,6 @@ public class AppSmsManager {
                  } catch (PendingIntent.CanceledException e) {
                      // do nothing
                  }
@@ -42,6 +44,3 @@ index 2dcc961..0a4ff06 100644
              }
          }
      }
--- 
-2.47.3
-

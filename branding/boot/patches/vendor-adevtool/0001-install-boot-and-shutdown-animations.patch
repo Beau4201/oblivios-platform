@@ -1,4 +1,4 @@
-From 45cfc21e8f27ab33efe0847eeb167ade67616751 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Mon, 14 Dec 2026 03:27:10 +0100
 Subject: [PATCH] oblivios: install Ink Press boot and shutdown animations
@@ -8,15 +8,17 @@ Add oblivios_bootanimation (with bootanimation-dark.zip and
 userspace-reboot.zip symlinks) and oblivios_shutdownanimation
 from vendor/oblivios/bootanimation to PRODUCT_PACKAGES on every
 Pixel target.
+
+Patch-File: branding/boot/0001-install-boot-and-shutdown-animations
 ---
  config/mk/google_devices/common/device-common.mk | 5 +++++
  1 file changed, 5 insertions(+)
 
 diff --git a/config/mk/google_devices/common/device-common.mk b/config/mk/google_devices/common/device-common.mk
-index 90c97be..abd3218 100644
+index a19a3625405d0b7ecea5e43f6c24b83b19dac9e4..d51b98711fbeabd7ffa08600f97a6dd285f2eb02 100644
 --- a/config/mk/google_devices/common/device-common.mk
 +++ b/config/mk/google_devices/common/device-common.mk
-@@ -160,3 +160,8 @@ PRODUCT_PACKAGES += \
+@@ -119,3 +119,8 @@ PRODUCT_PACKAGES += \
  # Kept in the common file like AirPods and the Data Map, so every Pixel target carries it.
  PRODUCT_PACKAGES += \
      PasswordsApp
@@ -25,5 +27,3 @@ index 90c97be..abd3218 100644
 +PRODUCT_PACKAGES += \
 +    oblivios_bootanimation \
 +    oblivios_shutdownanimation
--- 
-2.47.3

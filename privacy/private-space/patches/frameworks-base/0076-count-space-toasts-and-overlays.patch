@@ -1,4 +1,4 @@
-From 8c2227526085efd77aa6841227afad520a9b6c40 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 23 Dec 2026 04:06:58 +0100
 Subject: [PATCH] security: count a toast or an overlay of a Private Space as
@@ -14,15 +14,17 @@ Consumers: hasVisiblePrivateSpaceWindow, read by isClosedPrivateSpaceVisible:
 the service screenshot, the hidden service overlays and MotionEventInjector.
 The change callback now also runs when only this flag changes.
 Same pattern: the set of hidden overlays keeps its own rule.
+
+Patch-File: privacy/private-space/0076-count-space-toasts-and-overlays
 ---
  .../server/wm/WindowManagerService.java       | 20 ++++++++++++++++---
  1 file changed, 17 insertions(+), 3 deletions(-)
 
 diff --git a/services/core/java/com/android/server/wm/WindowManagerService.java b/services/core/java/com/android/server/wm/WindowManagerService.java
-index d468f42..5f4fea5 100644
+index 0f7e787ad9c7b08d2d0df15bf9374984b1a975ed..2875cd9093e4cb9d48846fde47bea98b521142dd 100644
 --- a/services/core/java/com/android/server/wm/WindowManagerService.java
 +++ b/services/core/java/com/android/server/wm/WindowManagerService.java
-@@ -698,7 +698,9 @@ public class WindowManagerService extends IWindowManager.Stub
+@@ -709,7 +709,9 @@ public class WindowManagerService extends IWindowManager.Stub
  
      /** ObliviOS (PS-25): visible Private Space / SpaceActivity windows hiding cross-user overlays. */
      private final ArraySet<WindowState> mVisiblePrivateSpaceWindows = new ArraySet<>();
@@ -33,7 +35,7 @@ index d468f42..5f4fea5 100644
      private volatile boolean mHasVisiblePrivateSpaceWindow;
      /** ObliviOS (PS-25): fail-closed until AccessibilityManagerService reports toggle state. */
      private boolean mPrivateSpaceAccessibilityClosed = true;
-@@ -2324,6 +2326,11 @@ public class WindowManagerService extends IWindowManager.Stub
+@@ -2383,6 +2385,11 @@ public class WindowManagerService extends IWindowManager.Stub
                  || baseType == TYPE_ACCESSIBILITY_OVERLAY) {
              return false;
          }
@@ -45,7 +47,7 @@ index d468f42..5f4fea5 100644
          if (isExitSpacePage(win)) {
              return true;
          }
-@@ -10016,8 +10023,15 @@ public class WindowManagerService extends IWindowManager.Stub
+@@ -10355,8 +10362,15 @@ public class WindowManagerService extends IWindowManager.Stub
                  ? mVisiblePrivateSpaceWindows.add(win)
                  : mVisiblePrivateSpaceWindows.remove(win);
          final boolean isPrivateSpaceVisible = !mVisiblePrivateSpaceWindows.isEmpty();
@@ -63,6 +65,3 @@ index d468f42..5f4fea5 100644
              final Runnable callback = mPrivateSpaceVisibilityChangedCallback;
              if (callback != null) {
                  mH.post(callback);
--- 
-2.47.3
-

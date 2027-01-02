@@ -1,4 +1,4 @@
-From bab686aa89534454548b443ff65e749557ebe522 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 23 Dec 2026 04:06:58 +0100
 Subject: [PATCH] security: give no archived icon of a hidden profile
@@ -11,15 +11,17 @@ its icon nor its archive. Not run.
 Consumers: LauncherApps and PackageInstaller through the two getArchivedAppIcon
 forms; system callers may know every profile.
 Same pattern: getArchivedPackage tests the user already.
+
+Patch-File: privacy/private-space/0073-no-archived-icon-of-hidden-profile
 ---
- .../core/java/com/android/server/pm/PackageArchiver.java  | 8 +++++++-
- 1 file changed, 7 insertions(+), 1 deletion(-)
+ .../com/android/server/pm/PackageArchiver.java    | 15 ++++++++++++++-
+ 1 file changed, 14 insertions(+), 1 deletion(-)
 
 diff --git a/services/core/java/com/android/server/pm/PackageArchiver.java b/services/core/java/com/android/server/pm/PackageArchiver.java
-index 359881a..5d721c6 100644
+index 69069ac6331f43ab185fc6c78aa6956787b69b3f..98a5f15370adb0431c4bbe26a9973673956f4bbe 100644
 --- a/services/core/java/com/android/server/pm/PackageArchiver.java
 +++ b/services/core/java/com/android/server/pm/PackageArchiver.java
-@@ -1000,6 +1000,10 @@ public class PackageArchiver {
+@@ -1038,6 +1038,10 @@ public class PackageArchiver {
          Computer snapshot = mPm.snapshotComputer();
          int callingUid = Binder.getCallingUid();
          int userId = user.getIdentifier();
@@ -30,17 +32,23 @@ index 359881a..5d721c6 100644
          PackageStateInternal ps;
          try {
              ps = getPackageState(packageName, snapshot, callingUid, userId);
-@@ -1053,7 +1057,9 @@ public class PackageArchiver {
+@@ -1089,9 +1093,18 @@ public class PackageArchiver {
+             return userState.getArchiveState();
+         }
  
++        // ObliviOS (ADR-462): the archive is borrowed only inside the profile group of the asked
++        // user, as the work profile fallback needs, never from another full user such as a decoy
++        // (PS-REV-89), and never from a hidden profile the caller may not know.
++        final var userManager = com.android.server.LocalServices.getService(
++                UserManagerInternal.class);
++        final int profileGroup = userManager.getProfileParentId(userId);
          for (int i = 0; i < ps.getUserStates().size(); i++) {
              userState = ps.getUserStates().valueAt(i);
 -            if (isArchived(userState)) {
-+            // ObliviOS (ADR-462): nor is the archive of a hidden profile borrowed for another user.
-+            if (isArchived(userState) && RemoteUidQuery.mayTell(
-+                    Binder.getCallingUid(), ps.getUserStates().keyAt(i))) {
++            final int otherUserId = ps.getUserStates().keyAt(i);
++            if (isArchived(userState)
++                    && userManager.getProfileParentId(otherUserId) == profileGroup
++                    && RemoteUidQuery.mayTell(Binder.getCallingUid(), otherUserId)) {
                  return userState.getArchiveState();
              }
          }
--- 
-2.47.3
-

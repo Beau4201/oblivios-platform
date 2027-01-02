@@ -1,15 +1,16 @@
-From c2e1411943ee84c790b4f2349590329f33980be8 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: oblivios <dev@invalid>
 Date: Thu, 17 Dec 2026 15:36:57 +0100
-Subject: [PATCH 27/28] exclude private space from Tripwire tracking and CE
- history writes
+Subject: [PATCH] exclude private space from Tripwire tracking and CE history
+ writes
 
+Patch-File: privacy/private-space/0027-exclude-private-space-from-tripwire
 ---
- .../server/tripwire/TripwireService.java      | 44 +++++++++++++++----
- 1 file changed, 36 insertions(+), 8 deletions(-)
+ .../server/tripwire/TripwireService.java      | 42 ++++++++++++++++---
+ 1 file changed, 36 insertions(+), 6 deletions(-)
 
 diff --git a/services/core/java/com/android/server/tripwire/TripwireService.java b/services/core/java/com/android/server/tripwire/TripwireService.java
-index 8ef1a2b..b660a8b 100644
+index 8ef1a2b8538530f6c84175e9b3a5aa4e68237228..b6ed59c0c6ec2cf21053b3a5579cfda3a7077f0a 100644
 --- a/services/core/java/com/android/server/tripwire/TripwireService.java
 +++ b/services/core/java/com/android/server/tripwire/TripwireService.java
 @@ -118,6 +118,7 @@ public final class TripwireService extends ITripwireService.Stub {
@@ -64,25 +65,23 @@ index 8ef1a2b..b660a8b 100644
                      return;
                  }
                  String pkg = resolvePackage(uid, packageName);
-@@ -688,7 +689,7 @@ public final class TripwireService extends ITripwireService.Stub {
+@@ -688,6 +689,7 @@ public final class TripwireService extends ITripwireService.Stub {
              return DecoyPolicy.DECOY_OFF;
          }
          int userId = UserHandle.getUserId(uid);
--        if (isDecoyUser(userId) || isPlatformSignedUid(uid)) {
-+        if (isExcludedUser(userId) || isPlatformSignedUid(uid)) {
++        // Decoys also serve a Private Space: it is only left out of records and history.
+         if (isDecoyUser(userId) || isPlatformSignedUid(uid)) {
              return DecoyPolicy.DECOY_OFF;
          }
-         String pkg = resolvePackage(uid, null);
-@@ -704,7 +705,7 @@ public final class TripwireService extends ITripwireService.Stub {
+@@ -704,6 +706,7 @@ public final class TripwireService extends ITripwireService.Stub {
              return 0L;
          }
          int userId = UserHandle.getUserId(uid);
--        if (isDecoyUser(userId) || isPlatformSignedUid(uid)) {
-+        if (isExcludedUser(userId) || isPlatformSignedUid(uid)) {
++        // Decoys also serve a Private Space: it is only left out of records and history.
+         if (isDecoyUser(userId) || isPlatformSignedUid(uid)) {
              return 0L;
          }
-         String pkg = resolvePackage(uid, null);
-@@ -771,6 +772,31 @@ public final class TripwireService extends ITripwireService.Stub {
+@@ -771,6 +774,31 @@ public final class TripwireService extends ITripwireService.Stub {
          return decoy;
      }
  
@@ -114,7 +113,7 @@ index 8ef1a2b..b660a8b 100644
      private boolean isBackgroundUid(int uid) {
          if (mAm == null) {
              return false;
-@@ -908,6 +934,8 @@ public final class TripwireService extends ITripwireService.Stub {
+@@ -908,6 +936,8 @@ public final class TripwireService extends ITripwireService.Stub {
      }
  
      private void removeUserOnWorker(int userId) {
@@ -123,7 +122,7 @@ index 8ef1a2b..b660a8b 100644
          synchronized (mStorageLock) {
              mStore.clearUser(userId);
              mUnlockedUsers.remove(userId);
-@@ -995,7 +1023,7 @@ public final class TripwireService extends ITripwireService.Stub {
+@@ -995,7 +1025,7 @@ public final class TripwireService extends ITripwireService.Stub {
  
      private void flushHistoryForUserLocked(int userId, long nowMs) {
          if (!mOwnerUnlocked || !mUnlockedUsers.contains(userId) || !mLoadedUsers.contains(userId)
@@ -132,5 +131,3 @@ index 8ef1a2b..b660a8b 100644
              return;
          }
          Map<String, List<TripwireStore.ChannelCounters>> deltas = mStore.persistableDeltas(userId, nowMs);
--- 
-2.47.3

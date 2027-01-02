@@ -1,4 +1,4 @@
-From fd4825e8ed580c2de8c79a4f9bdd9aba76bb75d9 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 30 Dec 2026 22:18:53 +0100
 Subject: [PATCH] security: hand out no statsd data on user builds (REB-220)
@@ -9,17 +9,32 @@ every entry, keeps no list of packages and deletes what an earlier image left.
 Consumers: StatsManagerService passes the config fd on without writing to a pipe; StatsManager turns
 the refusal into StatsUnavailableException; perfetto's statsd data source stays empty.
 Same pattern: every method of StatsService is listed in statsd_doors.py.
+
+Patch-File: privacy/private-space/0001-hand-out-no-statsd-data-on-user-builds
 ---
- statsd/src/StatsService.cpp        | 55 ++++++++++++++++++++++++++----
+ statsd/src/StatsService.cpp        | 65 ++++++++++++++++++++++++++----
  statsd/src/StatsService.h          |  3 ++
- statsd/tests/StatsService_test.cpp | 45 ++++++++++++++++++++++++
- 3 files changed, 96 insertions(+), 7 deletions(-)
+ statsd/tests/StatsService_test.cpp | 45 +++++++++++++++++++++
+ 3 files changed, 106 insertions(+), 7 deletions(-)
 
 diff --git a/statsd/src/StatsService.cpp b/statsd/src/StatsService.cpp
-index e13bd86..172904e 100644
+index e13bd86cb7482954fbef970f15c2367a50b6f857..7fbc709e994bb3007857eea252870c67883ba171 100644
 --- a/statsd/src/StatsService.cpp
 +++ b/statsd/src/StatsService.cpp
-@@ -352,6 +352,11 @@ status_t StatsService::dump(int fd, const char** args, uint32_t numArgs) {
+@@ -311,6 +311,12 @@ void StatsService::readLogs() {
+             break;
+         }
+ 
++        // ObliviOS (ADR-573): a user build reads the queue empty and keeps no atom. The default atoms
++        // would fill the isolated uid map and write train info (REB-230).
++        if (!mEngBuild) {
++            continue;
++        }
++
+         // Pass it to StatsLogProcess to all configs/metrics
+         // At this point, the LogEventQueue is not blocked, so that the socketListener
+         // can read events from the socket and write to buffer to avoid data drop.
+@@ -352,6 +358,11 @@ status_t StatsService::dump(int fd, const char** args, uint32_t numArgs) {
          return PERMISSION_DENIED;
      }
  
@@ -31,7 +46,7 @@ index e13bd86..172904e 100644
      int lastArg = numArgs - 1;
      bool asProto = false;
      if (lastArg >= 0 && string(args[lastArg]) == "--proto") { // last argument
-@@ -425,6 +430,12 @@ status_t StatsService::handleShellCommand(int in, int out, int err, const char**
+@@ -425,6 +436,12 @@ status_t StatsService::handleShellCommand(int in, int out, int err, const char**
          return PERMISSION_DENIED;
      }
  
@@ -44,7 +59,7 @@ index e13bd86..172904e 100644
      Vector<String8> utf8Args;
      utf8Args.setCapacity(argc);
      for (uint32_t i = 0; i < argc; i++) {
-@@ -1109,7 +1120,10 @@ Status StatsService::informAllUidData(const ScopedFileDescriptor& fd) {
+@@ -1109,7 +1126,10 @@ Status StatsService::informAllUidData(const ScopedFileDescriptor& fd) {
          return exception(EX_ILLEGAL_ARGUMENT, "Error parsing proto stream for UidData.");
      }
  
@@ -56,7 +71,7 @@ index e13bd86..172904e 100644
      mBootCompleteTrigger.markComplete(kUidMapReceivedTag);
      ALOGI("StatsService::informAllUidData UidData proto parsed successfully.");
      return Status::ok();
-@@ -1123,6 +1137,10 @@ Status StatsService::informOnePackage(const string& app, int32_t uid, int64_t ve
+@@ -1123,6 +1143,10 @@ Status StatsService::informOnePackage(const string& app, int32_t uid, int64_t ve
  
      VLOG("StatsService::informOnePackage was called");
  
@@ -67,7 +82,7 @@ index e13bd86..172904e 100644
      mUidMap->updateApp(getElapsedRealtimeNs(), app, uid, version, versionString, installer,
                         certificateHash);
      return Status::ok();
-@@ -1290,12 +1308,20 @@ void StatsService::onStatsdInitCompleted(int initEventDelaySecs) {
+@@ -1290,12 +1314,21 @@ void StatsService::onStatsdInitCompleted(int initEventDelaySecs) {
  
  void StatsService::Startup() {
      ATRACE_CALL();
@@ -87,14 +102,15 @@ index e13bd86..172904e 100644
 +    } else {
 +        // ObliviOS (ADR-573): delete what an earlier image left. deleteAllFiles skips directories.
 +        for (const char* dir : {STATS_SERVICE_DIR, STATS_RESTRICTED_DATA_DIR, "/data/misc/stats-data",
-+                                "/data/misc/stats-active-metric", "/data/misc/stats-metadata"}) {
++                                "/data/misc/stats-active-metric", "/data/misc/stats-metadata",
++                                "/data/misc/train-info"}) {
 +            StorageManager::deleteAllFiles(dir);
 +        }
 +    }
  
      // Now that configs are initialized, begin reading logs
      if (mEventQueue != nullptr) {
-@@ -1389,6 +1415,9 @@ Status StatsService::getMetadata(vector<uint8_t>* output) {
+@@ -1389,6 +1422,9 @@ Status StatsService::getMetadata(vector<uint8_t>* output) {
      ATRACE_CALL();
      ENFORCE_UID(AID_SYSTEM);
  
@@ -104,7 +120,7 @@ index e13bd86..172904e 100644
      StatsdStats::getInstance().dumpStats(output, false); // Don't reset the counters.
      return Status::ok();
  }
-@@ -1398,6 +1427,10 @@ Status StatsService::addConfiguration(int64_t key, const vector <uint8_t>& confi
+@@ -1398,6 +1434,10 @@ Status StatsService::addConfiguration(int64_t key, const vector <uint8_t>& confi
      ATRACE_CALL();
      ENFORCE_UID(AID_SYSTEM);
  
@@ -115,7 +131,7 @@ index e13bd86..172904e 100644
      StatsdConfig cfg;
      if (!cfg.ParseFromArray(config.data(), config.size())) {
          return exception(EX_ILLEGAL_ARGUMENT, "Could not parse malformatted StatsdConfig.");
-@@ -1411,6 +1444,10 @@ Status StatsService::addConfigurationFd(int64_t key, const ScopedFileDescriptor&
+@@ -1411,6 +1451,10 @@ Status StatsService::addConfigurationFd(int64_t key, const ScopedFileDescriptor&
      ATRACE_CALL();
      ENFORCE_UID(AID_SYSTEM);
  
@@ -126,7 +142,17 @@ index e13bd86..172904e 100644
      StatsdConfig cfg;
      if (!cfg.ParseFromFileDescriptor(configFd.get())) {
          return exception(EX_ILLEGAL_ARGUMENT, "Could not parse malformatted StatsdConfig.");
-@@ -1704,6 +1741,10 @@ Status StatsService::addSubscription(const vector<uint8_t>& subscriptionConfig,
+@@ -1588,6 +1632,9 @@ Status StatsService::getRegisteredExperimentIds(vector<int64_t>* experimentIdsOu
+     // TODO: add verifier permission
+ 
+     experimentIdsOut->clear();
++    if (!mEngBuild) {
++        return Status::ok();  // ObliviOS (ADR-573): train info of an earlier image, before Startup deletes it
++    }
+     // Read the latest train info
+     vector<InstallTrainInfo> trainInfoList = StorageManager::readAllTrainInfo();
+     if (trainInfoList.empty()) {
+@@ -1704,6 +1751,10 @@ Status StatsService::addSubscription(const vector<uint8_t>& subscriptionConfig,
      ATRACE_CALL();
      ENFORCE_SID_OR_UID(kTracedProbesSid, AID_SYSTEM);
  
@@ -138,7 +164,7 @@ index e13bd86..172904e 100644
  
      mShellSubscriber->startNewSubscription(subscriptionConfig, callback);
 diff --git a/statsd/src/StatsService.h b/statsd/src/StatsService.h
-index 09f638b..1cc5dbf 100644
+index 09f638b9341e7abcde7bd5c4a6d67a0be38c1ffe..1cc5dbf8b47839dd37a06d3c2e4a3e9793c76afe 100644
 --- a/statsd/src/StatsService.h
 +++ b/statsd/src/StatsService.h
 @@ -467,6 +467,7 @@ private:
@@ -159,7 +185,7 @@ index 09f638b..1cc5dbf 100644
      FRIEND_TEST(PartialBucketE2eTest, TestCountMetricSplitOnBoot);
      FRIEND_TEST(PartialBucketE2eTest, TestCountMetricSplitOnUpgrade);
 diff --git a/statsd/tests/StatsService_test.cpp b/statsd/tests/StatsService_test.cpp
-index 7a08ad7..3269a25 100644
+index 7a08ad7873df50898fd0c12bd67cedafea0e46fd..3269a253e20219f1a36849b0d449d0da73b12412 100644
 --- a/statsd/tests/StatsService_test.cpp
 +++ b/statsd/tests/StatsService_test.cpp
 @@ -202,6 +202,51 @@ TEST(StatsServiceTest, TestGetUidFromArgs) {
@@ -214,6 +240,3 @@ index 7a08ad7..3269a25 100644
  TEST_F(StatsServiceConfigTest, StatsServiceStatsdInitTest) {
      // used for error threshold tolerance due to sleep() is involved
      const int64_t ERROR_THRESHOLD_NS = 25 * 1000000;  // 25 ms
--- 
-2.47.3
-

@@ -1,4 +1,4 @@
-From ac72e476eb982089d673c9d959a3989c3f831a9d Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sat, 26 Dec 2026 20:47:49 +0100
 Subject: [PATCH] tripwire: scan only a place where a file lies (TW3-REV-81)
@@ -16,16 +16,18 @@ Kept: nothing.
 Failures: a file that goes between the look and the scan has its row dropped, as by any scan.
 States: file there, gone before the scan, gone during it, on its way through MediaStore or the file system.
 Tests: RealProviderAttackTest.rowOfAFileThatMediaStoreMovesFromTheOldPlaceStays, ownFileLeavesTheOldPlaceWhileItIsScanned.
+
+Patch-File: privacy/tripwire/0044-scan-only-a-place-where-a-file-lies
 ---
  src/com/android/providers/media/MediaProvider.java | 4 ++--
  src/com/android/providers/media/TripwireBait.java  | 5 ++---
  2 files changed, 4 insertions(+), 5 deletions(-)
 
 diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
-index ae38fc2..b255036 100644
+index 8e4f05164265f5330a7b9aff7944b1fcf0c1bf75..fcb83dfe6329765eda1e5cc789da96d18e0c3687 100644
 --- a/src/com/android/providers/media/MediaProvider.java
 +++ b/src/com/android/providers/media/MediaProvider.java
-@@ -2565,8 +2565,8 @@ public class MediaProvider extends ContentProvider {
+@@ -2625,8 +2625,8 @@ public class MediaProvider extends ContentProvider {
      private final class TripwireMedia implements TripwireBait.Media {
          @Override
          public void scan(File file) {
@@ -37,7 +39,7 @@ index ae38fc2..b255036 100644
              }
          }
 diff --git a/src/com/android/providers/media/TripwireBait.java b/src/com/android/providers/media/TripwireBait.java
-index 4613cbd..e6725ef 100644
+index 4613cbd483b07908ebbaf70923817522bdfa8a81..e6725efc5e1fd86a5b368bc4e02907851f3b0b41 100644
 --- a/src/com/android/providers/media/TripwireBait.java
 +++ b/src/com/android/providers/media/TripwireBait.java
 @@ -141,7 +141,7 @@ public final class TripwireBait {
@@ -59,6 +61,3 @@ index 4613cbd..e6725ef 100644
                      return forget();
                  }
              }
--- 
-2.47.3
-

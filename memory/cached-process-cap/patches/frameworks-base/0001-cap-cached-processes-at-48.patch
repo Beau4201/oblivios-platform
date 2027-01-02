@@ -1,4 +1,4 @@
-From eb4138d4688d328d7358adc8e6c6c22c44224146 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Sat, 10 Oct 2026 03:48:20 +0200
 Subject: [PATCH] memory: lower the maximum number of cached processes from
@@ -9,15 +9,17 @@ zygote, and nothing removes a cached process until lmkd must. On lynx a cap of 4
 twelve recently used apps and took the anon demand from 5451 to 4643 MB (ADR-151). The
 value is read from this resource unless a vendor overlay or the DeviceConfig flag sets it;
 the Pixel vendor overlay is no longer carried (vendor/adevtool).
+
+Patch-File: memory/cached-process-cap/0001-cap-cached-processes-at-48
 ---
  core/res/res/values/config.xml | 6 +++++-
  1 file changed, 5 insertions(+), 1 deletion(-)
 
 diff --git a/core/res/res/values/config.xml b/core/res/res/values/config.xml
-index 2ae4c1920..f51e235e4 100644
+index 3edcc265c7f6daabc160a5ceca2c3e1719c0c24e..916b783112f4d8c7a926590200ce05076a129475 100644
 --- a/core/res/res/values/config.xml
 +++ b/core/res/res/values/config.xml
-@@ -7365,7 +7365,11 @@
+@@ -7378,7 +7378,11 @@
      </string-array>
  
      <!-- the number of the max cached processes in the system. -->
@@ -30,6 +32,3 @@ index 2ae4c1920..f51e235e4 100644
  
      <!-- The number of the max empty processes in the system. Note that this limit is
           only applied when ActivityManager.isLowRamDeviceStatic() is true. -->
--- 
-2.47.3
-

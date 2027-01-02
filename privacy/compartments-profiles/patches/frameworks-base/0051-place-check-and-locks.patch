@@ -1,8 +1,8 @@
-From a6de00d506de978d5460c28f954ad37e04f1e2be Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 16:00:18 +0100
-Subject: [PATCH 4/4] compartments: check and set the place in one step, ask
- before the locks (CMP-AUD-17)
+Subject: [PATCH] compartments: check and set the place in one step, ask before
+ the locks (CMP-AUD-17)
 
 setPlaceForUser checked that the location is substituted before the policy
 lock, so a profile changed in between kept a place; the check is now in the
@@ -17,6 +17,8 @@ have no host run: read only.
 
 Consumers: withPlaceOf is called by setPlaceForUser alone; personaFor returns the same view to the callers of the interface; hardenedCaller is read by the loop of the same method, which query and call reach with the calling identity of the request.
 Same pattern: the single-key reads call isHiddenFromCaller outside the settings lock already.
+
+Patch-File: privacy/compartments-profiles/0051-place-check-and-locks
 ---
  .../providers/settings/SettingsProvider.java      | 12 +++++++++---
  .../compartments/CompartmentsPolicyService.java   | 15 +++++++--------
@@ -24,10 +26,10 @@ Same pattern: the single-key reads call isHiddenFromCaller outside the settings 
  3 files changed, 27 insertions(+), 11 deletions(-)
 
 diff --git a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
-index 480cfb1..4aab113 100644
+index 0a519dc90572e26ecb6ad6101307db476b7e4e8b..378a6c9113f466720270e4c7d06286beb70e21a0 100644
 --- a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
 +++ b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
-@@ -1548,6 +1548,9 @@ public class SettingsProvider extends ContentProvider {
+@@ -1580,6 +1580,9 @@ public class SettingsProvider extends ContentProvider {
              Slog.v(LOG_TAG, "getAllGlobalSettings()");
          }
  
@@ -37,7 +39,7 @@ index 480cfb1..4aab113 100644
          synchronized (mLock) {
              // Get the settings.
              // Note that global settings are applicable only for the default device, hence pass
-@@ -1559,7 +1562,6 @@ public class SettingsProvider extends ContentProvider {
+@@ -1591,7 +1594,6 @@ public class SettingsProvider extends ContentProvider {
                      UserHandle.USER_SYSTEM, Context.DEVICE_ID_DEFAULT);
  
              final int nameCount = names.size();
@@ -45,7 +47,7 @@ index 480cfb1..4aab113 100644
  
              String[] normalizedProjection = normalizeProjection(projection);
              MatrixCursor result = new MatrixCursor(normalizedProjection, nameCount);
-@@ -1752,12 +1754,14 @@ public class SettingsProvider extends ContentProvider {
+@@ -1784,12 +1786,14 @@ public class SettingsProvider extends ContentProvider {
                  Settings.Secure.ANDROID_ID);
          final PackageInfo ssaidCallingPkg = getCallingPackageInfo(ssaidUserId);
  
@@ -61,7 +63,7 @@ index 480cfb1..4aab113 100644
  
              String[] normalizedProjection = normalizeProjection(projection);
              MatrixCursor result = new MatrixCursor(normalizedProjection, nameCount);
-@@ -2094,12 +2098,14 @@ public class SettingsProvider extends ContentProvider {
+@@ -2126,12 +2130,14 @@ public class SettingsProvider extends ContentProvider {
          // Resolve the userId on whose behalf the call is made.
          final int callingUserId = resolveCallingUserIdEnforcingPermissions(userId);
  
@@ -78,10 +80,10 @@ index 480cfb1..4aab113 100644
              String[] normalizedProjection = normalizeProjection(projection);
              MatrixCursor result = new MatrixCursor(normalizedProjection, nameCount);
 diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
-index aabd06e..9d7f652 100644
+index 81558b777e55cef9dcf6242cc7a4d234d4f70c51..462fa1e2238686eb0a52f4d7d8a60b25100a51e7 100644
 --- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 +++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
-@@ -376,11 +376,7 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+@@ -377,11 +377,7 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
          if (placeId < 0 || (placeId != 0 && (places == null || places.byId(placeId) == null))) {
              throw new IllegalArgumentException("not a place");
          }
@@ -94,7 +96,7 @@ index aabd06e..9d7f652 100644
      }
  
      @Override
-@@ -1229,9 +1225,12 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+@@ -1230,9 +1226,12 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
              if (place == null) {
                  return null;
              }
@@ -111,7 +113,7 @@ index aabd06e..9d7f652 100644
          }
  
 diff --git a/services/core/java/com/android/server/compartments/PolicyStore.java b/services/core/java/com/android/server/compartments/PolicyStore.java
-index dae874c..650c8c7 100644
+index dae874cc2de446af5af5656522f62f252a20354d..650c8c75c87b2a829d641dc93f4d665195ab9a63 100644
 --- a/services/core/java/com/android/server/compartments/PolicyStore.java
 +++ b/services/core/java/com/android/server/compartments/PolicyStore.java
 @@ -280,6 +280,17 @@ final class PolicyStore {
@@ -132,6 +134,3 @@ index dae874c..650c8c7 100644
      /** The app in {@code userId} follows the defaults again. */
      PolicyStore without(int userId, String pkg) {
          if (!hasEntry(userId, pkg)) {
--- 
-2.47.3
-

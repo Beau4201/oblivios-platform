@@ -1,18 +1,19 @@
-From d103655d58d4ca3e159645d42c988d90d155253e Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 20:03:10 +0100
 Subject: [PATCH] fix: classify the clipboard decoy from its first read and
  record a held read (TW2-REV-19)
 
+Patch-File: privacy/tripwire/0035-classify-the-decoy-and-count-a-held-read
 ---
  .../android/server/clipboard/ClipboardService.java    | 11 ++++++-----
  1 file changed, 6 insertions(+), 5 deletions(-)
 
 diff --git a/services/core/java/com/android/server/clipboard/ClipboardService.java b/services/core/java/com/android/server/clipboard/ClipboardService.java
-index d05b50c..4f832dd 100644
+index 0a156c13398645595125804688108135ba52539a..da043f45c6dcf535e55d38e6d23e43f3fd3f5938 100644
 --- a/services/core/java/com/android/server/clipboard/ClipboardService.java
 +++ b/services/core/java/com/android/server/clipboard/ClipboardService.java
-@@ -1982,7 +1982,7 @@ public class ClipboardService extends SystemService {
+@@ -2298,7 +2298,7 @@ public class ClipboardService extends SystemService {
  
      /**
       * ObliviOS (ADR-449, ADR-471): counts one silent denied read and returns the decoy clip of an app that is served
@@ -21,7 +22,7 @@ index d05b50c..4f832dd 100644
       * writes the clipboard.
       */
      private ClipData tripwireDeniedRead(int uid, String pkg) {
-@@ -1995,13 +1995,12 @@ public class ClipboardService extends SystemService {
+@@ -2311,13 +2311,12 @@ public class ClipboardService extends SystemService {
          if (tw == null) {
              return null;
          }
@@ -38,7 +39,7 @@ index d05b50c..4f832dd 100644
                  == com.android.server.tripwire.DecoyPolicy.DECOY_SUBSTITUTE ? tw.decoyClipText(uid) : null;
          tw.recordTouch(uid, pkg, com.android.server.tripwire.SurfaceCatalog.CHANNEL_CLIPBOARD_SILENT,
                  true, text != null, text != null);
-@@ -2032,6 +2031,8 @@ public class ClipboardService extends SystemService {
+@@ -2349,6 +2348,8 @@ public class ClipboardService extends SystemService {
              // Copied 1 to 20 minutes ago, never before the boot: a clipboard does not outlive it.
              final long age = ThreadLocalRandom.current().nextLong(60_000L, 1_200_000L);
              clip.getDescription().setTimestamp(now - Math.min(age, SystemClock.elapsedRealtime()));
@@ -47,6 +48,3 @@ index d05b50c..4f832dd 100644
              startClassificationLocked(clip, userId, DEVICE_ID_DEFAULT);
              clipboard.tripwireDecoys.put(uid, clip);
          }
--- 
-2.47.3
-

@@ -1,4 +1,4 @@
-From 8f8ac5e30525a935ea75b236fcc7297a6bac1488 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sat, 26 Dec 2026 04:07:20 +0100
 Subject: [PATCH] tripwire: drop a late row of a photo that is gone
@@ -33,12 +33,14 @@ Tests: switchedOffBeforeAScanLooksForItsRow,
 switchedOffAndOnBeforeAScanLooksForItsRow,
 deletedAndPlantedAgainBeforeAScanLooksForItsRow and
 rowOfAnAppStaysAfterTheSwitchWentOff in RealProviderAttackTest.
+
+Patch-File: privacy/tripwire/0039-drop-a-late-row-of-a-photo-that-is-gone
 ---
  .../android/providers/media/TripwireBait.java | 34 +++++++++++++++----
  1 file changed, 28 insertions(+), 6 deletions(-)
 
 diff --git a/src/com/android/providers/media/TripwireBait.java b/src/com/android/providers/media/TripwireBait.java
-index 8e1bd07..6f647cf 100644
+index 8e1bd0791fcaf522c4de1b72553e7145df9ab829..6f647cffde18cf1c5ac71dbc81959f6804a2d518 100644
 --- a/src/com/android/providers/media/TripwireBait.java
 +++ b/src/com/android/providers/media/TripwireBait.java
 @@ -175,6 +175,12 @@ public final class TripwireBait {
@@ -128,6 +130,3 @@ index 8e1bd07..6f647cf 100644
          }
      }
  
--- 
-2.47.3
-

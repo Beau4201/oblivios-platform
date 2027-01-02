@@ -1,4 +1,4 @@
-From 3aa543a48192e8b74ee3e9c4eb0b235914964909 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 03:23:51 +0100
 Subject: [PATCH] app-profiles: apply the separation after the table is chosen
@@ -10,15 +10,17 @@ audio views were overwritten by the unfiltered ones.
 Consumers: getQueryBuilder is the only caller of appendUserSeparationQuery.
 Same pattern: the other clauses it appends do not depend on the order.
 No host test reaches getQueryBuilder; a query on a running image is the proof.
+
+Patch-File: privacy/app-profiles/0015-separate-after-table-is-chosen
 ---
  src/com/android/providers/media/MediaProvider.java | 4 +++-
  1 file changed, 3 insertions(+), 1 deletion(-)
 
 diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
-index cfa4ebb..b67aded 100644
+index 4a856239310c1a926cf42196119d8d0cef512cd8..bd1b27800eba0743ebf9c5bd27299dd000460cc6 100644
 --- a/src/com/android/providers/media/MediaProvider.java
 +++ b/src/com/android/providers/media/MediaProvider.java
-@@ -6798,7 +6798,6 @@ public class MediaProvider extends ContentProvider {
+@@ -7021,7 +7021,6 @@ public class MediaProvider extends ContentProvider {
  
          appendAccessCheckQuery(qb, forWrite, uri, match, extras, volumeName,
                  includedDefaultDirectoriesOptional);
@@ -26,7 +28,7 @@ index cfa4ebb..b67aded 100644
  
          switch (match) {
              case IMAGES_MEDIA_ID:
-@@ -7192,6 +7191,9 @@ public class MediaProvider extends ContentProvider {
+@@ -7447,6 +7446,9 @@ public class MediaProvider extends ContentProvider {
              }
          }
  
@@ -36,6 +38,3 @@ index cfa4ebb..b67aded 100644
          return qb;
      }
  
--- 
-2.47.3
-

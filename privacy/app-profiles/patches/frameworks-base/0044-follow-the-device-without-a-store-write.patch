@@ -1,4 +1,4 @@
-From d531e1b9c93ec41568f3e4a664fc3cafcb3052a5 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 06:18:07 +0100
 Subject: [PATCH] app-profiles: follow the device when the store is not written
@@ -33,6 +33,8 @@ store in memory, which is now the one that is right.
 States: a failed write, then a creation, a delete or a restart.
 Kept: an old store on disk is reconciled with the slots and apps at boot.
 Failures: the change of the device stands and the failure is in the log.
+
+Patch-File: privacy/app-profiles/0044-follow-the-device-without-a-store-write
 ---
  .../appprofiles/AppProfilesController.java    | 51 +++++++++----------
  .../appprofiles/AppProfilesService.java       |  1 +
@@ -40,7 +42,7 @@ Failures: the change of the device stands and the failure is in the log.
  3 files changed, 58 insertions(+), 32 deletions(-)
 
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
-index 1f3f34a..392552f 100644
+index 1f3f34ad32f35f87ad507f23dcb6d6558ede42e6..392552f9e849341776f8cc49c9b14192f6b151d7 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
 @@ -129,13 +129,10 @@ public final class AppProfilesController {
@@ -135,7 +137,7 @@ index 1f3f34a..392552f 100644
      }
  
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
-index b3f1c86..26cd157 100644
+index b3f1c863fad4de4402e521bfa0fcdbf41cf4d32f..26cd157a84929d7f5ae225bdfafeef7d96634668 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 @@ -833,6 +833,7 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
@@ -147,7 +149,7 @@ index b3f1c86..26cd157 100644
              }
          }
 diff --git a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
-index 7f774b1..daa0a9c 100644
+index 7f774b18f3cbd01dea5c622571394ac4659f654b..daa0a9c5435184caab187f91ad8110c3cbd1a046 100644
 --- a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
 +++ b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
 @@ -646,7 +646,39 @@ public final class AppProfilesControllerTest {
@@ -203,6 +205,3 @@ index 7f774b1..daa0a9c 100644
          }
  
          // AP-10: MAX_PROFILES checked upfront before creating/reusing any slot.
--- 
-2.47.3
-

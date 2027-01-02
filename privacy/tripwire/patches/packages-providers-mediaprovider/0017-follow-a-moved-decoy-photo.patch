@@ -1,4 +1,4 @@
-From 77c3a17a3ada431f05bc00f5d789935306c64bda Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 22:09:51 +0100
 Subject: [PATCH] tripwire: follow a renamed or moved decoy photo (TW3-REV-37)
@@ -30,25 +30,33 @@ Failures: the catches answer closed: an unreadable file or folder plants and
 removes nothing and system_server says the word again; a row that cannot be
 read gives no hint and the walk covers it.
 Tests: DecoyFile has a host test; TripwireBait and MediaProvider have none.
+
+Patch-File: privacy/tripwire/0017-follow-a-moved-decoy-photo
 ---
- .../android/providers/media/DecoyFile.java    |  17 +-
+ .../android/providers/media/DecoyFile.java    |  66 +++++-
  .../providers/media/MediaProvider.java        |  15 +-
- .../android/providers/media/TripwireBait.java | 233 ++++++++++++++++--
- 3 files changed, 245 insertions(+), 20 deletions(-)
+ .../android/providers/media/TripwireBait.java | 202 ++++++++++++++++--
+ 3 files changed, 263 insertions(+), 20 deletions(-)
 
 diff --git a/src/com/android/providers/media/DecoyFile.java b/src/com/android/providers/media/DecoyFile.java
-index 1beb4bb..f892fd9 100644
+index 1beb4bb94c7897d1e3a531c6253addca7b9caa55..fd2eb129ba416b4f7692e4a4ef298ecbc80db971 100644
 --- a/src/com/android/providers/media/DecoyFile.java
 +++ b/src/com/android/providers/media/DecoyFile.java
-@@ -17,6 +17,7 @@
+@@ -17,6 +17,13 @@
  package com.android.providers.media;
  
  import java.io.IOException;
++import java.nio.file.FileVisitResult;
++import java.nio.file.Files;
++import java.nio.file.NoSuchFileException;
++import java.nio.file.Path;
++import java.nio.file.SimpleFileVisitor;
++import java.nio.file.attribute.BasicFileAttributes;
 +import java.util.ArrayList;
  import java.util.List;
  
  /**
-@@ -54,8 +55,11 @@ final class DecoyFile {
+@@ -54,12 +61,58 @@ final class DecoyFile {
  
          String sha256(String path) throws IOException;
  
@@ -62,7 +70,54 @@ index 1beb4bb..f892fd9 100644
      }
  
      private DecoyFile() {}
-@@ -78,7 +82,14 @@ final class DecoyFile {
+ 
++    /**
++     * Puts every regular file of this size under the root into the list. Throws when a part could not be listed, after
++     * the rest is in the list. Android/data and Android/obb are left out: an app decides the mode of its own folder
++     * there, and could stop every later search, from the walk or from a path that was kept from it.
++     */
++    static void walk(Path root, long size, List<String> into) throws IOException {
++        Path data = root.resolve("Android/data");
++        Path obb = root.resolve("Android/obb");
++        IOException[] unlisted = new IOException[1];
++        Files.walkFileTree(root, new SimpleFileVisitor<Path>() {
++            @Override
++            public FileVisitResult preVisitDirectory(Path directory, BasicFileAttributes attributes) {
++                return directory.equals(data) || directory.equals(obb)
++                        ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE;
++            }
++
++            @Override
++            public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
++                if (attributes.isRegularFile() && attributes.size() == size) {
++                    into.add(file.toString());
++                }
++                return FileVisitResult.CONTINUE;
++            }
++
++            @Override
++            public FileVisitResult visitFileFailed(Path file, IOException e) {
++                // An entry that vanished during the walk is no unlisted part of the volume.
++                if (!(e instanceof NoSuchFileException)) {
++                    unlisted[0] = e;
++                }
++                return FileVisitResult.CONTINUE;
++            }
++
++            @Override
++            public FileVisitResult postVisitDirectory(Path directory, IOException e) {
++                return e == null ? FileVisitResult.CONTINUE : visitFileFailed(directory, e);
++            }
++        });
++        if (unlisted[0] != null) {
++            throw unlisted[0];
++        }
++    }
++
+     /** Where the photo is now; null when it is nowhere. Throws when that cannot be told. */
+     static String find(Disk disk, Identity identity, String stored, List<String> hints) throws IOException {
+         if (!disk.mounted()) {
+@@ -78,7 +131,14 @@ final class DecoyFile {
                  return path;
              }
          }
@@ -79,10 +134,10 @@ index 1beb4bb..f892fd9 100644
                  return path;
              }
 diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
-index a66cf71..f74844b 100644
+index d0591f3217e980a45d041fc834ed1390d65a6007..b49f3d8463d3176938d1a2e311fa6fdaa693bfc0 100644
 --- a/src/com/android/providers/media/MediaProvider.java
 +++ b/src/com/android/providers/media/MediaProvider.java
-@@ -1723,7 +1723,7 @@ public class MediaProvider extends ContentProvider {
+@@ -1753,7 +1753,7 @@ public class MediaProvider extends ContentProvider {
              mTranscodeHelper = new TranscodeHelperNoOp();
          }
          // ObliviOS (ADR-472): the decoy photo of Tripwire
@@ -91,7 +146,7 @@ index a66cf71..f74844b 100644
  
          final IntentFilter packageFilter = new IntentFilter();
          packageFilter.setPriority(10);
-@@ -2546,6 +2546,19 @@ public class MediaProvider extends ContentProvider {
+@@ -2606,6 +2606,19 @@ public class MediaProvider extends ContentProvider {
          return mMediaScanner.scanFile(file, reason);
      }
  
@@ -112,7 +167,7 @@ index a66cf71..f74844b 100644
          final LocalCallingIdentity tokenInner = clearLocalCallingIdentity();
          try {
 diff --git a/src/com/android/providers/media/TripwireBait.java b/src/com/android/providers/media/TripwireBait.java
-index aa9d155..9993d58 100644
+index aa9d15505412090ccd8f66a38e7e60d81cba43ad..cede010d3b2d740e27993e67e4aedf587316f22e 100644
 --- a/src/com/android/providers/media/TripwireBait.java
 +++ b/src/com/android/providers/media/TripwireBait.java
 @@ -35,6 +35,10 @@ import android.os.Environment;
@@ -126,20 +181,15 @@ index aa9d155..9993d58 100644
  import android.util.ArraySet;
  import android.util.Log;
  import android.util.SparseBooleanArray;
-@@ -47,16 +51,30 @@ import com.android.providers.media.util.FileUtils;
+@@ -47,16 +51,25 @@ import com.android.providers.media.util.FileUtils;
  import java.io.File;
  import java.io.FileOutputStream;
  import java.io.IOException;
 +import java.io.InputStream;
  import java.io.OutputStream;
 +import java.math.BigInteger;
-+import java.nio.file.FileVisitResult;
 +import java.nio.file.Files;
-+import java.nio.file.NoSuchFileException;
-+import java.nio.file.Path;
 +import java.nio.file.Paths;
-+import java.nio.file.SimpleFileVisitor;
-+import java.nio.file.attribute.BasicFileAttributes;
 +import java.security.MessageDigest;
 +import java.security.NoSuchAlgorithmException;
  import java.security.SecureRandom;
@@ -157,7 +207,7 @@ index aa9d155..9993d58 100644
  
  /**
   * ObliviOS (ADR-472): the decoy photo of Tripwire. A made-up picture with the name of a camera file lies in DCIM/Camera
-@@ -80,6 +98,9 @@ public final class TripwireBait {
+@@ -80,6 +93,9 @@ public final class TripwireBait {
      private static final String KEY_PATH = "path";
      private static final String KEY_ID = "id";
      private static final String KEY_HIDDEN = "hidden";
@@ -167,7 +217,7 @@ index aa9d155..9993d58 100644
      private static final long REPORT_INTERVAL_MS = 60_000L;
  
      private static final ThreadLocal<Boolean> sPlatformView = new ThreadLocal<>();
-@@ -93,16 +114,23 @@ public final class TripwireBait {
+@@ -93,16 +109,23 @@ public final class TripwireBait {
      private final SparseBooleanArray mHiddenUids = new SparseBooleanArray();
      private final Object mHiddenStore = new Object();
      private final AtomicLong mWords = new AtomicLong();
@@ -192,7 +242,7 @@ index aa9d155..9993d58 100644
          mHidden = new ArraySet<>(mPrefs.getStringSet(KEY_HIDDEN, Set.of()));
      }
  
-@@ -225,16 +253,172 @@ public final class TripwireBait {
+@@ -225,16 +248,146 @@ public final class TripwireBait {
          if (remove) {
              return remove();
          }
@@ -337,40 +387,14 @@ index aa9d155..9993d58 100644
 +
 +        @Override
 +        public void ofSize(long size, List<String> into) throws IOException {
-+            IOException[] unlisted = new IOException[1];
-+            Files.walkFileTree(mRoot.toPath(), new SimpleFileVisitor<Path>() {
-+                @Override
-+                public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
-+                    if (attributes.isRegularFile() && attributes.size() == size) {
-+                        into.add(file.toString());
-+                    }
-+                    return FileVisitResult.CONTINUE;
-+                }
-+
-+                @Override
-+                public FileVisitResult visitFileFailed(Path file, IOException e) {
-+                    // An entry that vanished during the walk is no unlisted part of the volume.
-+                    if (!(e instanceof NoSuchFileException)) {
-+                        unlisted[0] = e;
-+                    }
-+                    return FileVisitResult.CONTINUE;
-+                }
-+
-+                @Override
-+                public FileVisitResult postVisitDirectory(Path directory, IOException e) {
-+                    return e == null ? FileVisitResult.CONTINUE : visitFileFailed(directory, e);
-+                }
-+            });
-+            if (unlisted[0] != null) {
-+                throw unlisted[0];
-+            }
++            DecoyFile.walk(mRoot.toPath(), size, into);
 +        }
 +    }
 +
      /** The picture gets its row, and the id of that row is kept. */
      private void scan(File file) {
          Uri uri = mScan.apply(file);
-@@ -247,21 +431,35 @@ public final class TripwireBait {
+@@ -247,21 +400,35 @@ public final class TripwireBait {
       * not answered, so that system_server says it again.
       */
      private boolean remove() {
@@ -415,7 +439,7 @@ index aa9d155..9993d58 100644
      }
  
      private void plant() {
-@@ -280,7 +478,9 @@ public final class TripwireBait {
+@@ -280,7 +447,9 @@ public final class TripwireBait {
          // is: a picture that this process cannot name after it dies would stay in the gallery as one of the owner's.
          sPath = file.getAbsolutePath();
          mId = -1;
@@ -426,7 +450,7 @@ index aa9d155..9993d58 100644
              Log.w(TAG, "decoy picture not recorded");
              sPath = null;
              return;
-@@ -305,6 +505,7 @@ public final class TripwireBait {
+@@ -305,6 +474,7 @@ public final class TripwireBait {
          } finally {
              bitmap.recycle();
          }
@@ -434,6 +458,3 @@ index aa9d155..9993d58 100644
          scan(file);
      }
  
--- 
-2.47.3
-

@@ -1,4 +1,4 @@
-From f3b203ea7a40e4dd22a305d5c763da103d57530b Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 19:29:58 +0100
 Subject: [PATCH] fix: give the clipboard decoy a time and a classification
@@ -25,12 +25,14 @@ written under mLock.
 Failures: user not running gives no clip; until classification ends the
 status is not complete, as for a fresh copy.
 Not run: the tree has no clipboard unit test and no build was asked for.
+
+Patch-File: privacy/tripwire/0033-stamp-and-classify-the-clipboard-decoy
 ---
- .../server/clipboard/ClipboardService.java    | 47 ++++++++++++++++++-
- 1 file changed, 45 insertions(+), 2 deletions(-)
+ .../server/clipboard/ClipboardService.java    | 48 ++++++++++++++++++-
+ 1 file changed, 46 insertions(+), 2 deletions(-)
 
 diff --git a/services/core/java/com/android/server/clipboard/ClipboardService.java b/services/core/java/com/android/server/clipboard/ClipboardService.java
-index a795d7841..b9c1df370 100644
+index a795d7841a23704a87dd5f382379c3b218cf7e94..5db2ade38a25c824044ecbb207c3f90bf21a4a85 100644
 --- a/services/core/java/com/android/server/clipboard/ClipboardService.java
 +++ b/services/core/java/com/android/server/clipboard/ClipboardService.java
 @@ -100,6 +100,7 @@ import android.util.IntArray;
@@ -83,7 +85,7 @@ index a795d7841..b9c1df370 100644
          if (UserHandle.getAppId(uid) < Process.FIRST_APPLICATION_UID) {
              return null;
          }
-@@ -2290,7 +2303,37 @@ public class ClipboardService extends SystemService {
+@@ -2290,7 +2303,38 @@ public class ClipboardService extends SystemService {
                  == com.android.server.tripwire.DecoyPolicy.DECOY_SUBSTITUTE ? tw.decoyClipText(uid) : null;
          tw.recordTouch(uid, pkg, com.android.server.tripwire.SurfaceCatalog.CHANNEL_CLIPBOARD_SILENT,
                  true, text != null, text != null);
@@ -97,8 +99,9 @@ index a795d7841..b9c1df370 100644
 +    }
 +
 +    /**
-+     * ObliviOS (ADR-471): the decoy is stamped and classified as a copied clip is, and stays one clip while its
-+     * text is the same, so neither its time nor its status tells it apart.
++     * ObliviOS (ADR-471): the decoy is stamped as a copied clip is and stays one clip until its text changes or the
++     * clipboard timeout has passed. It gets the classification status that a copied clip gets where nothing is found,
++     * and no scores or links.
 +     */
 +    @GuardedBy("mLock")
 +    private ClipData tripwireDecoyLocked(int uid, String text) {
@@ -122,6 +125,3 @@ index a795d7841..b9c1df370 100644
      }
  
      /** ObliviOS (ADR-449): write-only Tripwire notification for a read that returns the clip. */
--- 
-2.47.3
-

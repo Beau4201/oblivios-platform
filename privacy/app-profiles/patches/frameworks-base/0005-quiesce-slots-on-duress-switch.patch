@@ -1,15 +1,16 @@
-From 36470103e24a721b3d236acb58ec47ecda1497d0 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Mon, 30 Nov 2026 03:22:44 +0100
 Subject: [PATCH] app-profiles: quiesce APP_SLOT children on Duress switch
 
+Patch-File: privacy/app-profiles/0005-quiesce-slots-on-duress-switch
 ---
  .../android/server/am/RealUserQuiescer.java   | 103 ++++++++++++++++--
  .../server/am/RealUserQuiescerTest.java       |  79 ++++++++++++++
  2 files changed, 172 insertions(+), 10 deletions(-)
 
 diff --git a/services/core/java/com/android/server/am/RealUserQuiescer.java b/services/core/java/com/android/server/am/RealUserQuiescer.java
-index 023bb7b..ea772ee 100644
+index 023bb7b64b208ffb1cf4d7d79bf49c06a9c3ac9a..ea772ee0f0098f6bb740d5f00e0f474dc529e96f 100644
 --- a/services/core/java/com/android/server/am/RealUserQuiescer.java
 +++ b/services/core/java/com/android/server/am/RealUserQuiescer.java
 @@ -1,10 +1,18 @@
@@ -183,7 +184,7 @@ index 023bb7b..ea772ee 100644
                  }
              }
 diff --git a/services/tests/servicestests/src/com/android/server/am/RealUserQuiescerTest.java b/services/tests/servicestests/src/com/android/server/am/RealUserQuiescerTest.java
-index 26b89c9..864eb22 100644
+index 26b89c94c1b2286f85be893e4f45805934a8f2cb..864eb22172e6d70f4694585c1bdf4cad189d1750 100644
 --- a/services/tests/servicestests/src/com/android/server/am/RealUserQuiescerTest.java
 +++ b/services/tests/servicestests/src/com/android/server/am/RealUserQuiescerTest.java
 @@ -6,6 +6,8 @@ import static com.google.common.truth.Truth.assertThat;
@@ -279,6 +280,3 @@ index 26b89c9..864eb22 100644
      /**
       * {@link ProcessRecord} is package-private, so mocking it -- unlike the {@code public}
       * {@link ActivityManagerService}/{@link CachedAppOptimizer} mocked in {@link #setUp} --
--- 
-2.47.3
-

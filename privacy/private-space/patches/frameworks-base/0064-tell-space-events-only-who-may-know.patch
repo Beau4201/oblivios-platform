@@ -1,4 +1,4 @@
-From b4076b9de7a6797eb8ec6f18dbdd2d8ed88bb4c9 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 23 Dec 2026 04:06:58 +0100
 Subject: [PATCH] security: tell the events of a Private Space only to who may
@@ -8,6 +8,8 @@ PS-REV-77. The profile available, unavailable, added, removed, accessible and in
 
 Consumers: getHiddenProfileReceiverFilter, new, used by UserController.broadcastUserEvent; UMS uses the same filter in sendToProfileAudience (availability, info changed, added, removed). Every other user takes the upstream call unchanged. The filter runs under the activity manager lock and only checks permissions; users and the home role are read on the sending thread. The launcher, SystemUI and Settings hold one of the classes.
 Same pattern: USER_ADDED, USER_REMOVED, USER_STOPPING, USER_STARTING and USER_SWITCHED demand a permission of the same classes; USER_STARTED, USER_UNLOCKED, boot and background broadcasts go to the profile itself; the MANAGED_PROFILE broadcasts are never of a private profile.
+
+Patch-File: privacy/private-space/0064-tell-space-events-only-who-may-know
 ---
  .../com/android/server/am/UserController.java |  44 ++++++--
  .../server/pm/UserManagerInternal.java        |   9 ++
@@ -16,10 +18,10 @@ Same pattern: USER_ADDED, USER_REMOVED, USER_STOPPING, USER_STARTING and USER_SW
  4 files changed, 172 insertions(+), 13 deletions(-)
 
 diff --git a/services/core/java/com/android/server/am/UserController.java b/services/core/java/com/android/server/am/UserController.java
-index b6e00a4b1..a85eb8ba1 100644
+index c9dc0058ff20d4d2b6b8dd4bd3a98751b8b94f25..5a073d0d6c1f431e5157c44ae9528ecdb18fb218 100644
 --- a/services/core/java/com/android/server/am/UserController.java
 +++ b/services/core/java/com/android/server/am/UserController.java
-@@ -173,6 +173,7 @@ import java.util.concurrent.TimeUnit;
+@@ -174,6 +174,7 @@ import java.util.concurrent.TimeUnit;
  import java.util.concurrent.atomic.AtomicBoolean;
  import java.util.concurrent.atomic.AtomicInteger;
  import java.util.function.BiConsumer;
@@ -27,7 +29,7 @@ index b6e00a4b1..a85eb8ba1 100644
  
  /**
   * Helper class for {@link ActivityManagerService} responsible for multi-user functionality.
-@@ -2053,10 +2054,7 @@ class UserController implements Handler.Callback {
+@@ -2054,10 +2055,7 @@ class UserController implements Handler.Callback {
          intent.addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY
                  | Intent.FLAG_RECEIVER_FOREGROUND);
          intent.putExtra(Intent.EXTRA_USER_HANDLE, userId);
@@ -39,7 +41,7 @@ index b6e00a4b1..a85eb8ba1 100644
  
          // Send PROFILE_INACCESSIBLE broadcast if a profile was stopped
          final UserInfo userInfo = getUserInfo(userId);
-@@ -4008,11 +4006,26 @@ class UserController implements Handler.Callback {
+@@ -4021,11 +4019,26 @@ class UserController implements Handler.Callback {
          intent.putExtra(Intent.EXTRA_USER, UserHandle.of(userId));
          intent.addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY
                  | Intent.FLAG_RECEIVER_FOREGROUND);
@@ -71,7 +73,7 @@ index b6e00a4b1..a85eb8ba1 100644
      }
  
      @Deprecated
-@@ -5229,6 +5242,19 @@ class UserController implements Handler.Callback {
+@@ -5242,6 +5255,19 @@ class UserController implements Handler.Callback {
              }
          }
  
@@ -92,7 +94,7 @@ index b6e00a4b1..a85eb8ba1 100644
              return mService.checkCallingPermission(permission);
          }
 diff --git a/services/core/java/com/android/server/pm/UserManagerInternal.java b/services/core/java/com/android/server/pm/UserManagerInternal.java
-index a5d4166da..3f6bf8c3a 100644
+index a5d4166da7c9b22dfb03f69b0d8ece2bb8483a28..3f6bf8c3af60596393cedd5f364f0ad5fc32a1ba 100644
 --- a/services/core/java/com/android/server/pm/UserManagerInternal.java
 +++ b/services/core/java/com/android/server/pm/UserManagerInternal.java
 @@ -46,6 +46,7 @@ import java.lang.annotation.Retention;
@@ -119,7 +121,7 @@ index a5d4166da..3f6bf8c3a 100644
       * ObliviOS (PS-REV-29, ADR-274): asynchronously locks and stops any unlocked Private Space of
       * {@code parentUserId} with immediate CE key eviction on Duress decoy switch.
 diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
-index 6cdaeb123..3a94bd6f9 100644
+index b2c59eff8529412cf3586e7c16b3592aa206a6e4..08bbbc2d469e413da79f620bc3ead5cc2a71a9f5 100644
 --- a/services/core/java/com/android/server/pm/UserManagerService.java
 +++ b/services/core/java/com/android/server/pm/UserManagerService.java
 @@ -243,6 +243,7 @@ import java.util.Map;
@@ -130,7 +132,7 @@ index 6cdaeb123..3a94bd6f9 100644
  import java.util.concurrent.ConcurrentHashMap;
  import java.util.concurrent.CountDownLatch;
  import java.util.concurrent.LinkedBlockingQueue;
-@@ -2759,8 +2760,95 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -2761,8 +2762,95 @@ public class UserManagerService extends IUserManager.Stub {
                                  : Intent.ACTION_PROFILE_AVAILABLE,
                          String.valueOf(profileInfo.getUserHandle().getIdentifier()) /* key */)
                  .toBundle();
@@ -228,7 +230,7 @@ index 6cdaeb123..3a94bd6f9 100644
      }
  
      @Override
-@@ -4472,7 +4560,9 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -4476,7 +4564,9 @@ public class UserManagerService extends IUserManager.Stub {
          Intent changedIntent = new Intent(Intent.ACTION_USER_INFO_CHANGED);
          changedIntent.putExtra(Intent.EXTRA_USER_HANDLE, userId);
          changedIntent.addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY);
@@ -239,7 +241,7 @@ index 6cdaeb123..3a94bd6f9 100644
  
          // This intent allow system UI apps to refresh the content even if process was freezed.
          Intent bgIntent = new Intent(Intent.ACTION_USER_INFO_CHANGED_BACKGROUND);
-@@ -8399,7 +8489,9 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -8403,7 +8493,9 @@ public class UserManagerService extends IUserManager.Stub {
          intent.putExtra(Intent.EXTRA_USER, UserHandle.of(userId));
          intent.addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY
                  | Intent.FLAG_RECEIVER_FOREGROUND);
@@ -250,7 +252,7 @@ index 6cdaeb123..3a94bd6f9 100644
      }
  
      private void sendManagedProfileRemovedBroadcast(@UserIdInt int parentUserId,
-@@ -10248,6 +10340,12 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -10252,6 +10344,12 @@ public class UserManagerService extends IUserManager.Stub {
              return targetUserId;
          }
  
@@ -264,7 +266,7 @@ index 6cdaeb123..3a94bd6f9 100644
          public boolean hidesProfileFromCaller(int callingUid, @UserIdInt int targetUserId) {
              return HiddenProfileGate.hides(
 diff --git a/services/tests/servicestests/src/com/android/server/am/UserControllerTest.java b/services/tests/servicestests/src/com/android/server/am/UserControllerTest.java
-index 88d119491..ec7c29ca1 100644
+index 88d119491561f3b26b76cefcb37204c485666261..ec7c29ca1dec14d7a606ef756e1a9e66191e1d4a 100644
 --- a/services/tests/servicestests/src/com/android/server/am/UserControllerTest.java
 +++ b/services/tests/servicestests/src/com/android/server/am/UserControllerTest.java
 @@ -155,6 +155,7 @@ import java.util.LinkedHashSet;
@@ -321,6 +323,3 @@ index 88d119491..ec7c29ca1 100644
          @Override
          protected int broadcastIntent(Intent intent, String resolvedType,
                  IIntentReceiver resultTo, int resultCode, String resultData, Bundle resultExtras,
--- 
-2.47.3
-

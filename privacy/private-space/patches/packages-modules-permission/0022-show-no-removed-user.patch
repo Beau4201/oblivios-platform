@@ -1,7 +1,7 @@
-From 31142fdae74d954ce38f72665783c86e00081de7 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Mon, 28 Dec 2026 04:15:25 +0100
-Subject: [PATCH 22/22] fix: show no user that is removed instead of ending the
+Subject: [PATCH] fix: show no user that is removed instead of ending the
  process (PS-REV-161)
 
 The user service throws for the properties of a user that is gone. The lists of
@@ -22,16 +22,18 @@ States: user removed; locked, which has its properties; own user.
 Failures: the new catches answer not shown.
 Tests: aUserThatIsGoneIsNotShown of PermissionAppWalkTest, kept in the patch
 package.
+
+Patch-File: privacy/private-space/0022-show-no-removed-user
 ---
  .../permissioncontroller/permission/utils/Utils.java     | 8 +++++++-
  .../user/data/repository/v31/UserRepository.kt           | 9 +++++++--
  2 files changed, 14 insertions(+), 3 deletions(-)
 
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/utils/Utils.java b/PermissionController/src/com/android/permissioncontroller/permission/utils/Utils.java
-index 4d4ae41..fc3acb5 100644
+index ffab27f98b40f5c792c4e369b316da6f703f3700..a368632f71cae29d1ef796d219c210f2af40d591 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/utils/Utils.java
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/utils/Utils.java
-@@ -1782,7 +1782,13 @@ public final class Utils {
+@@ -1805,7 +1805,13 @@ public final class Utils {
      @ChecksSdkIntAtLeast(api = Build.VERSION_CODES.VANILLA_ICE_CREAM)
      private static boolean shouldShowInSettingsInternal(
              UserHandle userHandle, UserManager userManager) {
@@ -47,10 +49,10 @@ index 4d4ae41..fc3acb5 100644
                  || userProperties.getShowInQuietMode() != UserProperties.SHOW_IN_QUIET_MODE_HIDDEN;
      }
 diff --git a/PermissionController/src/com/android/permissioncontroller/user/data/repository/v31/UserRepository.kt b/PermissionController/src/com/android/permissioncontroller/user/data/repository/v31/UserRepository.kt
-index e08549c..6edf685 100644
+index fe12fb40d80340e1c6097922ae3fd7cfd052c683..6ecee155e45716c74fedaaa415b8aea7132330e3 100644
 --- a/PermissionController/src/com/android/permissioncontroller/user/data/repository/v31/UserRepository.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/user/data/repository/v31/UserRepository.kt
-@@ -71,8 +71,13 @@ class UserRepositoryImpl(
+@@ -80,8 +80,13 @@ class UserRepositoryImpl(
      @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
      override suspend fun shouldShowInQuietMode(userId: Int): Boolean =
          withContext(dispatcher) {
@@ -66,6 +68,3 @@ index e08549c..6edf685 100644
          }
  
      override suspend fun isQuietModeEnabled(userId: Int): Boolean =
--- 
-2.47.3
-

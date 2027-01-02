@@ -1,22 +1,25 @@
-From 44b6bff70182b606a9e4e8e72eb7b512f66148cf Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Sun, 11 Oct 2026 15:38:01 +0200
-Subject: [PATCH 4/4] datamap: add the Data Map service and start it with the
+Subject: [PATCH] datamap: add the Data Map service and start it with the
  system server
 
 Collects the names and counts of DNS lookups and TCP connects per user, in memory unless the user keeps
 a history; derives the links on read; audits what the user changed, never what was collected.
+
+Patch-File: datamap/0004-service-started-with-system-server
 ---
  .../com/android/server/EventLogTags.logtags   |   5 +
  .../server/datamap/DataMapCollector.java      |  93 +++
- .../server/datamap/DataMapService.java        | 651 ++++++++++++++++++
+ .../server/datamap/DataMapService.java        | 681 ++++++++++++++++++
+ .../android/server/datamap/PendingLimit.java  |  41 ++
+ .../android/server/datamap/UserSettings.java  |   9 +
  .../java/com/android/server/SystemServer.java |   5 +
- 4 files changed, 754 insertions(+)
- create mode 100644 services/core/java/com/android/server/datamap/DataMapCollector.java
- create mode 100644 services/core/java/com/android/server/datamap/DataMapService.java
+ .../datamap/DataMapServiceLifecycleTest.java  |  67 ++
+ 7 files changed, 901 insertions(+)
 
 diff --git a/services/core/java/com/android/server/EventLogTags.logtags b/services/core/java/com/android/server/EventLogTags.logtags
-index bdf75f189..233b36841 100644
+index bdf75f189c64d6c4a228fc622ce56e788d2dc5e3..233b36841e01816311fdfe1045b49fb40f58e1f3 100644
 --- a/services/core/java/com/android/server/EventLogTags.logtags
 +++ b/services/core/java/com/android/server/EventLogTags.logtags
 @@ -303,3 +303,8 @@ option java_package com.android.server
@@ -30,7 +33,7 @@ index bdf75f189..233b36841 100644
 +51702 datamap_cleared (user|1)
 diff --git a/services/core/java/com/android/server/datamap/DataMapCollector.java b/services/core/java/com/android/server/datamap/DataMapCollector.java
 new file mode 100644
-index 000000000..a7261a624
+index 0000000000000000000000000000000000000000..a7261a624c7f4fed318c4d6d91f01fd2cca3b997
 --- /dev/null
 +++ b/services/core/java/com/android/server/datamap/DataMapCollector.java
 @@ -0,0 +1,93 @@
@@ -129,10 +132,10 @@ index 000000000..a7261a624
 +}
 diff --git a/services/core/java/com/android/server/datamap/DataMapService.java b/services/core/java/com/android/server/datamap/DataMapService.java
 new file mode 100644
-index 000000000..88af3a976
+index 0000000000000000000000000000000000000000..b9e030688a10b168ef05008c2521f444f3a29c7c
 --- /dev/null
 +++ b/services/core/java/com/android/server/datamap/DataMapService.java
-@@ -0,0 +1,651 @@
+@@ -0,0 +1,681 @@
 +// SPDX-License-Identifier: Apache-2.0
 +package com.android.server.datamap;
 +
@@ -208,6 +211,7 @@ index 000000000..88af3a976
 +    private static final long LINK_WINDOW_MS = 5 * 60_000L;
 +    private static final int MAX_PACKAGES = 2000;
 +    private static final int MAX_UID_CACHE = 2048;
++    private static final int MAX_PENDING_EVENTS = 4096;
 +    private static final String SYSTEM_PACKAGE = "android";
 +
 +    private final Context mContext;
@@ -217,6 +221,7 @@ index 000000000..88af3a976
 +    private final ConcurrentHashMap<Integer, UserSettings> mSettings = new ConcurrentHashMap<>();
 +    private final ConcurrentHashMap<Integer, String> mPackageOfUid = new ConcurrentHashMap<>();
 +    private final RemoteCallbackList<IDataMapObserver> mObservers = new RemoteCallbackList<>();
++    private final PendingLimit mPending = new PendingLimit(MAX_PENDING_EVENTS);
 +    private final AtomicLong mDropped = new AtomicLong();
 +    private final AtomicLong mEvents = new AtomicLong();
 +    private final AtomicLong mLastNotify = new AtomicLong();
@@ -256,7 +261,9 @@ index 000000000..88af3a976
 +
 +        @Override
 +        public void onBootPhase(int phase) {
-+            if (phase == PHASE_SYSTEM_SERVICES_READY) {
++            // ObliviOS (ADR-157): one phase after the metrics service publishes its binder. The
++            // services of one phase run in parallel, so within that phase it may not be there yet.
++            if (phase == PHASE_DEVICE_SPECIFIC_SERVICES_READY) {
 +                mService.systemReady();
 +            }
 +        }
@@ -349,13 +356,39 @@ index 000000000..88af3a976
 +
 +    @Override
 +    public boolean collecting(int userId) {
-+        UserSettings s = mSettings.get(userId);
-+        return s == null || s.collecting;
++        // A user whose settings are not read yet is not collected (see UserSettings.collects).
++        return UserSettings.collects(mSettings.get(userId));
 +    }
 +
++    /**
++     * Runs on the thread of netd's event callbacks, with the monitor of NetdEventListenerService held:
++     * upstream requires that it never blocks, and every other consumer of the events waits behind it.
++     * The activity manager (getUidProcessState waits for mProcLock) and the package manager are
++     * therefore asked on the service thread. At most MAX_PENDING_EVENTS events wait; a flood that finds
++     * no place is dropped and counted.
++     */
 +    @Override
 +    public void record(int uid, String key, boolean viaDns, long wallMs) {
++        if (!mPending.tryAcquire()) {
++            mDropped.incrementAndGet();
++            return;
++        }
++        mHandler.post(() -> {
++            try {
++                recordOnServiceThread(uid, key, viaDns, wallMs);
++            } catch (RuntimeException e) {
++                mDropped.incrementAndGet();   // never take the system server down for one event
++            } finally {
++                mPending.release();
++            }
++        });
++    }
++
++    private void recordOnServiceThread(int uid, String key, boolean viaDns, long wallMs) {
 +        int userId = UserHandle.getUserId(uid);
++        if (!collecting(userId)) {
++            return;   // the user turned it off while the event waited
++        }
 +        int storeUid = uid < Process.FIRST_APPLICATION_UID ? Process.SYSTEM_UID : uid;
 +        mStore.record(userId, storeUid, packageOf(uid), key, isForeground(uid), viaDns, wallMs);
 +        mEvents.incrementAndGet();
@@ -784,8 +817,75 @@ index 000000000..88af3a976
 +                + ", classifier services: " + mClassifier.serviceCount());
 +    }
 +}
+diff --git a/services/core/java/com/android/server/datamap/PendingLimit.java b/services/core/java/com/android/server/datamap/PendingLimit.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..3eb34d95b1a35a9156994d093d8209ef317430d0
+--- /dev/null
++++ b/services/core/java/com/android/server/datamap/PendingLimit.java
+@@ -0,0 +1,41 @@
++// SPDX-License-Identifier: Apache-2.0
++package com.android.server.datamap;
++
++import java.util.concurrent.atomic.AtomicInteger;
++
++/**
++ * Bounds the events that wait for the service thread. The collector hands an event on from a thread
++ * that must not block, so a thread that is busy (a long history write) must not let the queue grow
++ * without end: an event that finds no free place is dropped and counted.
++ */
++final class PendingLimit {
++    private final int limit;
++    private final AtomicInteger held = new AtomicInteger();
++
++    PendingLimit(int limit) {
++        if (limit < 1) {
++            throw new IllegalArgumentException("limit must be at least 1");
++        }
++        this.limit = limit;
++    }
++
++    boolean tryAcquire() {
++        while (true) {
++            int n = held.get();
++            if (n >= limit) {
++                return false;
++            }
++            if (held.compareAndSet(n, n + 1)) {
++                return true;
++            }
++        }
++    }
++
++    void release() {
++        held.decrementAndGet();
++    }
++
++    int held() {
++        return held.get();
++    }
++}
+diff --git a/services/core/java/com/android/server/datamap/UserSettings.java b/services/core/java/com/android/server/datamap/UserSettings.java
+index e367f6d61e1236aa767371f0099ba3fb6e2072cf..f28f6a603cf399835ac1718832d279bb79b2b282 100644
+--- a/services/core/java/com/android/server/datamap/UserSettings.java
++++ b/services/core/java/com/android/server/datamap/UserSettings.java
+@@ -27,6 +27,15 @@ final class UserSettings {
+         return new UserSettings(true, false, DEFAULT_DAYS);
+     }
+ 
++    /**
++     * Whether names are collected for a user. A user whose choice is not known (null: the settings are
++     * in CE storage that is still locked, or the user was stopped) is not collected, so that a stored
++     * "off" is never overridden by the time before it can be read.
++     */
++    static boolean collects(UserSettings s) {
++        return s != null && s.collecting;
++    }
++
+     boolean isDefault() {
+         return collecting && !history && days == DEFAULT_DAYS;
+     }
 diff --git a/services/java/com/android/server/SystemServer.java b/services/java/com/android/server/SystemServer.java
-index 996fc8831..6d630f481 100644
+index 996fc8831bcbeef46c980a00530ba5ab44d947e9..6d630f48181e4bfc781b92d4874ddf93ac403870 100644
 --- a/services/java/com/android/server/SystemServer.java
 +++ b/services/java/com/android/server/SystemServer.java
 @@ -176,6 +176,7 @@ import com.android.server.credentials.CredentialManagerService;
@@ -807,6 +907,76 @@ index 996fc8831..6d630f481 100644
              t.traceBegin("PinnerService");
              mSystemServiceManager.startService(PinnerService.class);
              t.traceEnd();
--- 
-2.47.3
-
+diff --git a/services/tests/servicestests/src/com/android/server/datamap/DataMapServiceLifecycleTest.java b/services/tests/servicestests/src/com/android/server/datamap/DataMapServiceLifecycleTest.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..c82e78c4b8714836ed24e0e36888f635bd3b050c
+--- /dev/null
++++ b/services/tests/servicestests/src/com/android/server/datamap/DataMapServiceLifecycleTest.java
+@@ -0,0 +1,67 @@
++package com.android.server.datamap;
++
++import static org.mockito.ArgumentMatchers.any;
++import static org.mockito.ArgumentMatchers.anyInt;
++import static org.mockito.ArgumentMatchers.eq;
++import static org.mockito.Mockito.mock;
++import static org.mockito.Mockito.timeout;
++import static org.mockito.Mockito.verify;
++import static org.mockito.Mockito.when;
++
++import android.app.ActivityManagerInternal;
++import android.content.Context;
++import android.net.IIpConnectivityMetrics;
++import android.net.INetdEventCallback;
++import android.net.metrics.IpConnectivityLog;
++import android.os.Binder;
++import android.os.ServiceManager;
++
++import androidx.test.core.app.ApplicationProvider;
++import androidx.test.ext.junit.runners.AndroidJUnit4;
++
++import com.android.server.LocalServices;
++import com.android.server.SystemService;
++
++import org.junit.After;
++import org.junit.Before;
++import org.junit.Test;
++import org.junit.runner.RunWith;
++
++/** Host test: it publishes a binder under the name of the metrics service. */
++@RunWith(AndroidJUnit4.class)
++public class DataMapServiceLifecycleTest {
++    private static final long WAIT_MS = 10_000L;
++
++    @Before
++    public void setUp() {
++        LocalServices.removeServiceForTest(ActivityManagerInternal.class);
++        LocalServices.addService(ActivityManagerInternal.class,
++                mock(ActivityManagerInternal.class));
++    }
++
++    @After
++    public void tearDown() {
++        LocalServices.removeServiceForTest(ActivityManagerInternal.class);
++    }
++
++    // The services of one boot phase run in parallel: the metrics service may publish its binder
++    // after this service was told of the same phase.
++    @Test
++    public void registersWhenTheMetricsServiceIsTheLastOfItsPhase() throws Exception {
++        final Context context = ApplicationProvider.getApplicationContext();
++        final DataMapService.Lifecycle lifecycle = new DataMapService.Lifecycle(context);
++        lifecycle.onStart();
++        final IIpConnectivityMetrics metrics = mock(IIpConnectivityMetrics.class);
++        final Binder binder = new Binder();
++        binder.attachInterface(metrics, "android.net.IIpConnectivityMetrics");
++        when(metrics.asBinder()).thenReturn(binder);
++        when(metrics.addNetdEventCallback(anyInt(), any())).thenReturn(true);
++
++        lifecycle.onBootPhase(SystemService.PHASE_SYSTEM_SERVICES_READY);
++        ServiceManager.addService(IpConnectivityLog.SERVICE_NAME, binder);
++        lifecycle.onBootPhase(SystemService.PHASE_DEVICE_SPECIFIC_SERVICES_READY);
++
++        verify(metrics, timeout(WAIT_MS).description("the collector is not registered"))
++                .addNetdEventCallback(eq(INetdEventCallback.CALLBACK_CALLER_DATA_MAP), any());
++    }
++}

@@ -1,15 +1,16 @@
-From e78502f20bb11ea93d23b936f96f475ee6c86b4b Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Tue, 15 Dec 2026 21:14:02 +0100
 Subject: [PATCH] app-profiles: give the setup theme the expressive switch
  style
 
+Patch-File: privacy/app-profiles/0005-expressive-switch-style-in-the-setup-theme
 ---
  res/values/themes_app_profiles.xml | 3 +++
  1 file changed, 3 insertions(+)
 
 diff --git a/res/values/themes_app_profiles.xml b/res/values/themes_app_profiles.xml
-index 2bea3bd..9287dcc 100644
+index 2bea3bd31d863dafa931fc5d20113a11e5be383a..9287dcc50410a9263569fe386cbcf61c09ba180e 100644
 --- a/res/values/themes_app_profiles.xml
 +++ b/res/values/themes_app_profiles.xml
 @@ -10,6 +10,9 @@
@@ -22,6 +23,3 @@ index 2bea3bd..9287dcc 100644
      </style>
  
      <style name="PreferenceTheme.AppProfiles.Setup" parent="PreferenceTheme.SettingsLib.Expressive">
--- 
-2.47.3
-

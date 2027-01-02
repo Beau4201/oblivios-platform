@@ -1,4 +1,4 @@
-From 3459e96476cfeb658bf10084058471d1b57103a4 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 31 Dec 2026 03:55:06 +0100
 Subject: [PATCH] security: serve and write no statistics on user builds
@@ -12,12 +12,14 @@ Emitters: the one site the list shows, in StatsService.h, is the declaration of 
 Failures: querySql on a user build answers closed through sendFailure and keeps nothing.
 States: first start after an image that stored reports, normal running, shutdown, SIGTERM and a restart of system_server. eng and userdebug builds are unchanged.
 Tests: run-statsd-user-build.sh of the package, outside this repository; not compiled in a tree.
+
+Patch-File: privacy/private-space/0004-serve-and-write-no-statistics
 ---
  statsd/src/StatsService.cpp | 17 +++++++++++++++--
  1 file changed, 15 insertions(+), 2 deletions(-)
 
 diff --git a/statsd/src/StatsService.cpp b/statsd/src/StatsService.cpp
-index 820d8cb..92e3312 100644
+index 820d8cbc4152710e686a1b9db0646103e8ba0455..92e3312dcbd12a3c862c85c3aaa5d2ff3a7138fe 100644
 --- a/statsd/src/StatsService.cpp
 +++ b/statsd/src/StatsService.cpp
 @@ -1213,6 +1213,9 @@ Status StatsService::informDeviceShutdown() {
@@ -72,6 +74,3 @@ index 820d8cb..92e3312 100644
      mProcessor->querySql(sqlQuery, minSqlClientVersion, policyConfig, callback, configKey,
                           configPackage, callingUid);
      return Status::ok();
--- 
-2.47.3
-

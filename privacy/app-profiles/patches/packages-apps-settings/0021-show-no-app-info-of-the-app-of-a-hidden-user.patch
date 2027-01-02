@@ -1,4 +1,4 @@
-From 469f133ab599a9cad0229369e04409ddfc66ca74 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 20:25:46 +0100
 Subject: [PATCH] app-profiles: show no App Info of an app that only a hidden
@@ -29,13 +29,15 @@ Failures: a query that finds nothing means that the user does not have the app.
 Test: privacy/app-profiles/settings-apps/test,
 appInfoOfAHiddenUserAnswersLikeAnUnknownApp. The api screen is compiled there
 and not run.
+
+Patch-File: privacy/app-profiles/0021-show-no-app-info-of-the-app-of-a-hidden-user
 ---
  .../applications/intentpicker/AppLaunchApiScreen.kt        | 7 +++++++
  .../settings/spa/app/appinfo/PackageInfoPresenter.kt       | 7 ++++++-
  2 files changed, 13 insertions(+), 1 deletion(-)
 
 diff --git a/src/com/android/settings/applications/intentpicker/AppLaunchApiScreen.kt b/src/com/android/settings/applications/intentpicker/AppLaunchApiScreen.kt
-index 9a8411d..95aa485 100644
+index 9a8411d600ad0a8ca398cbd918db2b47fb413611..95aa485fd2d5b6ed12b37bf9973834861ac1f999 100644
 --- a/src/com/android/settings/applications/intentpicker/AppLaunchApiScreen.kt
 +++ b/src/com/android/settings/applications/intentpicker/AppLaunchApiScreen.kt
 @@ -21,12 +21,14 @@ import android.content.pm.ApplicationInfo
@@ -66,7 +68,7 @@ index 9a8411d..95aa485 100644
                  context.packageManager.getPackageInfo(
                      packageName,
 diff --git a/src/com/android/settings/spa/app/appinfo/PackageInfoPresenter.kt b/src/com/android/settings/spa/app/appinfo/PackageInfoPresenter.kt
-index 459d3fd..b698a6d 100644
+index 459d3fd7ee8ec9f3dbd57e2bba82eac14cc70504..b698a6d1ce2d5402060b3556092002a32f4ccf44 100644
 --- a/src/com/android/settings/spa/app/appinfo/PackageInfoPresenter.kt
 +++ b/src/com/android/settings/spa/app/appinfo/PackageInfoPresenter.kt
 @@ -31,10 +31,12 @@ import com.android.settings.Utils
@@ -92,6 +94,3 @@ index 459d3fd..b698a6d 100644
 +            HiddenUsers(context.packageManager, context.userManager).hidesApp(packageName)
 +        }
  }
--- 
-2.47.3
-

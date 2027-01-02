@@ -1,4 +1,4 @@
-From cc6b92310063d918f83d746ae02a443883c54a66 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 02:05:32 +0100
 Subject: [PATCH] app-profiles: head the App Info page of a slot copy with its
@@ -8,6 +8,8 @@ The App Info page of a profile's copy was headed like the owner's copy, so the t
 
 Consumers: ProfileFields.nameProblem keeps its signature for the add and edit pages; ProfilePageModel becomes public for AppUninstallButton; profileAppInfoTitle has one caller, AppInfoSettings.
 Same pattern: the sub-pages of App Info keep the app label.
+
+Patch-File: privacy/app-profiles/0015-app-profiles-head-of-a-slot-app-page
 ---
  .../appprofiles/AddAppProfileActivity.java    |  3 +-
  .../appprofiles/EditAppProfileActivity.java   |  2 +-
@@ -19,7 +21,7 @@ Same pattern: the sub-pages of App Info keep the app label.
  7 files changed, 108 insertions(+), 33 deletions(-)
 
 diff --git a/src/com/android/settings/appprofiles/AddAppProfileActivity.java b/src/com/android/settings/appprofiles/AddAppProfileActivity.java
-index 66718b0..f0b8355 100644
+index 66718b0e562979d072a762ab3c2234544a78ee8f..f0b83557415641a3c61ab2ae8863b18105d0c51b 100644
 --- a/src/com/android/settings/appprofiles/AddAppProfileActivity.java
 +++ b/src/com/android/settings/appprofiles/AddAppProfileActivity.java
 @@ -161,7 +161,8 @@ public class AddAppProfileActivity extends AppProfilesPageActivity {
@@ -33,7 +35,7 @@ index 66718b0..f0b8355 100644
                  play.setPersistent(false);
                  play.setIcon(icon(R.drawable.ic_app_profile_play));
 diff --git a/src/com/android/settings/appprofiles/EditAppProfileActivity.java b/src/com/android/settings/appprofiles/EditAppProfileActivity.java
-index ba061c4..b9c143e 100644
+index ba061c4cdf13178bd22f4cf53c348cc21c63899c..b9c143e28e18eeca945d5867709f70a26e602254 100644
 --- a/src/com/android/settings/appprofiles/EditAppProfileActivity.java
 +++ b/src/com/android/settings/appprofiles/EditAppProfileActivity.java
 @@ -174,7 +174,7 @@ public class EditAppProfileActivity extends AppProfilesPageActivity {
@@ -46,7 +48,7 @@ index ba061c4..b9c143e 100644
              }
  
 diff --git a/src/com/android/settings/appprofiles/ProfileFields.java b/src/com/android/settings/appprofiles/ProfileFields.java
-index 6b64727..a74d36a 100644
+index 6b6472797601f2630a84b7debbb001d81b58c597..a74d36ab7a739be7df6acffc0df61f1cdb825359 100644
 --- a/src/com/android/settings/appprofiles/ProfileFields.java
 +++ b/src/com/android/settings/appprofiles/ProfileFields.java
 @@ -19,8 +19,9 @@ import androidx.annotation.Nullable;
@@ -97,7 +99,7 @@ index 6b64727..a74d36a 100644
  
      /** The badge dialog: a tap marks a choice, "Done" gives it to {@code chosen}, "Cancel" changes nothing. */
 diff --git a/src/com/android/settings/appprofiles/ProfilePageModel.java b/src/com/android/settings/appprofiles/ProfilePageModel.java
-index 17f1fed..03622f2 100644
+index 17f1fed86a20ad6c765a1c000f2c0441045654fb..03622f2469af5d8a349d3b9425867dbe59750e09 100644
 --- a/src/com/android/settings/appprofiles/ProfilePageModel.java
 +++ b/src/com/android/settings/appprofiles/ProfilePageModel.java
 @@ -7,16 +7,67 @@ package com.android.settings.appprofiles;
@@ -170,10 +172,10 @@ index 17f1fed..03622f2 100644
 +    }
  }
 diff --git a/src/com/android/settings/spa/app/appinfo/AppInfoSettings.kt b/src/com/android/settings/spa/app/appinfo/AppInfoSettings.kt
-index 77c2f91..d6b0f4b 100644
+index 612b7d64ba4b0f8466d8871b13162176e7e8a656..618bac67a4fdb1cbee721e06f009c7bbae30a1bd 100644
 --- a/src/com/android/settings/spa/app/appinfo/AppInfoSettings.kt
 +++ b/src/com/android/settings/spa/app/appinfo/AppInfoSettings.kt
-@@ -155,7 +155,7 @@ private fun AppInfoSettings(packageInfoPresenter: PackageInfoPresenter) {
+@@ -163,7 +163,7 @@ private fun AppInfoSettings(packageInfoPresenter: PackageInfoPresenter) {
          val isHibernationSwitchEnabledStateFlow = MutableStateFlow(false)
          val isContinueAcrossDevicesSwitchEnabledStateFlow = MutableStateFlow(false)
  
@@ -183,7 +185,7 @@ index 77c2f91..d6b0f4b 100644
          AppButtons(packageInfoPresenter, isHibernationSwitchEnabledStateFlow)
  
 diff --git a/src/com/android/settings/spa/app/appinfo/AppProfilesPreference.kt b/src/com/android/settings/spa/app/appinfo/AppProfilesPreference.kt
-index dd32d0d..66311ed 100644
+index dd32d0d1d3afcf97017c596e7bb9457ee8c39467..66311ed6bb59f7aa14d70976a1d774319852046f 100644
 --- a/src/com/android/settings/spa/app/appinfo/AppProfilesPreference.kt
 +++ b/src/com/android/settings/spa/app/appinfo/AppProfilesPreference.kt
 @@ -25,6 +25,7 @@ import com.android.settingslib.spa.framework.compose.LifecycleEffect
@@ -221,7 +223,7 @@ index dd32d0d..66311ed 100644
  internal fun startDeleteProfile(context: Context, profileId: Long) {
      context.startActivity(
 diff --git a/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt b/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt
-index 090597b..e55d556 100644
+index 090597b65a527ab914c76dea36e2062811a1c2bf..e55d556fdeb7afb49d35647f8b4636381f645ad2 100644
 --- a/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt
 +++ b/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt
 @@ -40,6 +40,7 @@ import androidx.compose.ui.res.vectorResource
@@ -272,6 +274,3 @@ index 090597b..e55d556 100644
      }
  
      /**
--- 
-2.47.3
-

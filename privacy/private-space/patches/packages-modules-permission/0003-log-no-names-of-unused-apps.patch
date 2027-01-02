@@ -1,4 +1,4 @@
-From 0c14cc78c4fd5000baf6efea3055ce7e481af34a Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 27 Dec 2026 14:23:43 +0100
 Subject: [PATCH] security: do not log the names of apps while a space is
@@ -21,6 +21,8 @@ print the usage of a user, which is empty for a locked one. The line of
 UnusedPackagesLiveData has shown users only since PS-REV-126.
 Tests: NamesOfTheLockedSpaceTest, in the package of the patch, for
 AutoRevokedPackagesLiveData. No run reaches the other two lines.
+
+Patch-File: privacy/private-space/0003-log-no-names-of-unused-apps
 ---
  .../permissioncontroller/hibernation/HibernationPolicy.kt | 4 ++--
  .../permission/data/AutoRevokedPackagesLiveData.kt        | 3 ++-
@@ -28,10 +30,10 @@ AutoRevokedPackagesLiveData. No run reaches the other two lines.
  3 files changed, 7 insertions(+), 8 deletions(-)
 
 diff --git a/PermissionController/src/com/android/permissioncontroller/hibernation/HibernationPolicy.kt b/PermissionController/src/com/android/permissioncontroller/hibernation/HibernationPolicy.kt
-index 5777343..16b4936 100644
+index 9d2c20ecbc1b7457e3dd03abcd1845c5731475ca..f10ea02459c5f3e9db14d50798c5c6d7823a5e67 100644
 --- a/PermissionController/src/com/android/permissioncontroller/hibernation/HibernationPolicy.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/hibernation/HibernationPolicy.kt
-@@ -497,8 +497,8 @@ private suspend fun getAppsToHibernate(context: Context): Map<UserHandle, List<L
+@@ -497,8 +497,8 @@ suspend fun getAppsToHibernate(context: Context): Map<UserHandle, List<LightPack
          if (Log.isLoggable(LOG_TAG, Log.INFO)) {
              DumpableLog.i(
                  LOG_TAG,
@@ -43,7 +45,7 @@ index 5777343..16b4936 100644
          }
      }
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/data/AutoRevokedPackagesLiveData.kt b/PermissionController/src/com/android/permissioncontroller/permission/data/AutoRevokedPackagesLiveData.kt
-index 2e6fab4..3deda8c 100644
+index 2e6fab44dcb245b5dc34523357fd0b307a2c7cb4..3deda8c175f9831fdee2560ff37364c8463eae9a 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/data/AutoRevokedPackagesLiveData.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/data/AutoRevokedPackagesLiveData.kt
 @@ -145,7 +145,8 @@ object AutoRevokedPackagesLiveData :
@@ -57,7 +59,7 @@ index 2e6fab4..3deda8c 100644
      }
  }
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/data/HibernatedPackagesLiveData.kt b/PermissionController/src/com/android/permissioncontroller/permission/data/HibernatedPackagesLiveData.kt
-index a840872..f5a164c 100644
+index a840872574957202e61ac3e183c61f218e64719a..f5a164c1ebc71ab54ea740a529569d77435e0e2b 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/data/HibernatedPackagesLiveData.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/data/HibernatedPackagesLiveData.kt
 @@ -52,15 +52,13 @@ object HibernatedPackagesLiveData : SmartAsyncMediatorLiveData<Set<Pair<String,
@@ -79,6 +81,3 @@ index a840872..f5a164c 100644
  
          postValue(hibernatingPackages)
      }
--- 
-2.47.3
-

@@ -1,18 +1,18 @@
-From c7c29876c1d027120869d39ecccb5495d0167140 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 17 Dec 2026 20:00:53 +0100
-Subject: [PATCH 2/2] fix(app-profiles): keep the Settings sub-pages of a slot
- app out of the slot (AP-REV-27)
+Subject: [PATCH] fix(app-profiles): keep the Settings sub-pages of a slot app
+ out of the slot (AP-REV-27)
 
+Patch-File: privacy/app-profiles/0013-keep-the-sub-pages-of-a-slot-app-out-of-the-slot
 ---
  .../settings/core/AppSlotPageRouting.java     | 31 +++++++++++++++++++
  .../settings/core/SubSettingLauncher.java     | 18 +++++++++++
  2 files changed, 49 insertions(+)
- create mode 100644 src/com/android/settings/core/AppSlotPageRouting.java
 
 diff --git a/src/com/android/settings/core/AppSlotPageRouting.java b/src/com/android/settings/core/AppSlotPageRouting.java
 new file mode 100644
-index 0000000..4996826
+index 0000000000000000000000000000000000000000..4996826c9f4a10d6633958fbf11488ba1d4bc4c3
 --- /dev/null
 +++ b/src/com/android/settings/core/AppSlotPageRouting.java
 @@ -0,0 +1,31 @@
@@ -48,7 +48,7 @@ index 0000000..4996826
 +    }
 +}
 diff --git a/src/com/android/settings/core/SubSettingLauncher.java b/src/com/android/settings/core/SubSettingLauncher.java
-index 2f1f7d2..2b9942f 100644
+index 2f1f7d298e6d58d7372cf0201286dfc584ca2ed6..2b9942f47b18fa68782e5b9e568136f140f61267 100644
 --- a/src/com/android/settings/core/SubSettingLauncher.java
 +++ b/src/com/android/settings/core/SubSettingLauncher.java
 @@ -20,9 +20,12 @@ import android.annotation.StringRes;
@@ -93,6 +93,3 @@ index 2f1f7d2..2b9942f 100644
      /**
       * Verify intent is correctly constructed.
       *
--- 
-2.47.3
-

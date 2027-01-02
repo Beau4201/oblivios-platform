@@ -1,23 +1,23 @@
-From f9b3a992411bf922db91e7c83e082d530eb314ef Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 30 Oct 2026 18:28:30 +0100
 Subject: [PATCH] bluetooth: deliver no scan result to an app with a persona
 
 The scan controller skips the results, batches and found/lost reports of a scanner whose app has a persona (the persona file of the system server). ADR-208.
+
+Patch-File: privacy/compartments-profiles/0001-no-scan-result-for-persona-apps
 ---
- .../bluetooth/le_scan/PersonaFile.java        | 115 ++++++++++++++++++
- .../bluetooth/le_scan/PersonaReader.java      |  87 +++++++++++++
+ .../bluetooth/le_scan/PersonaFile.java        | 121 ++++++++++++++++++
+ .../bluetooth/le_scan/PersonaReader.java      |  91 +++++++++++++
  .../bluetooth/le_scan/ScanController.kt       |  20 ++-
- 3 files changed, 219 insertions(+), 3 deletions(-)
- create mode 100644 android/app/src/com/android/bluetooth/le_scan/PersonaFile.java
- create mode 100644 android/app/src/com/android/bluetooth/le_scan/PersonaReader.java
+ 3 files changed, 229 insertions(+), 3 deletions(-)
 
 diff --git a/android/app/src/com/android/bluetooth/le_scan/PersonaFile.java b/android/app/src/com/android/bluetooth/le_scan/PersonaFile.java
 new file mode 100644
-index 0000000..d943aa4
+index 0000000000000000000000000000000000000000..31e0196d66cdf825a1f11060093751dab1b8d271
 --- /dev/null
 +++ b/android/app/src/com/android/bluetooth/le_scan/PersonaFile.java
-@@ -0,0 +1,115 @@
+@@ -0,0 +1,121 @@
 +// SPDX-License-Identifier: Apache-2.0
 +package com.android.bluetooth.le_scan;
 +
@@ -67,7 +67,13 @@ index 0000000..d943aa4
 +            }
 +            sorted.put(appId, place);
 +        }
-+        StringBuilder b = new StringBuilder(String.format("s %016x\n", salt));
++        // Sixteen hex digits, padded with zeros: String.format is refused by the Bluetooth build (AndroidFrameworkEfficientStrings).
++        String hex = Long.toHexString(salt);
++        StringBuilder b = new StringBuilder("s ");
++        for (int i = hex.length(); i < 16; i++) {
++            b.append('0');
++        }
++        b.append(hex).append('\n');
 +        for (Map.Entry<Integer, Integer> e : sorted.entrySet()) {
 +            b.append("p ").append(e.getKey()).append(' ').append(e.getValue()).append('\n');
 +        }
@@ -135,10 +141,10 @@ index 0000000..d943aa4
 +}
 diff --git a/android/app/src/com/android/bluetooth/le_scan/PersonaReader.java b/android/app/src/com/android/bluetooth/le_scan/PersonaReader.java
 new file mode 100644
-index 0000000..27341ea
+index 0000000000000000000000000000000000000000..d8e719ed1f45034b5c4c707cbcb84d2662971f3c
 --- /dev/null
 +++ b/android/app/src/com/android/bluetooth/le_scan/PersonaReader.java
-@@ -0,0 +1,87 @@
+@@ -0,0 +1,91 @@
 +// SPDX-License-Identifier: Apache-2.0
 +package com.android.bluetooth.le_scan;
 +
@@ -156,7 +162,8 @@ index 0000000..27341ea
 + * Bluetooth app each have a copy of this class and of {@link PersonaFile}, and ask which place an app is in. The rules are those
 + * of the sensor service for {@code sensor_modes}: the file is opened without following a link, it must be a regular file owned
 + * by the system user and not writable by group or others, it must not be larger than {@link #MAX_BYTES}, and it is parsed
-+ * strictly. A file that cannot be used means no persona for anyone (the answer is 0, the real data). The file is looked at
++ * strictly. A file that cannot be used keeps the table that was last read (a file that is unreadable for a moment must not
++ * give every Isolated app the real data); before a first table is read the answer is 0, no persona. The file is looked at
 + * again at most once a second, however often the question is asked.
 + */
 +public final class PersonaReader {
@@ -187,7 +194,10 @@ index 0000000..27341ea
 +
 +    synchronized int placeOf(int uid, long nowMs) {
 +        if (!mLoaded || nowMs - mLoadedAtMs >= INTERVAL_MS) {
-+            mFile = load();
++            PersonaFile fresh = load();
++            if (fresh != null) {
++                mFile = fresh;  // a file that cannot be used now leaves the last table in force: it is never read as "no persona"
++            }
 +            mLoadedAtMs = nowMs;
 +            mLoaded = true;
 +        }
@@ -227,7 +237,7 @@ index 0000000..27341ea
 +    }
 +}
 diff --git a/android/app/src/com/android/bluetooth/le_scan/ScanController.kt b/android/app/src/com/android/bluetooth/le_scan/ScanController.kt
-index 6d69cd5..112fa3e 100644
+index 6d69cd57055c52637c0e3779874cb03d66186668..112fa3e8aef59160eb7e8d82552464f9674cdc9f 100644
 --- a/android/app/src/com/android/bluetooth/le_scan/ScanController.kt
 +++ b/android/app/src/com/android/bluetooth/le_scan/ScanController.kt
 @@ -108,6 +108,14 @@ constructor(
@@ -292,6 +302,3 @@ index 6d69cd5..112fa3e 100644
  
          val device = adapterService.getRemoteDevice(address, trackingInfo.addressType)
          val advertiserState = trackingInfo.advState
--- 
-2.47.3
-

@@ -1,21 +1,23 @@
-From 243adcc3ea01c87736d98b99ca21146ebaede9d5 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Sat, 31 Oct 2026 21:01:33 +0100
 Subject: [PATCH] compartments: give an app with a persona no real operator in
  its service state or time zone broadcast
 
 P7. A service state for a listener or caller with a persona loses the cell identities and registered PLMN of its registrations (they kept the real MCC, MNC and names after the location sanitizing), the channel number and the bandwidths. Every sanitized copy without coarse location now also drops the raw operator names, which stayed in toString and in the sticky SERVICE_STATE broadcast. A TIMEZONE_CHANGED broadcast reaches a persona process with the zone of its persona in the extra.
+
+Patch-File: privacy/compartments-profiles/0011-no-real-operator-in-persona-broadcasts
 ---
  core/java/android/app/ActivityThread.java     |  2 ++
  core/java/android/app/LoadedApk.java          |  3 +++
  .../internal/compartments/PersonaProcess.java | 12 +++++++++
  .../com/android/server/TelephonyRegistry.java | 15 ++++++++---
- .../telephony/NetworkRegistrationInfo.java    | 13 ++++++++++
+ .../telephony/NetworkRegistrationInfo.java    | 12 +++++++++
  .../java/android/telephony/ServiceState.java  | 25 +++++++++++++++++++
- 6 files changed, 67 insertions(+), 3 deletions(-)
+ 6 files changed, 66 insertions(+), 3 deletions(-)
 
 diff --git a/core/java/android/app/ActivityThread.java b/core/java/android/app/ActivityThread.java
-index e473f612d..b98c70eb2 100644
+index e473f612dc6487f6ec8ea759c5101fd4c4e38569..b98c70eb21a7101a79a4dcd051e56a3b88a51248 100644
 --- a/core/java/android/app/ActivityThread.java
 +++ b/core/java/android/app/ActivityThread.java
 @@ -5676,6 +5676,8 @@ public final class ActivityThread extends ClientTransactionHandler
@@ -28,7 +30,7 @@ index e473f612d..b98c70eb2 100644
              receiver.setPendingResult(data);
              if (GmsCompat.isEnabled()) {
 diff --git a/core/java/android/app/LoadedApk.java b/core/java/android/app/LoadedApk.java
-index 2c8635e2b..1c502e877 100644
+index 2c8635e2b1a800fa4e9f23b4307df6dc9c0f3607..1c502e877eae485684766b5e0f7b2af9a11e2b58 100644
 --- a/core/java/android/app/LoadedApk.java
 +++ b/core/java/android/app/LoadedApk.java
 @@ -75,6 +75,7 @@ import android.view.DisplayAdjustments;
@@ -49,7 +51,7 @@ index 2c8635e2b..1c502e877 100644
                          if (GmsCompat.isEnabled()) {
                              GmcDebug.maybeLogReceiveBroadcast(receiver, intent, false);
 diff --git a/core/java/com/android/internal/compartments/PersonaProcess.java b/core/java/com/android/internal/compartments/PersonaProcess.java
-index ccac95711..657bbcec4 100644
+index ccac957118d64b349c877aa85dce5ac9dfbc75a3..657bbcec425b617455d816dd8d94188683240cc0 100644
 --- a/core/java/com/android/internal/compartments/PersonaProcess.java
 +++ b/core/java/com/android/internal/compartments/PersonaProcess.java
 @@ -4,6 +4,7 @@
@@ -79,7 +81,7 @@ index ccac95711..657bbcec4 100644
       * Makes the default time zone of the process the one of the persona, when there is one and it is a time zone that this
       * system knows; otherwise the default is left as it is.
 diff --git a/services/core/java/com/android/server/TelephonyRegistry.java b/services/core/java/com/android/server/TelephonyRegistry.java
-index e61de0dc8..ccb0d97ad 100644
+index e61de0dc8450e7f9e02f7c0760937eedbf2d63a1..ccb0d97ad7e7592cd1f1ae14b862e90874618bd2 100644
 --- a/services/core/java/com/android/server/TelephonyRegistry.java
 +++ b/services/core/java/com/android/server/TelephonyRegistry.java
 @@ -1342,7 +1342,7 @@ public class TelephonyRegistry extends ITelephonyRegistry.Stub {
@@ -126,19 +128,18 @@ index e61de0dc8..ccb0d97ad 100644
              } catch (RemoteException ex) {
                  mRemoveList.add(r.binder);
 diff --git a/telephony/java/android/telephony/NetworkRegistrationInfo.java b/telephony/java/android/telephony/NetworkRegistrationInfo.java
-index 7edcca38d..68c08545c 100644
+index 7edcca38dddc4051d9a7f484525ce55ce4b249f9..e63b3a5fc0b9dc68922e77394094b153b30e4e5e 100644
 --- a/telephony/java/android/telephony/NetworkRegistrationInfo.java
 +++ b/telephony/java/android/telephony/NetworkRegistrationInfo.java
-@@ -1015,6 +1015,19 @@ public final class NetworkRegistrationInfo implements Parcelable {
+@@ -1015,6 +1015,18 @@ public final class NetworkRegistrationInfo implements Parcelable {
          return result;
      }
  
 +    /**
 +     * FreeholdOS (ADR-208): the copy for an app with a persona. The cell identity (which keeps the MCC, MNC and the operator
 +     * names after {@link #sanitizeLocationInfo}) and the registered PLMN are dropped.
-+     *
-+     * @hide
 +     */
++    @Hide
 +    public NetworkRegistrationInfo sanitizePlmnInfo() {
 +        NetworkRegistrationInfo result = copy();
 +        result.mCellIdentity = null;
@@ -150,7 +151,7 @@ index 7edcca38d..68c08545c 100644
          Parcel p = Parcel.obtain();
          this.writeToParcel(p, 0);
 diff --git a/telephony/java/android/telephony/ServiceState.java b/telephony/java/android/telephony/ServiceState.java
-index 47f17999d..e8861ab8a 100644
+index 47f17999deddd79349dd6ff3e8c33c2355c4d59a..e8861ab8a0143f43c8ea71d6016fa85455f7b991 100644
 --- a/telephony/java/android/telephony/ServiceState.java
 +++ b/telephony/java/android/telephony/ServiceState.java
 @@ -1997,10 +1997,35 @@ public class ServiceState implements Parcelable {
@@ -189,6 +190,3 @@ index 47f17999d..e8861ab8a 100644
      @Hide
      public void setOperatorAlphaLongRaw(String operatorAlphaLong) {
          mOperatorAlphaLongRaw = operatorAlphaLong;
--- 
-2.47.3
-

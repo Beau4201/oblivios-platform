@@ -1,4 +1,4 @@
-From 186a6c435dd4dbbc788796e27a867f73596ab2f8 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Mon, 14 Dec 2026 03:24:11 +0100
 Subject: [PATCH] oblivios: static Ink Press boot fallback assets (ADR-450)
@@ -9,6 +9,8 @@ loading-bar window) and a 16x16 #000000 shine texture.
 
 With stock glClearColor(0, 0, 0, 1) restored in BootAnimation.cpp, zero
 C++ renderer divergence remains against upstream GrapheneOS.
+
+Patch-File: branding/boot/0001-static-boot-fallback-assets
 ---
  core/res/assets/images/android-logo-mask.png  | Bin 12104 -> 60947 bytes
  core/res/assets/images/android-logo-shine.png | Bin 88700 -> 81 bytes
@@ -3106,5 +3108,3 @@ zlB2AThP&EGv>%}wZAIqfH~HrM*-Q!HbV^bh`x`tolX@o1eSqZ{M#5u$0FDy7mu@2T
 z)20zPr2ZUj3Yw94ck9#@3?vL%c+7F|Rw#Us`ahWc$#vGrH86_)15ISMyf)zP=s}IO
 JY9S6${{dwe>>2<7
 
--- 
-2.47.3

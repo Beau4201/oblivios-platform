@@ -1,4 +1,4 @@
-From 2707d353932753d7a1ba94cd675809e8ccbcb3f9 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 23 Dec 2026 20:54:26 +0100
 Subject: [PATCH] tripwire: keep the decoy photo out of the listing of Files
@@ -11,12 +11,14 @@ Consumers: shouldHideDocument is read by the listing, search and tree
 checks of FileSystemProvider; its earlier answers are unchanged.
 Same pattern: the images and documents screens of Files are filtered in
 MediaProvider.
+
+Patch-File: privacy/tripwire/0018-keep-the-decoy-photo-out-of-files
 ---
- .../ExternalStorageProvider.java              | 34 ++++++++++++++++++-
- 1 file changed, 33 insertions(+), 1 deletion(-)
+ .../ExternalStorageProvider.java              | 109 +++++++++++++++++-
+ 1 file changed, 108 insertions(+), 1 deletion(-)
 
 diff --git a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
-index 7dd2d891b..ed8b5c31f 100644
+index 7dd2d891bb3da869d021dea98af3175baf8c33d7..531a70e769bdd90e6d1b63872c34f71e6e34809f 100644
 --- a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
 +++ b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
 @@ -39,6 +39,7 @@ import android.os.Binder;
@@ -27,15 +29,38 @@ index 7dd2d891b..ed8b5c31f 100644
  import android.os.UserHandle;
  import android.os.UserManager;
  import android.os.storage.DiskInfo;
-@@ -108,6 +109,7 @@ public class ExternalStorageProvider extends FileSystemProvider {
+@@ -55,6 +56,7 @@ import android.provider.Settings;
+ import android.system.ErrnoException;
+ import android.system.Os;
+ import android.system.OsConstants;
++import android.system.StructStat;
+ import android.text.TextUtils;
+ import android.util.ArrayMap;
+ import android.util.DebugUtils;
+@@ -71,9 +73,13 @@ import java.io.File;
+ import java.io.FileDescriptor;
+ import java.io.FileNotFoundException;
+ import java.io.IOException;
++import java.io.InputStream;
+ import java.io.PrintWriter;
++import java.math.BigInteger;
+ import java.nio.file.Files;
+ import java.nio.file.Paths;
++import java.security.MessageDigest;
++import java.security.NoSuchAlgorithmException;
+ import java.text.Normalizer;
+ import java.util.Arrays;
+ import java.util.Collections;
+@@ -108,6 +114,8 @@ public class ExternalStorageProvider extends FileSystemProvider {
              new Uri.Builder().scheme(ContentResolver.SCHEME_CONTENT).authority(AUTHORITY).build();
  
      private static final String PRIMARY_EMULATED_STORAGE_PATH = "/storage/emulated/";
-+    private static final long DECOY_PATH_TTL_MS = 5_000L;
++    private static final long DECOY_PATH_TTL_MS = 1_000L;
++    private static final long DECOY_FIRST_ANSWER_WAIT_MS = 100L;
  
      private static final String STORAGE_PATH = "/storage/";
  
-@@ -438,12 +440,42 @@ public class ExternalStorageProvider extends FileSystemProvider {
+@@ -438,12 +446,111 @@ public class ExternalStorageProvider extends FileSystemProvider {
          try {
              final RootInfo root = getRootFromDocId(documentId);
              final String canonicalPath = getPathFromDocId(documentId);
@@ -48,37 +73,103 @@ index 7dd2d891b..ed8b5c31f 100644
      }
  
 +    // ObliviOS (ADR-472): Files never lists the decoy photo of Tripwire; MediaProvider knows it.
-+    private String mDecoyPath;
-+    private long mDecoyPathAskedAt;
++    // One value, so that a path is never read with the number of another photo.
++    private record Decoy(String path, long number, long size, String sha256) {}
 +
-+    private synchronized String decoyPath() {
++    private volatile Decoy mDecoy;
++    private volatile long mDecoyPathAskedAt;
++    // A question that got no answer is not asked again for every file of a listing.
++    private volatile long mDecoyAskFailedAt;
++    // Held over the store of an answer only, never over the call into MediaProvider. Two threads may both ask.
++    private final Object mDecoyStoreLock = new Object();
++
++    private Decoy decoy() {
 +        final long now = SystemClock.elapsedRealtime();
-+        if (mDecoyPathAskedAt == 0 || now - mDecoyPathAskedAt > DECOY_PATH_TTL_MS) {
-+            mDecoyPathAskedAt = now;
++        final boolean answered = mDecoyPathAskedAt != 0;
++        final boolean stale = !answered || now - mDecoyPathAskedAt > DECOY_PATH_TTL_MS;
++        // Before the first answer nothing is known to leave out, so the question is asked again sooner.
++        final boolean failedJustNow = mDecoyAskFailedAt != 0
++                && now - mDecoyAskFailedAt <= (answered ? DECOY_PATH_TTL_MS : DECOY_FIRST_ANSWER_WAIT_MS);
++        if (stale && !failedJustNow) {
 +            try {
 +                final Bundle answer = getContext().getContentResolver()
 +                        .call(MediaStore.AUTHORITY, "oblivios_tripwire_path", null, null);
-+                mDecoyPath = answer == null ? null : answer.getString("path");
++                // no answer is no word on the photo: what is known stays. With no photo the answer holds neither a path
++                // nor a number; a number alone is a photo that was found nowhere.
++                if (answer != null) {
++                    final String path = answer.getString("path");
++                    final long number = answer.getLong("file", -1);
++                    final Decoy told = path == null && number < 0 ? null
++                            : new Decoy(path, number, answer.getLong("size", -1), answer.getString("sha256"));
++                    // An answer to an older question than the stored one is dropped. The time is set after the answer,
++                    // so that no thread reads an old path as current, and it counts briefly: the photo may be planted,
++                    // under a new name as well, a moment later.
++                    synchronized (mDecoyStoreLock) {
++                        if (now >= mDecoyPathAskedAt) {
++                            mDecoy = told;
++                            mDecoyPathAskedAt = now;
++                        }
++                    }
++                } else {
++                    mDecoyAskFailedAt = SystemClock.elapsedRealtime();
++                }
 +            } catch (RuntimeException e) {
++                // Stamped after the call: one that took long to fail would otherwise be asked again at once.
++                mDecoyAskFailedAt = SystemClock.elapsedRealtime();
 +                Log.w(TAG, "no answer on the decoy path", e);
 +            }
 +        }
-+        return mDecoyPath;
++        return mDecoy;
 +    }
 +
 +    private boolean isTripwireDecoy(String rootId, String canonicalPath) {
 +        if (!ROOT_ID_PRIMARY_EMULATED.equalsIgnoreCase(rootId) || canonicalPath == null) {
 +            return false;
 +        }
-+        final String decoy = decoyPath();
-+        return decoy != null && decoy.equalsIgnoreCase(
-+                Paths.get(PRIMARY_EMULATED_STORAGE_PATH + UserHandle.myUserId(), canonicalPath)
-+                        .toString());
++        final Decoy decoy = decoy();
++        if (decoy == null) {
++            return false;
++        }
++        final String path = Paths.get(PRIMARY_EMULATED_STORAGE_PATH + UserHandle.myUserId(), canonicalPath)
++                .toString();
++        // The casefolded file system ignores invisible code points, so a name with them is the same file.
++        final boolean atPath = decoy.path() != null
++                && decoy.path().equalsIgnoreCase(normalizeAndFilterDefaultIgnorableCodepoints(path));
++        if (decoy.number() < 0) {
++            return atPath;
++        }
++        try {
++            // ObliviOS (ADR-520): as MediaProvider knows it. A renamed or moved photo keeps its file number and size, one
++            // that was edited in place its path and number, one that was written again its path and content. Another file
++            // may have taken the path, and the number of a deleted photo is used again: the digest keeps a file of the
++            // owner in its listing.
++            final StructStat stat = Os.lstat(path);
++            final boolean sameNumber = stat.st_ino == decoy.number();
++            return (atPath && sameNumber) || ((atPath || sameNumber) && stat.st_size == decoy.size()
++                    && sha256(path).equals(decoy.sha256()));
++        } catch (ErrnoException e) {
++            if (e.errno == OsConstants.ENOENT || e.errno == OsConstants.ENOTDIR) {
++                return false;
++            }
++            // Every caller answers as for the photo when this throws.
++            throw new IllegalStateException(e);
++        }
++    }
++
++    /** As MediaProvider writes the digest of the decoy photo. */
++    private static String sha256(String path) {
++        try (InputStream in = Files.newInputStream(Paths.get(path))) {
++            final MessageDigest digest = MessageDigest.getInstance("SHA-256");
++            final byte[] buffer = new byte[8192];
++            for (int read = in.read(buffer); read != -1; read = in.read(buffer)) {
++                digest.update(buffer, 0, read);
++            }
++            return new BigInteger(1, digest.digest()).toString(16);
++        } catch (IOException | NoSuchAlgorithmException e) {
++            throw new IllegalStateException(e);
++        }
 +    }
 +
      /**
       * Based on the given root id and path, we restrict path access if file is Android/data,
       * Android/obb, Android/sandbox, .trash-storage, or one of their subdirectories.
--- 
-2.47.3
-

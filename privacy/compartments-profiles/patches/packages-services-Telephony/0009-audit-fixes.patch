@@ -1,4 +1,4 @@
-From f2f5d5c38cc27632640d8c02e154d2859a0da1a2 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Mon, 30 Nov 2026 18:00:18 +0100
 Subject: [PATCH] telephony: fix audit findings H6, M4, L1
@@ -6,19 +6,57 @@ Subject: [PATCH] telephony: fix audit findings H6, M4, L1
 Guards ITelephony.getNetworkCountryIsoForPhone server-side (H6), uses per-app
 seeded cells and differentiated signal strengths (M4), and syncs
 PersonaFile/PersonaReader (L1).
+
+Patch-File: privacy/compartments-profiles/0009-audit-fixes
 ---
- src/com/android/phone/CellSubset.java         |  34 +++++-
+ src/com/android/phone/CellSubset.java         |  71 +++++++++++-
  src/com/android/phone/PersonaCells.java       | 108 ++++++++++++++++--
  src/com/android/phone/PersonaFile.java        |  27 ++---
  src/com/android/phone/PersonaReader.java      |  17 ++-
  .../android/phone/PhoneInterfaceManager.java  |  14 ++-
- 5 files changed, 164 insertions(+), 36 deletions(-)
+ 5 files changed, 201 insertions(+), 36 deletions(-)
 
 diff --git a/src/com/android/phone/CellSubset.java b/src/com/android/phone/CellSubset.java
-index 28b9fc4..fdbcecc 100644
+index 28b9fc4fea69257bc3f0d294e372e737472f00bc..48f55ad583ca5dcc9b7404ad0b32ae43767fffe3 100644
 --- a/src/com/android/phone/CellSubset.java
 +++ b/src/com/android/phone/CellSubset.java
-@@ -29,12 +29,18 @@ final class CellSubset {
+@@ -26,15 +26,54 @@ final class CellSubset {
+     static final int RETURNED = 8;
+     private static final int MAX_DIGITS = 10;
+ 
++    /**
++     * MCCs whose MNCs are 3 digits wide [verified-in-source: frameworks/opt/telephony/.../MccTable.java:325-342] (audit M4).
++     */
++    static boolean isThreeDigitMncMcc(int mcc) {
++        switch (mcc) {
++            case 302: // Canada
++            case 310: case 311: case 312: case 313: case 314: case 315: case 316: // United States
++            case 334: // Mexico
++            case 338: // Jamaica
++            case 342: // Barbados
++            case 344: // Antigua and Barbuda
++            case 346: // Cayman Islands
++            case 348: // British Virgin Islands
++            case 365: // Anguilla
++            case 708: // Honduras
++            case 722: // Argentina
++            case 732: // Colombia
++                return true;
++            default:
++                return false;
++        }
++    }
++
++    /** Formats an integer MNC with its MCC's minimum digit width (3 for {@link #isThreeDigitMncMcc}, 2 otherwise). */
++    static String formatMnc(int mcc, int mnc) {
++        int minWidth = isThreeDigitMncMcc(mcc) ? 3 : 2;
++        String s = Integer.toString(mnc);
++        while (s.length() < minWidth) {
++            s = "0" + s;
++        }
++        return s;
++    }
++
      static final class Cell {
          final int mcc;
          final int mnc;
@@ -27,7 +65,7 @@ index 28b9fc4..fdbcecc 100644
          final long cid;
  
          Cell(int mcc, int mnc, int tac, long cid) {
-+            this(mcc, mnc, (mnc < 10 ? "0" : "") + mnc, tac, cid);
++            this(mcc, mnc, formatMnc(mcc, mnc), tac, cid);
 +        }
 +
 +        Cell(int mcc, int mnc, String mncStr, int tac, long cid) {
@@ -37,7 +75,7 @@ index 28b9fc4..fdbcecc 100644
              this.tac = tac;
              this.cid = cid;
          }
-@@ -59,8 +65,8 @@ final class CellSubset {
+@@ -59,8 +98,8 @@ final class CellSubset {
              if (++lines > MAX_LINES) {
                  throw new IllegalArgumentException("too many lines");
              }
@@ -48,7 +86,7 @@ index 28b9fc4..fdbcecc 100644
              for (int k = 0; k < 5; k++) {
                  int s = p;
                  long n = 0;
-@@ -72,7 +78,16 @@ final class CellSubset {
+@@ -72,7 +111,16 @@ final class CellSubset {
                      n = n * 10 + (c - '0');
                      p++;
                  }
@@ -66,16 +104,20 @@ index 28b9fc4..fdbcecc 100644
                      throw new IllegalArgumentException("not a number");
                  }
                  if (c != (k < 4 ? '\t' : '\n')) {
-@@ -93,7 +108,7 @@ final class CellSubset {
+@@ -93,7 +141,11 @@ final class CellSubset {
              if (list.size() >= MAX_PER_PLACE) {
                  throw new IllegalArgumentException("too many cells for one place");
              }
 -            list.add(new Cell((int) mcc, (int) mnc, (int) tac, cid));
++            int minWidth = isThreeDigitMncMcc((int) mcc) ? 3 : 2;
++            while (mncStr.length() < minWidth) {
++                mncStr = "0" + mncStr;
++            }
 +            list.add(new Cell((int) mcc, (int) mnc, mncStr, (int) tac, cid));
          }
          return new CellSubset(out);
      }
-@@ -108,7 +123,7 @@ final class CellSubset {
+@@ -108,7 +160,7 @@ final class CellSubset {
              return "";
          }
          Cell first = all.get(0);
@@ -84,7 +126,7 @@ index 28b9fc4..fdbcecc 100644
      }
  
      /** The ids of the places that have at least one cell. */
-@@ -116,6 +131,15 @@ final class CellSubset {
+@@ -116,6 +168,15 @@ final class CellSubset {
          return Collections.unmodifiableSet(byPlace.keySet());
      }
  
@@ -101,7 +143,7 @@ index 28b9fc4..fdbcecc 100644
      List<Cell> cellsFor(int placeId) {
          List<Cell> all = byPlace.get(placeId);
 diff --git a/src/com/android/phone/PersonaCells.java b/src/com/android/phone/PersonaCells.java
-index fcebf4e..89ab162 100644
+index fcebf4e5fc8667949373e8b7f79509272888a298..89ab1627dd0b5f38774fc5a319fe35d667853a15 100644
 --- a/src/com/android/phone/PersonaCells.java
 +++ b/src/com/android/phone/PersonaCells.java
 @@ -45,31 +45,101 @@ final class PersonaCells {
@@ -246,7 +288,7 @@ index fcebf4e..89ab162 100644
  
      /** The cell data of the image; no cells at all when it has none or the file is not exactly a file of the format. */
 diff --git a/src/com/android/phone/PersonaFile.java b/src/com/android/phone/PersonaFile.java
-index fa18e70..360121b 100644
+index faad1032c3f123ea380bc8f736246dbf57cfde80..cab89e24592e38dc937bf96bdafd8af12742bc84 100644
 --- a/src/com/android/phone/PersonaFile.java
 +++ b/src/com/android/phone/PersonaFile.java
 @@ -28,16 +28,14 @@ final class PersonaFile {
@@ -319,7 +361,7 @@ index fa18e70..360121b 100644
  
      /**
 diff --git a/src/com/android/phone/PersonaReader.java b/src/com/android/phone/PersonaReader.java
-index 74da082..21fbd92 100644
+index 74da082104135af1eceeb544a458ac77efb036ef..21fbd92c0161eb99fa0cb1fde698aeddfae0b445 100644
 --- a/src/com/android/phone/PersonaReader.java
 +++ b/src/com/android/phone/PersonaReader.java
 @@ -30,6 +30,11 @@ public final class PersonaReader {
@@ -361,7 +403,7 @@ index 74da082..21fbd92 100644
              return null;
          } finally {
 diff --git a/src/com/android/phone/PhoneInterfaceManager.java b/src/com/android/phone/PhoneInterfaceManager.java
-index 72393da..7fb63e9 100644
+index 72393da8faf0536b614c9027ec8b6cd4a425a2cd..7fb63e9a20ceeefd338a81d4bee775d45de1ddd9 100644
 --- a/src/com/android/phone/PhoneInterfaceManager.java
 +++ b/src/com/android/phone/PhoneInterfaceManager.java
 @@ -3660,7 +3660,8 @@ public class PhoneInterfaceManager extends ITelephony.Stub {
@@ -406,6 +448,3 @@ index 72393da..7fb63e9 100644
              } catch (RemoteException re) {
                  // Drop without consequences
              }
--- 
-2.47.3
-

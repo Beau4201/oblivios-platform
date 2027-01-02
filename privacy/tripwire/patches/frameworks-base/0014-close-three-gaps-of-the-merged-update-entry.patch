@@ -1,4 +1,4 @@
-From 27ccced684e932db81ccda8cf82a6e829daad5a7 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 23 Dec 2026 20:34:39 +0100
 Subject: [PATCH] tripwire: close three gaps of the merged update entry
@@ -14,13 +14,15 @@ Consumers: snapshot has one caller, flushHistoryForUserLocked; add and
 isAskable have refreshBaseline; MAX_PERMISSIONS is read by the encoder,
 the decoder and capped.
 Same pattern: the history file is pruned by the store before the flush.
+
+Patch-File: privacy/tripwire/0014-close-three-gaps-of-the-merged-update-entry
 ---
  .../server/tripwire/TripwireService.java      |  4 ++-
  .../android/server/tripwire/UpdateLog.java    | 29 +++++++++++++++----
  2 files changed, 26 insertions(+), 7 deletions(-)
 
 diff --git a/services/core/java/com/android/server/tripwire/TripwireService.java b/services/core/java/com/android/server/tripwire/TripwireService.java
-index 3fcd2d1..0ce87f4 100644
+index 3fcd2d173e8c08ad560c30282792624a0f9c1971..0ce87f489d9e1ec3e20c92505803c30d573b49eb 100644
 --- a/services/core/java/com/android/server/tripwire/TripwireService.java
 +++ b/services/core/java/com/android/server/tripwire/TripwireService.java
 @@ -1146,7 +1146,7 @@ public final class TripwireService extends ITripwireService.Stub {
@@ -43,7 +45,7 @@ index 3fcd2d1..0ce87f4 100644
                      || (info.getProtectionFlags() & PermissionInfo.PROTECTION_FLAG_APPOP) != 0);
          } catch (PackageManager.NameNotFoundException e) {
 diff --git a/services/core/java/com/android/server/tripwire/UpdateLog.java b/services/core/java/com/android/server/tripwire/UpdateLog.java
-index 5a63a8f..77e5f80 100644
+index 5a63a8f05cd5868c6d607af0cb319298920a3ae1..77e5f80759b3cc6096e3771b27b67af1700d2d52 100644
 --- a/services/core/java/com/android/server/tripwire/UpdateLog.java
 +++ b/services/core/java/com/android/server/tripwire/UpdateLog.java
 @@ -16,7 +16,8 @@ import java.util.TreeSet;

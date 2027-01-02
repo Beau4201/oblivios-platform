@@ -1,4 +1,4 @@
-From d930581972d0ccaf37c80ae619bcadb76aaec9ae Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sat, 26 Dec 2026 03:10:48 +0100
 Subject: [PATCH] tripwire: tell the system no type of a contact row
@@ -31,16 +31,18 @@ with the uid of the provider has a name and is told the type.
 Failures: none added; the check reads no database.
 Tests: PeopleTwinTest in the package decoy-provider, on the real provider.
 testEmailCrud is not run: it needs a module build.
+
+Patch-File: privacy/tripwire/0014-tell-the-system-no-type-of-a-row
 ---
  .../providers/contacts/ContactsProvider2.java   | 17 +++++++----------
  .../contacts/LegacyContactsProviderTest.java    |  3 ++-
  2 files changed, 9 insertions(+), 11 deletions(-)
 
 diff --git a/src/com/android/providers/contacts/ContactsProvider2.java b/src/com/android/providers/contacts/ContactsProvider2.java
-index 9e8b189..ec721cd 100644
+index d3b48e637c329d7d6926bb8689bcfed89dd3f8a1..e1488b1839180b5ecc61ac83cb3d7bfcc6cc0dfd 100644
 --- a/src/com/android/providers/contacts/ContactsProvider2.java
 +++ b/src/com/android/providers/contacts/ContactsProvider2.java
-@@ -10568,6 +10568,13 @@ public class ContactsProvider2 extends AbstractContactsProvider
+@@ -10979,6 +10979,13 @@ public class ContactsProvider2 extends AbstractContactsProvider
      @Override
      public String getType(Uri uri) {
          final int match = sUriMatcher.match(uri);
@@ -54,7 +56,7 @@ index 9e8b189..ec721cd 100644
          switch (match) {
              case CONTACTS:
                  return Contacts.CONTENT_TYPE;
-@@ -10670,16 +10677,6 @@ public class ContactsProvider2 extends AbstractContactsProvider
+@@ -11083,16 +11090,6 @@ public class ContactsProvider2 extends AbstractContactsProvider
          }
      }
  
@@ -72,7 +74,7 @@ index 9e8b189..ec721cd 100644
          final int match = sUriMatcher.match(uri);
          switch (match) {
 diff --git a/tests/src/com/android/providers/contacts/LegacyContactsProviderTest.java b/tests/src/com/android/providers/contacts/LegacyContactsProviderTest.java
-index 87eed2a..2bd2f80 100644
+index 87eed2ab05b4e51581b917eb3e67c50b7234e261..2bd2f803bd80a36992ad19ff95f1b651e60efa2f 100644
 --- a/tests/src/com/android/providers/contacts/LegacyContactsProviderTest.java
 +++ b/tests/src/com/android/providers/contacts/LegacyContactsProviderTest.java
 @@ -258,7 +258,8 @@ public class LegacyContactsProviderTest extends BaseContactsProvider2Test {

@@ -1,4 +1,4 @@
-From cbfa96f7e8c1ea86bec1f51f26dc3919d2bc851d Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Fri, 25 Dec 2026 16:40:02 +0100
 Subject: [PATCH] app-profiles: skip an app slot in the install screen
@@ -19,15 +19,17 @@ Consumers: processAppSnippet is the one caller and passes the stage on; the pack
 Same pattern: PackageInstallerActivity and UninstallFinish have the same call and are of the old screens, which do not run on
 a phone with this SDK. The uninstall screen was closed by 0015 and 0050.
 No test: no test of the module builds InstallRepository on a host.
+
+Patch-File: privacy/app-profiles/0051-skip-a-slot-in-the-install-screen
 ---
  .../packageinstaller/v2/model/InstallRepository.kt        | 8 +++++++-
  1 file changed, 7 insertions(+), 1 deletion(-)
 
 diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/InstallRepository.kt b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/InstallRepository.kt
-index 7f2455b..0658125 100644
+index 5cc3d8bfd6ab130aab5cb7cb258da196a06da5b2..ccb3cb8fa0ae164d46c1bbe62f7f9807576e2aa0 100644
 --- a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/InstallRepository.kt
 +++ b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/InstallRepository.kt
-@@ -702,7 +702,13 @@ class InstallRepository(private val context: Context) : EventResultPersister.Eve
+@@ -808,7 +808,13 @@ class InstallRepository(private val context: Context) : EventResultPersister.Eve
          when (scheme) {
              SCHEME_PACKAGE -> {
                  for (handle in userManager!!.getUserHandles(true)) {
@@ -42,6 +44,3 @@ index 7f2455b..0658125 100644
                      try {
                          if (pmForUser.canPackageQuery(callingPackage!!, packageName)) {
                              newPackageInfo = pmForUser.getPackageInfo(
--- 
-2.47.3
-

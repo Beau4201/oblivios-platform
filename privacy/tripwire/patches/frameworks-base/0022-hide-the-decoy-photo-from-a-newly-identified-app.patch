@@ -1,4 +1,4 @@
-From c4000a9cb51a2f2eb19e6a02013661955cb7ca7b Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 04:44:07 +0100
 Subject: [PATCH] tripwire: keep the decoy photo from an app as soon as it is
@@ -14,6 +14,8 @@ Consumers: every policy write passes CompartmentsPolicyService.change, which
 calls the hook after its lock is released; onCompartmentsPolicyChanged posts
 to the Tripwire worker and returns.
 Same pattern: the retry of a failed mirror writes no new policy.
+
+Patch-File: privacy/tripwire/0022-hide-the-decoy-photo-from-a-newly-identified-app
 ---
  .../server/compartments/CompartmentsPolicyService.java      | 6 ++++++
  .../java/com/android/server/tripwire/TripwireInternal.java  | 6 ++++++
@@ -21,7 +23,7 @@ Same pattern: the retry of a failed mirror writes no new policy.
  3 files changed, 17 insertions(+)
 
 diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
-index 2011216..199c097 100644
+index 2011216b857bb70bf1fd6ecee57cb3785d621208..199c0978a77d2fd20a53ead1a451c291e98ef89f 100644
 --- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 +++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 @@ -42,6 +42,7 @@ import com.android.server.compartments.PolicyStore.AppPolicy;
@@ -45,7 +47,7 @@ index 2011216..199c097 100644
              Binder.restoreCallingIdentity(token);
          }
 diff --git a/services/core/java/com/android/server/tripwire/TripwireInternal.java b/services/core/java/com/android/server/tripwire/TripwireInternal.java
-index e4a7896..207ef31 100644
+index e4a789656b31f5351ea99ee5592ba7d3d697b156..207ef316926bf9751d66af2b5bcb68d8eb5616e0 100644
 --- a/services/core/java/com/android/server/tripwire/TripwireInternal.java
 +++ b/services/core/java/com/android/server/tripwire/TripwireInternal.java
 @@ -23,6 +23,12 @@ public interface TripwireInternal {
@@ -62,10 +64,10 @@ index e4a7896..207ef31 100644
       * Returns the effective decoy mode ({@link DecoyPolicy#DECOY_OFF},
       * {@link DecoyPolicy#DECOY_BAIT}, or {@link DecoyPolicy#DECOY_SUBSTITUTE})
 diff --git a/services/core/java/com/android/server/tripwire/TripwireService.java b/services/core/java/com/android/server/tripwire/TripwireService.java
-index eac0555..0b37a8e 100644
+index 5cf66bd332e7449b3ec7b630ad07e6c370636597..eba9f64ee175abbfc5c0d5d85404445f820a5463 100644
 --- a/services/core/java/com/android/server/tripwire/TripwireService.java
 +++ b/services/core/java/com/android/server/tripwire/TripwireService.java
-@@ -178,6 +178,11 @@ public final class TripwireService extends ITripwireService.Stub {
+@@ -180,6 +180,11 @@ public final class TripwireService extends ITripwireService.Stub {
              mHandler.post(() -> removeAppOnWorker(userId, packageName));
          }
  
@@ -77,6 +79,3 @@ index eac0555..0b37a8e 100644
          @Override
          public int getDecoyMode(int uid, int surface) {
              return resolveDecoyMode(uid, surface);
--- 
-2.47.3
-

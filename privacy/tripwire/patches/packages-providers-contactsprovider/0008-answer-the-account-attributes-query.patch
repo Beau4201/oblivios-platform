@@ -1,18 +1,19 @@
-From 3e2853c4aedd987e72748fb01450c59ed3061f4d Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 20:01:19 +0100
 Subject: [PATCH] fix: answer the account attributes query of a served app
  (TW2-REV-22)
 
+Patch-File: privacy/tripwire/0008-answer-the-account-attributes-query
 ---
  src/com/android/providers/contacts/ContactsProvider2.java | 6 ++++++
  1 file changed, 6 insertions(+)
 
 diff --git a/src/com/android/providers/contacts/ContactsProvider2.java b/src/com/android/providers/contacts/ContactsProvider2.java
-index 857fac0..fd1d16d 100644
+index 41641127bc11df5970076d2a9debbb0c41afaca7..ec8fa27a2f1eb5964e85135d14e1fceda19d465c 100644
 --- a/src/com/android/providers/contacts/ContactsProvider2.java
 +++ b/src/com/android/providers/contacts/ContactsProvider2.java
-@@ -2696,6 +2696,12 @@ public class ContactsProvider2 extends AbstractContactsProvider
+@@ -2923,6 +2923,12 @@ public class ContactsProvider2 extends AbstractContactsProvider
                          DefaultAccountAndState.DEFAULT_ACCOUNT_STATE_NOT_SET);
                  return account;
              }
@@ -25,6 +26,3 @@ index 857fac0..fd1d16d 100644
              return Bundle.EMPTY;
          }
          if (!areContactWritesEnabled()) {
--- 
-2.47.3
-

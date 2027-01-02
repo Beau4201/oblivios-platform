@@ -1,7 +1,8 @@
-From 54a0b376f9ed32500286ff27ac6895ffead6125a Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sat, 26 Dec 2026 05:26:20 +0100
-Subject: [PATCH] fix(app-profiles): tell of no hidden user before a factory reset (AP-AUD-66)
+Subject: [PATCH] fix(app-profiles): tell of no hidden user before a factory
+ reset (AP-AUD-66)
 
 A locked Private Space gave the account list a heading "Personal", and a hidden
 user changed the warning that other users are present. Both now count the shown
@@ -16,12 +17,14 @@ gives the warning; the decoy sees itself only.
 Kept: nothing.
 Failures: a user that goes counts as hidden.
 Test: resetPageIsTheSameWithoutTheHiddenProfile in settings-apps/test.
+
+Patch-File: privacy/app-profiles/0028-tell-of-no-hidden-user-before-a-reset
 ---
  src/com/android/settings/MainClear.java | 11 ++++++-----
  1 file changed, 6 insertions(+), 5 deletions(-)
 
 diff --git a/src/com/android/settings/MainClear.java b/src/com/android/settings/MainClear.java
-index a8e3c1a..06a5957 100644
+index a8e3c1a5148c682b628aab2fc1e541ee0e0845fe..06a59576c0d0db539fda707d82363a190aaf59f2 100644
 --- a/src/com/android/settings/MainClear.java
 +++ b/src/com/android/settings/MainClear.java
 @@ -74,6 +74,7 @@ import com.android.settings.password.ChooseLockSettingsHelper;
@@ -59,6 +62,3 @@ index a8e3c1a..06a5957 100644
          otherUsers.setVisibility(hasOtherUsers ? View.VISIBLE : View.GONE);
      }
  
--- 
-2.47.3
-

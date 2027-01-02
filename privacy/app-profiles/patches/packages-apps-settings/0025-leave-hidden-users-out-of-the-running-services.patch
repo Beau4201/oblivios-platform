@@ -1,4 +1,4 @@
-From 22fa0eb6d2ed172249417297103c3fa2da203673 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sat, 26 Dec 2026 03:55:36 +0100
 Subject: [PATCH] fix(app-profiles): leave hidden users out of the running
@@ -30,12 +30,14 @@ Failures: no list of processes counts as an empty one, as before. The list of
 processes is copied, because ActivityManager may hold it in a cache.
 Left: ActivityManager gives at most 100 services, those of hidden users included.
 Test: runningServicesTellOfNoHiddenUser in settings-apps/test.
+
+Patch-File: privacy/app-profiles/0025-leave-hidden-users-out-of-the-running-services
 ---
  .../settings/applications/RunningState.java   | 29 +++++++++++++++++--
  1 file changed, 27 insertions(+), 2 deletions(-)
 
 diff --git a/src/com/android/settings/applications/RunningState.java b/src/com/android/settings/applications/RunningState.java
-index 21243e3..cc926b1 100644
+index 21243e3718a22d1dff7abaf11c5234bcc81b8c84..cc926b15a0fbe805cc91290dae9aabb3d4b687df 100644
 --- a/src/com/android/settings/applications/RunningState.java
 +++ b/src/com/android/settings/applications/RunningState.java
 @@ -40,11 +40,13 @@ import android.os.RemoteException;
@@ -108,6 +110,3 @@ index 21243e3..cc926b1 100644
          mTmpAppProcesses.clear();
          for (int i = 0; i < NP; i++) {
              ActivityManager.RunningAppProcessInfo pi = processes.get(i);
--- 
-2.47.3
-

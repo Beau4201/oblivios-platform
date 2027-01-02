@@ -1,4 +1,4 @@
-From 9dfd87a90dd42b0c81717e8cbf9771d3cbf4429d Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Thu, 5 Nov 2026 14:32:47 +0100
 Subject: [PATCH] oblivios: do not ship the upstream boot animation zip
@@ -12,13 +12,15 @@ PRODUCT_PACKAGES would collide on /product/media/bootanimation.zip.
 
 Drop the upstream package from the product list and from the generic
 filesystem module list.
+
+Patch-File: branding/boot/0001-do-not-ship-upstream-boot-zip
 ---
  target/product/base_product.mk    | 5 ++++-
  target/product/generic/Android.bp | 1 -
  2 files changed, 4 insertions(+), 2 deletions(-)
 
 diff --git a/target/product/base_product.mk b/target/product/base_product.mk
-index 33ecb30..5b12c59 100644
+index 33ecb3019eba5a12cd7c1cf329086bc68c1361cf..5b12c592e62b465cdd38967db476bf96254b9712 100644
 --- a/target/product/base_product.mk
 +++ b/target/product/base_product.mk
 @@ -15,6 +15,10 @@
@@ -41,7 +43,7 @@ index 33ecb30..5b12c59 100644
      fs_config_dirs_product \
      fs_config_files_product \
 diff --git a/target/product/generic/Android.bp b/target/product/generic/Android.bp
-index 3b5af8d..52b3a8e 100644
+index 3b5af8daed34ddd679bad309d2675d945780cbe8..52b3a8edda59161f363403368924f704ac2e722d 100644
 --- a/target/product/generic/Android.bp
 +++ b/target/product/generic/Android.bp
 @@ -432,7 +432,6 @@ android_filesystem_defaults {
@@ -52,6 +54,3 @@ index 3b5af8d..52b3a8e 100644
          "build_flag_product",
          "fs_config_dirs_product",
          "fs_config_files_product",
--- 
-2.47.3
-

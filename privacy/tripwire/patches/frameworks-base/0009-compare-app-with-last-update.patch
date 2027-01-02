@@ -1,4 +1,4 @@
-From 2d6349924a5b8091312b720ab2a0526a37e7480f Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 23 Dec 2026 20:16:46 +0100
 Subject: [PATCH] tripwire: show what an app update newly asks or touches
@@ -16,6 +16,8 @@ deleteHistoryFileLocked (user removal, history off, clear all, unlock with
 a pending wipe) now deletes both files.
 Same pattern: every state keyed by user or app (records, overrides, update
 entries, baselines, pending wipes) goes on uninstall, user removal and clear.
+
+Patch-File: privacy/tripwire/0009-compare-app-with-last-update
 ---
  .../internal/tripwire/ITripwireService.aidl   |   2 +
  .../internal/tripwire/TripwireAppDetail.aidl  |   4 +
@@ -23,10 +25,9 @@ entries, baselines, pending wipes) goes on uninstall, user removal and clear.
  .../server/tripwire/TripwireService.java      | 175 ++++++++++++++++--
  .../android/server/tripwire/UpdateLog.java    | 133 +++++++++++++
  5 files changed, 373 insertions(+), 15 deletions(-)
- create mode 100644 services/core/java/com/android/server/tripwire/UpdateLog.java
 
 diff --git a/core/java/com/android/internal/tripwire/ITripwireService.aidl b/core/java/com/android/internal/tripwire/ITripwireService.aidl
-index 72d82e2..5bd1810 100644
+index 72d82e2894c74aa0cbeb823347161e0b734ea972..5bd1810a48f0553a1586df865a50b1ce0b8a888b 100644
 --- a/core/java/com/android/internal/tripwire/ITripwireService.aidl
 +++ b/core/java/com/android/internal/tripwire/ITripwireService.aidl
 @@ -52,4 +52,6 @@ interface ITripwireService {
@@ -37,7 +38,7 @@ index 72d82e2..5bd1810 100644
 +    void dismissUpdate(int userId, String packageName);
  }
 diff --git a/core/java/com/android/internal/tripwire/TripwireAppDetail.aidl b/core/java/com/android/internal/tripwire/TripwireAppDetail.aidl
-index ee2bb94..51b1483 100644
+index ee2bb94e42ae29790cf0d154258e6982d4e15e9a..51b14835054a05d89abbbe545f3e48ca01e668c9 100644
 --- a/core/java/com/android/internal/tripwire/TripwireAppDetail.aidl
 +++ b/core/java/com/android/internal/tripwire/TripwireAppDetail.aidl
 @@ -19,4 +19,8 @@ parcelable TripwireAppDetail {
@@ -50,7 +51,7 @@ index ee2bb94..51b1483 100644
 +    int[] newBackgroundChannels;
  }
 diff --git a/services/core/java/com/android/server/tripwire/HistoryCodec.java b/services/core/java/com/android/server/tripwire/HistoryCodec.java
-index 52cd248..da18e7a 100644
+index 52cd24877290685cc63738fb267b84f7eeb20fe6..da18e7aa17400f21c21f4762047881fc362103cd 100644
 --- a/services/core/java/com/android/server/tripwire/HistoryCodec.java
 +++ b/services/core/java/com/android/server/tripwire/HistoryCodec.java
 @@ -22,7 +22,9 @@ import java.util.zip.CRC32C;
@@ -143,7 +144,7 @@ index 52cd248..da18e7a 100644
          DecoyPolicy safe = config == null ? DecoyPolicy.DEFAULT : config;
          try {
 diff --git a/services/core/java/com/android/server/tripwire/TripwireService.java b/services/core/java/com/android/server/tripwire/TripwireService.java
-index fc3bad3..583a5ae 100644
+index fc3bad31ed70e0b5804189543ec9e3164937b15a..583a5ae5bc0bc2a2cc4643b59753a5b007335d99 100644
 --- a/services/core/java/com/android/server/tripwire/TripwireService.java
 +++ b/services/core/java/com/android/server/tripwire/TripwireService.java
 @@ -12,7 +12,9 @@ import android.content.BroadcastReceiver;
@@ -451,7 +452,7 @@ index fc3bad3..583a5ae 100644
          File f = new File(dir, "config.v1");
 diff --git a/services/core/java/com/android/server/tripwire/UpdateLog.java b/services/core/java/com/android/server/tripwire/UpdateLog.java
 new file mode 100644
-index 0000000..731605c
+index 0000000000000000000000000000000000000000..731605c0b90d5e357158f9c4140cc17e6d3d2839
 --- /dev/null
 +++ b/services/core/java/com/android/server/tripwire/UpdateLog.java
 @@ -0,0 +1,133 @@
@@ -588,6 +589,3 @@ index 0000000..731605c
 +        return out;
 +    }
 +}
--- 
-2.47.3
-

@@ -1,4 +1,4 @@
-From a140e9d0d491f3caf73b101456e7f877ddfc4cf0 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 20 Dec 2026 20:45:16 +0100
 Subject: [PATCH] Gate StorageManagerService.isCeStorageUnlocked on hidden
@@ -9,15 +9,17 @@ storage management (including under mLock) keeps the full answer, and
 gate the unguarded Binder entry point isCeStorageUnlocked outside mLock
 with UserManagerInternal.hidesProfileFromCaller (failing closed for
 non-system/root callers if UserManagerInternal is unavailable).
+
+Patch-File: privacy/private-space/0051-gate-is-ce-storage-unlocked-on-hidden-profile
 ---
  .../android/server/StorageManagerService.java | 28 +++++++++++++++----
  1 file changed, 22 insertions(+), 6 deletions(-)
 
 diff --git a/services/core/java/com/android/server/StorageManagerService.java b/services/core/java/com/android/server/StorageManagerService.java
-index 8f6b0c7..e180d04 100644
+index 79cabf06ad28c41df4e4e80e776af9c2c9d47005..10505a3aedd8d7ecd7ce02b8609f4859bb988636 100644
 --- a/services/core/java/com/android/server/StorageManagerService.java
 +++ b/services/core/java/com/android/server/StorageManagerService.java
-@@ -3123,7 +3123,7 @@ class StorageManagerService extends IStorageManager.Stub
+@@ -3156,7 +3156,7 @@ class StorageManagerService extends IStorageManager.Stub
              // We need all the users unlocked to move their primary storage
              users = mContext.getSystemService(UserManager.class).getUsers();
              for (UserInfo user : users) {
@@ -26,7 +28,7 @@ index 8f6b0c7..e180d04 100644
                      Slog.w(TAG, "Failing move due to locked user " + user.id);
                      onMoveStatusLocked(PackageManager.MOVE_FAILED_LOCKED_USER);
                      return;
-@@ -3386,7 +3386,7 @@ class StorageManagerService extends IStorageManager.Stub
+@@ -3419,7 +3419,7 @@ class StorageManagerService extends IStorageManager.Stub
              throw new IllegalArgumentException("Headless system user data cannot be locked..");
          }
  
@@ -35,7 +37,7 @@ index 8f6b0c7..e180d04 100644
              Slog.d(TAG, "User " + userId + "'s CE storage is already locked");
              return;
          }
-@@ -3403,13 +3403,29 @@ class StorageManagerService extends IStorageManager.Stub
+@@ -3436,13 +3436,29 @@ class StorageManagerService extends IStorageManager.Stub
          }
      }
  
@@ -67,7 +69,7 @@ index 8f6b0c7..e180d04 100644
      private boolean isSystemUnlocked(int userId) {
          synchronized (mLock) {
              return ArrayUtils.contains(mSystemUnlockedUsers, userId);
-@@ -3803,7 +3819,7 @@ class StorageManagerService extends IStorageManager.Stub
+@@ -3836,7 +3852,7 @@ class StorageManagerService extends IStorageManager.Stub
          final String propertyName = "sys.user." + userId + ".ce_available";
  
          // Ignore requests to create directories while CE storage is locked
@@ -76,7 +78,7 @@ index 8f6b0c7..e180d04 100644
              throw new IllegalStateException("Failed to prepare " + appPath);
          }
  
-@@ -3958,7 +3974,7 @@ class StorageManagerService extends IStorageManager.Stub
+@@ -3991,7 +4007,7 @@ class StorageManagerService extends IStorageManager.Stub
                      .getUserInfo(userId).isDemo();
              storagePermission = mStorageManagerInternal.hasExternalStorage(callingUid,
                      callingPackage);
@@ -85,5 +87,3 @@ index 8f6b0c7..e180d04 100644
          } finally {
              Binder.restoreCallingIdentity(token);
          }
--- 
-2.47.3

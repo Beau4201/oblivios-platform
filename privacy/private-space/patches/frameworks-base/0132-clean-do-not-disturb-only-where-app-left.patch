@@ -1,4 +1,4 @@
-From f7d0f12d25481e5834209c86fca7277ada865503 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sun, 27 Dec 2026 21:12:12 +0100
 Subject: [PATCH] fix: clean up Do Not Disturb only in the user an app left
@@ -10,6 +10,8 @@ No test reaches it on the host; the run is matrix row PSP-040.
 
 Consumers: onPackagesChanged of ConditionProviders was the override; its only caller, handleOnPackageChanged, now reaches ManagedServices directly. removeAutomaticZenRules of ZenModeHelper is called with ORIGIN_SYSTEM and the system uid, as the Binder method computed it for this caller.
 Same pattern: mListeners and mAssistants have no own cleanup of another user.
+
+Patch-File: privacy/private-space/0132-clean-do-not-disturb-only-where-app-left
 ---
  .../server/modes/ConditionProviders.java      | 23 -------------------
  .../modes/ContextualModeManagerService.java   |  9 +++++++-
@@ -17,7 +19,7 @@ Same pattern: mListeners and mAssistants have no own cleanup of another user.
  3 files changed, 17 insertions(+), 24 deletions(-)
 
 diff --git a/services/core/java/com/android/server/modes/ConditionProviders.java b/services/core/java/com/android/server/modes/ConditionProviders.java
-index f5c7532b2..879e5bfe2 100644
+index f5c7532b2320c7440c7413559f7ca075c15fb02a..879e5bfe2d9b98bed3ad7c8b32e6c369e1840c0b 100644
 --- a/services/core/java/com/android/server/modes/ConditionProviders.java
 +++ b/services/core/java/com/android/server/modes/ConditionProviders.java
 @@ -16,8 +16,6 @@
@@ -58,7 +60,7 @@ index f5c7532b2..879e5bfe2 100644
      protected boolean isValidEntry(String packageOrComponent, int userId) {
          return true;
 diff --git a/services/core/java/com/android/server/modes/ContextualModeManagerService.java b/services/core/java/com/android/server/modes/ContextualModeManagerService.java
-index 70c1c94bf..93118b7dc 100644
+index 70c1c94bf64c8f76e0f19de9c15f2dce6bc9e9c5..93118b7dc8608020011aa09955a6f61564ddb89c 100644
 --- a/services/core/java/com/android/server/modes/ContextualModeManagerService.java
 +++ b/services/core/java/com/android/server/modes/ContextualModeManagerService.java
 @@ -596,7 +596,9 @@ public final class ContextualModeManagerService extends SystemService {
@@ -85,7 +87,7 @@ index 70c1c94bf..93118b7dc 100644
  
      @VisibleForTesting
 diff --git a/services/core/java/com/android/server/notification/NotificationManagerService.java b/services/core/java/com/android/server/notification/NotificationManagerService.java
-index 0ca9567a8..b4fb08c78 100644
+index 0ca9567a8ab726463566d7204ac46623156c054e..b4fb08c783aec2616975a77a905620699833f75b 100644
 --- a/services/core/java/com/android/server/notification/NotificationManagerService.java
 +++ b/services/core/java/com/android/server/notification/NotificationManagerService.java
 @@ -12902,6 +12902,15 @@ public class NotificationManagerService extends SystemService {
@@ -104,6 +106,3 @@ index 0ca9567a8..b4fb08c78 100644
              }
          }
          if (preferencesChanged) {
--- 
-2.47.3
-

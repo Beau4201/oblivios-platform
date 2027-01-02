@@ -1,19 +1,21 @@
-From 48749e8d45d66282f1eb5d27d05083be06009ce7 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS <dev@oblivios.invalid>
 Date: Sun, 20 Dec 2026 06:38:30 +0100
 Subject: [PATCH] keep a Private Space listener to its own space
 
 A notification listener inside a Private Space received the notifications of user 0 and of USER_ALL: enabledAndUserMatches returns true for USER_ALL and for the listener's own user before any profile check, and isPermittedForProfile finds user 0 no profile. The listener now gets nothing outside its own space unless it is a system service or SystemUI (PSP-014, PS-15).
+
+Patch-File: privacy/private-space/0038-keep-a-private-space-listener-in-its-space
 ---
  .../server/notification/ManagedServices.java     |  6 ++++++
  .../notification/PrivateSpaceListenerGate.java   | 16 ++++++++++++++++
  2 files changed, 22 insertions(+)
 
 diff --git a/services/core/java/com/android/server/notification/ManagedServices.java b/services/core/java/com/android/server/notification/ManagedServices.java
-index 2ceab1d..de2d900 100644
+index fef061087ba55921f58c761c662ed5374e75f8e0..ee7878ac27362c7ce115c6596c63c8eafd59ea78 100644
 --- a/services/core/java/com/android/server/notification/ManagedServices.java
 +++ b/services/core/java/com/android/server/notification/ManagedServices.java
-@@ -2297,6 +2297,12 @@ abstract public class ManagedServices {
+@@ -2388,6 +2388,12 @@ abstract public class ManagedServices {
              }
              if (this.userid == USER_ALL) return true;
              if (this.isSystem) return true;
@@ -27,7 +29,7 @@ index 2ceab1d..de2d900 100644
              if (managedServicesConcurrentMultiuser()
                      && mUmInternal.getProfileParentId(nid)
 diff --git a/services/core/java/com/android/server/notification/PrivateSpaceListenerGate.java b/services/core/java/com/android/server/notification/PrivateSpaceListenerGate.java
-index 4549e1d..23fbefe 100644
+index 4549e1d7451b3d8bc80c047e690556c577d12808..23fbefe0d5d25602898f84134a95d0553846077f 100644
 --- a/services/core/java/com/android/server/notification/PrivateSpaceListenerGate.java
 +++ b/services/core/java/com/android/server/notification/PrivateSpaceListenerGate.java
 @@ -29,4 +29,20 @@ final class PrivateSpaceListenerGate {
@@ -51,6 +53,3 @@ index 4549e1d..23fbefe 100644
 +                && !listenerIsSystemUi;
 +    }
  }
--- 
-2.47.3
-

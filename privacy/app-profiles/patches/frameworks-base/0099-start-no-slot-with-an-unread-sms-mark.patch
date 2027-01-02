@@ -1,4 +1,4 @@
-From 547b2b5bbf11ef286232230943165a03ad7907bc Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Mon, 28 Dec 2026 03:16:02 +0100
 Subject: [PATCH] fix: start no slot whose SMS mark cannot be read (AP-REV-47)
@@ -22,12 +22,14 @@ does not answer gives null; both end in closeSlot as not closed.
 States: new slot, slot with SMS on, slot with SMS off, slot of an
 earlier build without a mark; the restriction is written only after a
 certain "not set".
+
+Patch-File: privacy/app-profiles/0099-start-no-slot-with-an-unread-sms-mark
 ---
  .../appprofiles/AppProfilesService.java       | 22 ++++++++++++++++---
  1 file changed, 19 insertions(+), 3 deletions(-)
 
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
-index 24a9cc0..14b6712 100644
+index 761fc48ff492371403771402d440d0e8ffc0500c..f85af901bc15e7876deccb5097f71487ef74d91c 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 @@ -27,6 +27,7 @@ import android.content.pm.PackageManagerInternal;
@@ -54,8 +56,8 @@ index 24a9cc0..14b6712 100644
              return true;
          }
          mContext.getSystemService(UserManager.class).setUserRestriction(
-@@ -314,6 +315,21 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
-         return Settings.Secure.putIntForUser(resolver, SETTING_SMS_DEFAULT_SET, 1, slotUserId);
+@@ -316,6 +317,21 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+         return isSmsDefaultSet(resolver, slotUserId);
      }
  
 +    /**
@@ -76,6 +78,3 @@ index 24a9cc0..14b6712 100644
      private void registerSlotPackageRemovalReceiver() {
          final IntentFilter filter = new IntentFilter(Intent.ACTION_PACKAGE_REMOVED);
          filter.addDataScheme("package");
--- 
-2.47.3
-

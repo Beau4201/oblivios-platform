@@ -1,4 +1,4 @@
-From 5aa6aeb03f859f02931f69cc89b9f65c1f31b9c2 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 20:35:20 +0100
 Subject: [PATCH] fix: write a start of comparison again after history was off
@@ -7,12 +7,14 @@ Subject: [PATCH] fix: write a start of comparison again after history was off
 Consumers: add has one caller, TripwireService.refreshBaseline, which calls forgetStored right after it while history is off, so the new start never reaches the file then. snapshot and HistoryCodec read storedFg and storedBg as before; restore, get, prune and remove do not use them. The other names the check lists for add are other classes' methods.
 Same pattern: forgetStored is the only writer of an empty start.
 Doors: the history file, written by flushHistoryForUserLocked. Kept: the start survives a restart through the history file. Failures: an unreadable file restores nothing, as before.
+
+Patch-File: privacy/tripwire/0036-write-a-start-again-after-history-was-off
 ---
  .../android/server/tripwire/UpdateLog.java    | 19 +++++++++++++++++--
  1 file changed, 17 insertions(+), 2 deletions(-)
 
 diff --git a/services/core/java/com/android/server/tripwire/UpdateLog.java b/services/core/java/com/android/server/tripwire/UpdateLog.java
-index d1e3b90..09f45fa 100644
+index d1e3b9097f310479bcaec714dc64a2ae0304e561..09f45fa9fcfeb11eb8ffcba42cb20e28cdfc4a92 100644
 --- a/services/core/java/com/android/server/tripwire/UpdateLog.java
 +++ b/services/core/java/com/android/server/tripwire/UpdateLog.java
 @@ -92,7 +92,10 @@ public final class UpdateLog {
@@ -54,6 +56,3 @@ index d1e3b90..09f45fa 100644
                  next.persistable, capped(stored)));
      }
  
--- 
-2.47.3
-

@@ -1,10 +1,12 @@
-From 6f0d935bafa9e67d384951bca1a89a996395787f Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 8 Oct 2026 14:44:09 +0200
-Subject: [PATCH 2/2] oblivios: keep the keyboard inside the cutout and
- system-bar insets in landscape
+Subject: [PATCH] oblivios: keep the keyboard inside the cutout and system-bar
+ insets in landscape
 
 The platform lays the input method window out inside the display cutout, so in landscape an empty strip beside the keyboard shows the app instead of the keyboard background. The window is now laid out under the cutout, where the platform pads its content root by the cutout and system-bar insets, so the keys stay where they were. The keyboard background moves from the input view, which is as tall as the screen, to the window background and is drawn from the top of the keyboard down over the whole width. The insets and the touchable region are computed in window coordinates, and the key preview, the popup panels and the gesture trail are placed relative to the content view that holds them. The measurement is recorded in docs/research/keyboard-landscape-inset-investigation.md. ADR-146.
+
+Patch-File: keyboard/restyle/0002-landscape-cutout-and-bar-insets
 ---
  .../keyboard/MainKeyboardView.java            |  5 +-
  .../keyboard/MoreKeysKeyboardView.java        |  3 +-
@@ -12,11 +14,9 @@ The platform lays the input method window out inside the display cutout, so in l
  .../android/inputmethod/latin/LatinIME.java   | 53 ++++++++++++--
  .../latin/utils/WindowContentOrigin.java      | 50 +++++++++++++
  5 files changed, 173 insertions(+), 10 deletions(-)
- create mode 100644 java/src/com/android/inputmethod/latin/KeyboardWindowBackground.java
- create mode 100644 java/src/com/android/inputmethod/latin/utils/WindowContentOrigin.java
 
 diff --git a/java/src/com/android/inputmethod/keyboard/MainKeyboardView.java b/java/src/com/android/inputmethod/keyboard/MainKeyboardView.java
-index fc8744ec6..96bb1e2ae 100644
+index fc8744ec6a752aa8ee6ef9a1e8c00f405346dee7..96bb1e2aef5ca0a51bdf1f9197eea1084d202fcd 100644
 --- a/java/src/com/android/inputmethod/keyboard/MainKeyboardView.java
 +++ b/java/src/com/android/inputmethod/keyboard/MainKeyboardView.java
 @@ -56,6 +56,7 @@ import com.android.inputmethod.latin.RichInputMethodSubtype;
@@ -46,7 +46,7 @@ index fc8744ec6..96bb1e2ae 100644
                  getWidth(), mOriginCoords, mDrawingPreviewPlacerView, isHardwareAccelerated());
      }
 diff --git a/java/src/com/android/inputmethod/keyboard/MoreKeysKeyboardView.java b/java/src/com/android/inputmethod/keyboard/MoreKeysKeyboardView.java
-index 3acc11b59..d247d876d 100644
+index 3acc11b593621a335eb176e04dc8a9c6a75731bb..d247d876d8e9e333bd1272b884309205c1dba9ac 100644
 --- a/java/src/com/android/inputmethod/keyboard/MoreKeysKeyboardView.java
 +++ b/java/src/com/android/inputmethod/keyboard/MoreKeysKeyboardView.java
 @@ -32,6 +32,7 @@ import com.android.inputmethod.keyboard.internal.KeyDrawParams;
@@ -68,7 +68,7 @@ index 3acc11b59..d247d876d 100644
          final int panelX = Math.max(0, Math.min(maxX, x)) + CoordinateUtils.x(mCoordinates);
 diff --git a/java/src/com/android/inputmethod/latin/KeyboardWindowBackground.java b/java/src/com/android/inputmethod/latin/KeyboardWindowBackground.java
 new file mode 100644
-index 000000000..c3aed0938
+index 0000000000000000000000000000000000000000..8758788090e04bbde926baa1a6711b5adb8ec04f
 --- /dev/null
 +++ b/java/src/com/android/inputmethod/latin/KeyboardWindowBackground.java
 @@ -0,0 +1,72 @@
@@ -145,7 +145,7 @@ index 000000000..c3aed0938
 +    }
 +}
 diff --git a/java/src/com/android/inputmethod/latin/LatinIME.java b/java/src/com/android/inputmethod/latin/LatinIME.java
-index 728e4883f..3eb3c2ab7 100644
+index 48b61dea0ec68f3fe785f96eba4a66fcabd6fba5..cd81f90fb7b04eebae9afdb84149d127a3335e4d 100644
 --- a/java/src/com/android/inputmethod/latin/LatinIME.java
 +++ b/java/src/com/android/inputmethod/latin/LatinIME.java
 @@ -32,6 +32,7 @@ import android.content.IntentFilter;
@@ -166,7 +166,7 @@ index 728e4883f..3eb3c2ab7 100644
      private InsetsUpdater mInsetsUpdater;
      private SuggestionStripView mSuggestionStripView;
  
-@@ -870,6 +874,18 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
+@@ -899,6 +903,18 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
      public void setInputView(final View view) {
          super.setInputView(view);
          mInputView = view;
@@ -185,7 +185,7 @@ index 728e4883f..3eb3c2ab7 100644
          mInsetsUpdater = ViewOutlineProviderCompatUtils.setInsetsOutlineProvider(view);
          updateSoftInputWindowLayoutParameters();
          mSuggestionStripView = (SuggestionStripView)view.findViewById(R.id.suggestion_strip_view);
-@@ -1296,8 +1312,13 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
+@@ -1327,8 +1343,13 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
          if (isImeSuppressedByHardwareKeyboard() && !visibleKeyboardView.isShown()) {
              // If there is a hardware keyboard and a visible software keyboard view has been hidden,
              // no visual element will be shown on the screen.
@@ -201,7 +201,7 @@ index 728e4883f..3eb3c2ab7 100644
              mInsetsUpdater.setInsets(outInsets);
              return;
          }
-@@ -1306,17 +1327,26 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
+@@ -1337,17 +1358,26 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
                  ? mSuggestionStripView.getHeight() : 0;
          final int visibleTopY = inputHeight - visibleKeyboardView.getHeight() - suggestionsHeight;
          mSuggestionStripView.setMoreSuggestionsHeight(visibleTopY);
@@ -233,7 +233,7 @@ index 728e4883f..3eb3c2ab7 100644
          mInsetsUpdater.setInsets(outInsets);
      }
  
-@@ -1382,6 +1412,15 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
+@@ -1413,6 +1443,15 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
          // See {@link InputMethodService#setinputView(View)} and
          // {@link SoftInputWindow#updateWidthHeight(WindowManager.LayoutParams)}.
          final Window window = getWindow().getWindow();
@@ -251,7 +251,7 @@ index 728e4883f..3eb3c2ab7 100644
          if (mInputView != null) {
 diff --git a/java/src/com/android/inputmethod/latin/utils/WindowContentOrigin.java b/java/src/com/android/inputmethod/latin/utils/WindowContentOrigin.java
 new file mode 100644
-index 000000000..d4e70c74c
+index 0000000000000000000000000000000000000000..4c820cbbf5480a1798afea07136dcc48db1a6dc5
 --- /dev/null
 +++ b/java/src/com/android/inputmethod/latin/utils/WindowContentOrigin.java
 @@ -0,0 +1,50 @@
@@ -305,6 +305,3 @@ index 000000000..d4e70c74c
 +                CoordinateUtils.y(outCoords) - CoordinateUtils.y(sContentOrigin));
 +    }
 +}
--- 
-2.39.5
-

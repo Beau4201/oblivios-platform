@@ -1,10 +1,11 @@
-From b92138ae569dafc34ede6d8f4800a9c70cc1edcf Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 17 Dec 2026 13:39:08 +0100
 Subject: [PATCH] app-profiles: guard decoy user, drop MANAGE perm, block
  GMS/system, serialize refresh, restrict shortcuts (AP-05, AP-08, AP-12,
  AP-17, AP-26)
 
+Patch-File: privacy/app-profiles/0003-audit-fixes-decoy-perms-gms-refresh-shortcuts
 ---
  AndroidManifest-common.xml                    |  5 +-
  .../launcher3/appprofiles/AppProfiles.kt      | 79 +++++++++++++++----
@@ -12,10 +13,10 @@ Subject: [PATCH] app-profiles: guard decoy user, drop MANAGE perm, block
  3 files changed, 74 insertions(+), 20 deletions(-)
 
 diff --git a/AndroidManifest-common.xml b/AndroidManifest-common.xml
-index 14f764a..ff10764 100644
+index d5d7feda4209ec6ac9477b0905280feb95a37fde..b21f8d90fecf4defd2536218f5aaa168dc1ed245 100644
 --- a/AndroidManifest-common.xml
 +++ b/AndroidManifest-common.xml
-@@ -40,10 +40,9 @@
+@@ -41,10 +41,9 @@
      <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
      <uses-permission android:name="android.permission.READ_DEVICE_CONFIG" />
      <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
@@ -29,7 +30,7 @@ index 14f764a..ff10764 100644
      <!-- for rotating surface by arbitrary degree -->
      <uses-permission android:name="android.permission.ROTATE_SURFACE_FLINGER" />
 diff --git a/src/com/android/launcher3/appprofiles/AppProfiles.kt b/src/com/android/launcher3/appprofiles/AppProfiles.kt
-index a0890ef..76b5fcc 100644
+index a0890efeb68c5cd13d319cb555c798756fb8b044..76b5fcc02f0707ecf1ea3b9932d2d45ded542bd3 100644
 --- a/src/com/android/launcher3/appprofiles/AppProfiles.kt
 +++ b/src/com/android/launcher3/appprofiles/AppProfiles.kt
 @@ -21,6 +21,8 @@ import android.content.BroadcastReceiver
@@ -185,10 +186,10 @@ index a0890ef..76b5fcc 100644
      }
  }
 diff --git a/src/com/android/launcher3/popup/SystemShortcut.java b/src/com/android/launcher3/popup/SystemShortcut.java
-index 193be7c..fc9576b 100644
+index 13d2b56ab30d32c2630117ceb1a59b59c834003b..a67861be1b6a6c3a79efba10a5981af98391d78a 100644
 --- a/src/com/android/launcher3/popup/SystemShortcut.java
 +++ b/src/com/android/launcher3/popup/SystemShortcut.java
-@@ -353,8 +353,8 @@ public abstract class SystemShortcut<T extends ActivityContext> extends ItemInfo
+@@ -394,8 +394,8 @@ public abstract class SystemShortcut<T extends ActivityContext> extends ItemInfo
  
      /**
       * oblivios: the App Profiles actions of the long-press menu (ADR-371, ADR-456). An app of the owner can get a
@@ -199,7 +200,7 @@ index 193be7c..fc9576b 100644
       */
      public static final Factory<ActivityContext> APP_PROFILE_ADD = (context, itemInfo, view) -> {
          final String pkg = itemInfo.getTargetPackage();
-@@ -372,6 +372,9 @@ public abstract class SystemShortcut<T extends ActivityContext> extends ItemInfo
+@@ -413,6 +413,9 @@ public abstract class SystemShortcut<T extends ActivityContext> extends ItemInfo
      };
  
      public static final Factory<ActivityContext> APP_PROFILE_EDIT = (context, itemInfo, view) -> {
@@ -209,7 +210,7 @@ index 193be7c..fc9576b 100644
          final AppProfileInfo profile = AppProfiles.profileOf(
                  context.asContext(), itemInfo.getTargetPackage(), itemInfo.user);
          return profile == null ? null : new AppProfileShortcut<>(R.drawable.ic_app_profile_edit,
-@@ -380,6 +383,9 @@ public abstract class SystemShortcut<T extends ActivityContext> extends ItemInfo
+@@ -421,6 +424,9 @@ public abstract class SystemShortcut<T extends ActivityContext> extends ItemInfo
      };
  
      public static final Factory<ActivityContext> APP_PROFILE_DELETE = (context, itemInfo, view) -> {
@@ -219,5 +220,3 @@ index 193be7c..fc9576b 100644
          final AppProfileInfo profile = AppProfiles.profileOf(
                  context.asContext(), itemInfo.getTargetPackage(), itemInfo.user);
          return profile == null ? null : new AppProfileShortcut<>(R.drawable.ic_app_profile_delete,
--- 
-2.47.3

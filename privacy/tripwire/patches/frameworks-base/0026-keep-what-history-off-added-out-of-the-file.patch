@@ -1,4 +1,4 @@
-From 9bccaf6c6ab6fb5750c44a8cbe9b450fcda0a298 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 05:23:18 +0100
 Subject: [PATCH] tripwire: write the findings of updates made after history
@@ -12,12 +12,14 @@ Consumers: forgetStored is called by TripwireService at the history switch and
 after an update with history off; add by comparePackageOnWorker; snapshot by
 flushHistoryForUserLocked; the Entry constructor by HistoryCodec, unchanged.
 Same pattern: the channel masks already followed this rule.
+
+Patch-File: privacy/tripwire/0026-keep-what-history-off-added-out-of-the-file
 ---
  .../android/server/tripwire/UpdateLog.java    | 20 +++++++++++++++++--
  1 file changed, 18 insertions(+), 2 deletions(-)
 
 diff --git a/services/core/java/com/android/server/tripwire/UpdateLog.java b/services/core/java/com/android/server/tripwire/UpdateLog.java
-index 77e5f80..d1e3b90 100644
+index 77e5f80759b3cc6096e3771b27b67af1700d2d52..d1e3b9097f310479bcaec714dc64a2ae0304e561 100644
 --- a/services/core/java/com/android/server/tripwire/UpdateLog.java
 +++ b/services/core/java/com/android/server/tripwire/UpdateLog.java
 @@ -35,9 +35,20 @@ public final class UpdateLog {
@@ -66,6 +68,3 @@ index 77e5f80..d1e3b90 100644
                              e.storedFg & mask(kept, true), e.storedBg & mask(kept, false), true));
                  }
              });
--- 
-2.47.3
-

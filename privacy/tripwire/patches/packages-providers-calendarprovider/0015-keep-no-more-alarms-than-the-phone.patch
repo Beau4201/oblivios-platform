@@ -1,4 +1,4 @@
-From 963f94df447d2bc6aa1d7464d9e2006a38668c3b Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sat, 26 Dec 2026 20:52:01 +0100
 Subject: [PATCH] tripwire: keep no more alarms for a decoy than the phone
@@ -16,12 +16,14 @@ Kept: up to 500 alarms, until they are due.
 Failures: with 500 alarms waiting no alert is listed until one of them goes off, as on a phone.
 States: more alerts than room in one check, room again after alarms went off.
 Tests: CalendarTwinTest.noMoreAlarmsThanThePhoneKeeps.
+
+Patch-File: privacy/tripwire/0015-keep-no-more-alarms-than-the-phone
 ---
  src/com/android/providers/calendar/TripwireCalendar.java | 6 ++++++
  1 file changed, 6 insertions(+)
 
 diff --git a/src/com/android/providers/calendar/TripwireCalendar.java b/src/com/android/providers/calendar/TripwireCalendar.java
-index dc77e40..6fa2544 100644
+index dc77e406baf262038798a7cd7a07b585bd65ebf2..6fa2544a0ea9fe81cc71f0f349166490dc0beddf 100644
 --- a/src/com/android/providers/calendar/TripwireCalendar.java
 +++ b/src/com/android/providers/calendar/TripwireCalendar.java
 @@ -58,6 +58,8 @@ final class TripwireCalendar extends CalendarProvider2 {
@@ -44,6 +46,3 @@ index dc77e40..6fa2544 100644
                      mAlarms.put(alarmTime, Math.max(alarmTime, mCheckTime + MIN_FUTURITY) - mClock + delay());
                  }
              }
--- 
-2.47.3
-

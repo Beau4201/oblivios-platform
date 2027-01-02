@@ -1,20 +1,22 @@
-From 231ac05f9ef3fb51d44976bfd4263d99a8b5d0d3 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Sun, 1 Nov 2026 20:48:14 +0100
-Subject: [PATCH 15/16] compartments: give the passive location listener the
- minimum interval it needs
+Subject: [PATCH] compartments: give the passive location listener the minimum
+ interval it needs
 
 LocationRequest.Builder.build() throws IllegalStateException for a passive request without an
 explicit minimum update interval, so the listener of the policy service that feeds the activity
 estimator never registered: the log held "passive location listener failed: IllegalStateException"
 every 30 s on lynx 2026110101, and the sensor service never learned that the phone was walking or
 driving. One fix a second is enough for the estimator.
+
+Patch-File: privacy/compartments-profiles/0015-passive-listener-minimum-interval
 ---
  .../server/compartments/CompartmentsPolicyService.java     | 7 +++++--
  1 file changed, 5 insertions(+), 2 deletions(-)
 
 diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
-index 4aa0888..b6c9c05 100644
+index fd209daeaa6448465e63de0f41802c70eb627eeb..c5459cd6c58af60bc1a311cb293eb8342ecf9c29 100644
 --- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 +++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 @@ -87,6 +87,8 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
@@ -39,6 +41,3 @@ index 4aa0888..b6c9c05 100644
          } catch (RuntimeException e) {
              // the location service may not be ready at boot (P20): try again
              Slog.w(TAG, "passive location listener failed: " + e.getClass().getSimpleName());
--- 
-2.56.0
-

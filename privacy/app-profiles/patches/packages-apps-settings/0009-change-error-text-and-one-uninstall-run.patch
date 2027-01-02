@@ -1,10 +1,12 @@
-From 161505feacb72c150a99ee8c32ba25d8f9756ad7 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 17 Dec 2026 15:43:06 +0100
 Subject: [PATCH] app-profiles: change error text, one uninstall run
  (AP-REV-10)
 
 A failed uninstall, delete or save showed the create error. The uninstall waits 15 s per run, so a second tap started a second one.
+
+Patch-File: privacy/app-profiles/0009-change-error-text-and-one-uninstall-run
 ---
  res/values-nl/strings_app_profiles.xml          |  1 +
  res/values/strings_app_profiles.xml             |  1 +
@@ -14,7 +16,7 @@ A failed uninstall, delete or save showed the create error. The uninstall waits 
  5 files changed, 20 insertions(+), 3 deletions(-)
 
 diff --git a/res/values-nl/strings_app_profiles.xml b/res/values-nl/strings_app_profiles.xml
-index 508f79f..77b468c 100644
+index 508f79f645b2e42fc50e48162a91ec6fa3720a5f..77b468ca9a93c3d417e89de9639f54e15e6aa83f 100644
 --- a/res/values-nl/strings_app_profiles.xml
 +++ b/res/values-nl/strings_app_profiles.xml
 @@ -82,6 +82,7 @@
@@ -26,7 +28,7 @@ index 508f79f..77b468c 100644
      <string name="app_profile_error_profiles_full">Maximumaantal profielen bereikt. Verwijder eerst een profiel.</string>
      <string name="app_profile_error_play">Google Play is niet geïnstalleerd.</string>
 diff --git a/res/values/strings_app_profiles.xml b/res/values/strings_app_profiles.xml
-index 226b834..6c97d20 100644
+index 226b834c567327c6c30c620f46a95c517933d295..6c97d20ee62f0e8872a5479882002f06849b671b 100644
 --- a/res/values/strings_app_profiles.xml
 +++ b/res/values/strings_app_profiles.xml
 @@ -96,6 +96,7 @@
@@ -38,10 +40,10 @@ index 226b834..6c97d20 100644
      <string name="app_profile_error_profiles_full">Maximum number of profiles reached. Delete a profile first.</string>
      <string name="app_profile_error_play">Google Play is not installed.</string>
 diff --git a/src/com/android/settings/appprofiles/DeleteAppProfileActivity.java b/src/com/android/settings/appprofiles/DeleteAppProfileActivity.java
-index 27214bb..143140d 100644
+index 91e85833477abac744d3ec2c918672b4fc9202ca..f9ad5a1ab6751cd3db4326c99a3df6c21487152c 100644
 --- a/src/com/android/settings/appprofiles/DeleteAppProfileActivity.java
 +++ b/src/com/android/settings/appprofiles/DeleteAppProfileActivity.java
-@@ -106,7 +106,7 @@ public class DeleteAppProfileActivity extends FragmentActivity {
+@@ -107,7 +107,7 @@ public class DeleteAppProfileActivity extends FragmentActivity {
                      finish();
                  } else {
                      setBusy(false);
@@ -51,7 +53,7 @@ index 27214bb..143140d 100644
              });
          }, "app-profile-delete").start();
 diff --git a/src/com/android/settings/appprofiles/EditAppProfileActivity.java b/src/com/android/settings/appprofiles/EditAppProfileActivity.java
-index f4accfb..1e48850 100644
+index c9a6a5830ec5ebeeb9d2860189b612d658a7f1e9..baf5ba03f238d2495d0a04fabb166bd0bfff74bd 100644
 --- a/src/com/android/settings/appprofiles/EditAppProfileActivity.java
 +++ b/src/com/android/settings/appprofiles/EditAppProfileActivity.java
 @@ -137,7 +137,7 @@ public class EditAppProfileActivity extends FragmentActivity implements ProfileD
@@ -64,7 +66,7 @@ index f4accfb..1e48850 100644
              });
          }, "app-profile-save").start();
 diff --git a/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt b/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt
-index 0170009..75717b0 100644
+index 017000906756461cb1b551585a7bc3247d470542..75717b05daed5c1652eb3973dae5f513d9da62ff 100644
 --- a/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt
 +++ b/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt
 @@ -19,6 +19,7 @@ package com.android.settings.spa.app.appinfo
@@ -117,6 +119,3 @@ index 0170009..75717b0 100644
                  }
              }
          }
--- 
-2.47.3
-

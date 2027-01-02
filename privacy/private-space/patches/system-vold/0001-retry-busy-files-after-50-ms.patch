@@ -1,4 +1,4 @@
-From 8a688689c0a3a33f1a548932b0371fa067b583b4 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 16 Dec 2026 21:46:16 +0100
 Subject: [PATCH] vold: retry busy files after 50 ms
@@ -7,12 +7,14 @@ Processes of a stopped user are killed asynchronously and exit some
 milliseconds after the CE key is removed. Their inodes stay unlocked
 until the next removal try, which came after 3200 ms. Try after 50 ms
 and keep doubling up to the same last wait of 51200 ms (PSP-010).
+
+Patch-File: privacy/private-space/0001-retry-busy-files-after-50-ms
 ---
  KeyUtil.cpp | 5 ++++-
  1 file changed, 4 insertions(+), 1 deletion(-)
 
 diff --git a/KeyUtil.cpp b/KeyUtil.cpp
-index b13e4cd..79fc798 100644
+index b13e4cdfca98262af05d1d9e5525de353090c909..79fc798d1231c44d9c819b5cb941b7f4e62f8c04 100644
 --- a/KeyUtil.cpp
 +++ b/KeyUtil.cpp
 @@ -335,7 +335,10 @@ static void waitForBusyFiles(const struct fscrypt_key_specifier key_spec, const
@@ -27,6 +29,3 @@ index b13e4cd..79fc798 100644
      std::chrono::milliseconds total_wait_time(0);
      while (wait_time <= std::chrono::milliseconds(51200)) {
          total_wait_time += wait_time;
--- 
-2.47.3
-

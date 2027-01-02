@@ -1,20 +1,20 @@
-From be872ecd98e916083364577c868632966ecbb296 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Sun, 11 Oct 2026 15:35:45 +0200
 Subject: [PATCH] sepolicy: add the Data Map service type and the datamap_app
  domain
 
+Patch-File: datamap/0001-service-type-and-app-domain
 ---
  private/datamap_app.te   | 13 +++++++++++++
  private/seapp_contexts   |  1 +
  private/service.te       |  1 +
  private/service_contexts |  1 +
  4 files changed, 16 insertions(+)
- create mode 100644 private/datamap_app.te
 
 diff --git a/private/datamap_app.te b/private/datamap_app.te
 new file mode 100644
-index 0000000..5c9e4ce
+index 0000000000000000000000000000000000000000..5c9e4ce70b5b61a2d20b54c2b01cec25fc111b8a
 --- /dev/null
 +++ b/private/datamap_app.te
 @@ -0,0 +1,13 @@
@@ -32,7 +32,7 @@ index 0000000..5c9e4ce
 +# Only the Data Map app may find the service: no other app domain, privileged apps included.
 +neverallow { appdomain -datamap_app } datamap_service:service_manager find;
 diff --git a/private/seapp_contexts b/private/seapp_contexts
-index 628df87..8d0956f 100644
+index 628df87653053ab81e2e4cf7c883b970835c9015..8d0956f98c9e7af6799f5aa759124a95ba4540ed 100644
 --- a/private/seapp_contexts
 +++ b/private/seapp_contexts
 @@ -197,6 +197,7 @@ user=_app seinfo=media isPrivApp=true name=com.android.providers.media.module:*
@@ -44,7 +44,7 @@ index 628df87..8d0956f 100644
  user=_app minTargetSdkVersion=37 domain=untrusted_app type=app_data_file levelFrom=all
  user=_app minTargetSdkVersion=34 domain=untrusted_app_34 type=app_data_file levelFrom=all
 diff --git a/private/service.te b/private/service.te
-index ea0a3e2..99c4214 100644
+index ea0a3e2f0f92ee1ab9978b5cbabd1dba954a89fa..99c421463f5773a614ccba1ba61dac53a939a220 100644
 --- a/private/service.te
 +++ b/private/service.te
 @@ -19,6 +19,7 @@ type cross_device_trust_service, app_api_service, system_server_service, service
@@ -56,7 +56,7 @@ index ea0a3e2..99c4214 100644
  type fwk_devicestate_service, system_server_service, service_manager_type;
  type gsi_service,                    service_manager_type;
 diff --git a/private/service_contexts b/private/service_contexts
-index b0efb5a..dbcb80e 100644
+index b0efb5abd6198e1e9e3e706231d58d03ca72886e..dbcb80ecf15421645cee8e9d9df8f6ceb4499444 100644
 --- a/private/service_contexts
 +++ b/private/service_contexts
 @@ -296,6 +296,7 @@ cross_device_trust                        u:object_r:cross_device_trust_service:
@@ -67,6 +67,3 @@ index b0efb5a..dbcb80e 100644
  dbinfo                                    u:object_r:dbinfo_service:s0
  device_config                             u:object_r:device_config_service:s0
  device_config_updatable                   u:object_r:device_config_updatable_service:s0
--- 
-2.47.3
-

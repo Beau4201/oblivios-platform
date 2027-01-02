@@ -1,15 +1,16 @@
-From 2be9b0885735460f73206684ad08ac226dfe1a89 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 16 Dec 2026 19:57:31 +0100
 Subject: [PATCH] app-profiles: let asUser reach a user that does not hold the
  app (PRF-012)
 
+Patch-File: privacy/app-profiles/0014-as-user-reaches-a-user-without-the-app
 ---
  .../spaprivileged/framework/common/Contexts.kt        | 11 +++--------
  1 file changed, 3 insertions(+), 8 deletions(-)
 
 diff --git a/packages/SettingsLib/SpaPrivileged/src/com/android/settingslib/spaprivileged/framework/common/Contexts.kt b/packages/SettingsLib/SpaPrivileged/src/com/android/settingslib/spaprivileged/framework/common/Contexts.kt
-index f4df7a2dd..128e3ae33 100644
+index f4df7a2dddc89d5464eec5fd69f69cbb1b20c332..128e3ae33dbc2d060086643181228594bc605546 100644
 --- a/packages/SettingsLib/SpaPrivileged/src/com/android/settingslib/spaprivileged/framework/common/Contexts.kt
 +++ b/packages/SettingsLib/SpaPrivileged/src/com/android/settingslib/spaprivileged/framework/common/Contexts.kt
 @@ -66,12 +66,7 @@ fun Context.asUser(userHandle: UserHandle): Context =
@@ -28,6 +29,3 @@ index f4df7a2dd..128e3ae33 100644
 +        // system services from the result, never the resources of their own package.
 +        createPackageContextAsUser("android", 0, userHandle)
      }
--- 
-2.47.3
-

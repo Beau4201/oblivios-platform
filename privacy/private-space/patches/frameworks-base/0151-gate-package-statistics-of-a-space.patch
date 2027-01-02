@@ -1,4 +1,4 @@
-From b71a18ca86ed1ae9201ad960df40b82f43ddfc2e Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: rebase <rebase@invalid>
 Date: Wed, 30 Dec 2026 21:45:17 +0100
 Subject: [PATCH] fix: gate package statistics that name a Private Space app
@@ -7,6 +7,8 @@ Subject: [PATCH] fix: gate package statistics that name a Private Space app
 Consumers: statsd and the security log; the strict mode call of SaferIntentUtils stays.
 Same pattern: statistics-doors.tsv lists every writer of pm/ with its decision.
 Doors: component state, app store, unsafe intent, one-time permission, app lock, external storage, dexopt, move, apps filter, caller of an uninstall.
+
+Patch-File: privacy/private-space/0151-gate-package-statistics-of-a-space
 ---
  .../server/pm/AppLockPackageHelper.java       |  8 ++++++-
  .../com/android/server/pm/AppsFilterImpl.java |  7 +++++-
@@ -20,7 +22,7 @@ Doors: component state, app store, unsafe intent, one-time permission, app lock,
  9 files changed, 55 insertions(+), 16 deletions(-)
 
 diff --git a/services/core/java/com/android/server/pm/AppLockPackageHelper.java b/services/core/java/com/android/server/pm/AppLockPackageHelper.java
-index 2c4575bcb..04dc607c1 100644
+index 2c4575bcb4a9981c878f8d5490d3994ed240e601..04dc607c1bab3f55c17c8780d62624768d60a741 100644
 --- a/services/core/java/com/android/server/pm/AppLockPackageHelper.java
 +++ b/services/core/java/com/android/server/pm/AppLockPackageHelper.java
 @@ -618,6 +618,10 @@ public final class AppLockPackageHelper {
@@ -46,7 +48,7 @@ index 2c4575bcb..04dc607c1 100644
              }
              final List<String> packages = getAppLockEnabledPackages(snapshot, userId);
 diff --git a/services/core/java/com/android/server/pm/AppsFilterImpl.java b/services/core/java/com/android/server/pm/AppsFilterImpl.java
-index c5abbb864..165a7c4db 100644
+index c5abbb8649295544f3862eadb8e37d37a039b567..165a7c4dbaf9872a3a390a77506f5eef72faea98 100644
 --- a/services/core/java/com/android/server/pm/AppsFilterImpl.java
 +++ b/services/core/java/com/android/server/pm/AppsFilterImpl.java
 @@ -1356,13 +1356,18 @@ public final class AppsFilterImpl extends AppsFilterLocked implements Watchable,
@@ -70,7 +72,7 @@ index c5abbb864..165a7c4db 100644
          }
          FrameworkStatsLog.write(PACKAGE_MANAGER_APPS_FILTER_CACHE_UPDATE_REPORTED,
 diff --git a/services/core/java/com/android/server/pm/BroadcastHelper.java b/services/core/java/com/android/server/pm/BroadcastHelper.java
-index cb065cdfd..b75226515 100644
+index cb065cdfda280a4b29f8af38ec2b5ca3e4746565..b752265150278d907fece42e6616378a7d8b06dd 100644
 --- a/services/core/java/com/android/server/pm/BroadcastHelper.java
 +++ b/services/core/java/com/android/server/pm/BroadcastHelper.java
 @@ -741,7 +741,9 @@ public final class BroadcastHelper {
@@ -85,7 +87,7 @@ index cb065cdfd..b75226515 100644
                                  FrameworkStatsLog.APP_INSTALL_ON_EXTERNAL_STORAGE_REPORTED,
                                  packageExternalStorageType, packageName);
 diff --git a/services/core/java/com/android/server/pm/DexOptHelper.java b/services/core/java/com/android/server/pm/DexOptHelper.java
-index fa362dacd..2fa642aa4 100644
+index fa362dacde256612b2f06b77f54375112a484e45..2fa642aa46bb6b9c9ab0148cd037f640534b6288 100644
 --- a/services/core/java/com/android/server/pm/DexOptHelper.java
 +++ b/services/core/java/com/android/server/pm/DexOptHelper.java
 @@ -44,6 +44,7 @@ import android.os.ServiceManager;
@@ -108,7 +110,7 @@ index fa362dacd..2fa642aa4 100644
                          long pkgSizeBeforeBytes = 0;
                          for (DexoptResult.DexContainerFileDexoptResult dexRes :
 diff --git a/services/core/java/com/android/server/pm/MovePackageHelper.java b/services/core/java/com/android/server/pm/MovePackageHelper.java
-index f86a44f2e..ef4a92197 100644
+index f86a44f2e449e0e515d542c00c0e645db0964402..ef4a9219747b5dd8b3d5f14001446fa8b77782e2 100644
 --- a/services/core/java/com/android/server/pm/MovePackageHelper.java
 +++ b/services/core/java/com/android/server/pm/MovePackageHelper.java
 @@ -329,6 +329,10 @@ public final class MovePackageHelper {
@@ -123,7 +125,7 @@ index f86a44f2e..ef4a92197 100644
          final AndroidPackage pkg = snapshot.getPackage(packageName);
          if (pkg == null) {
 diff --git a/services/core/java/com/android/server/pm/PackageMetrics.java b/services/core/java/com/android/server/pm/PackageMetrics.java
-index c67b0afc4..9e0c63391 100644
+index c67b0afc4a2a6adf75ea9df715954fea28b004e5..9e0c63391e115f2441a53b4551879811a3cfeca5 100644
 --- a/services/core/java/com/android/server/pm/PackageMetrics.java
 +++ b/services/core/java/com/android/server/pm/PackageMetrics.java
 @@ -553,8 +553,10 @@ public final class PackageMetrics {
@@ -152,7 +154,7 @@ index c67b0afc4..9e0c63391 100644
                      componentStateMetrics.mComponentOldState,
                      componentStateMetrics.mComponentNewState,
 diff --git a/services/core/java/com/android/server/pm/RegisteredAppStoreController.java b/services/core/java/com/android/server/pm/RegisteredAppStoreController.java
-index e73e4da02..1527870ca 100644
+index e73e4da02307976a201d777cfa90ecd29d5d7fbe..1527870ca32a9831528d511358f9d1ffb069aa57 100644
 --- a/services/core/java/com/android/server/pm/RegisteredAppStoreController.java
 +++ b/services/core/java/com/android/server/pm/RegisteredAppStoreController.java
 @@ -180,6 +180,10 @@ public class RegisteredAppStoreController {
@@ -167,7 +169,7 @@ index e73e4da02..1527870ca 100644
          final boolean isGainedStatus = isGain;
          final boolean hasInstallOp = hasRequestInstallPackagesOp(snapshot, packageName, userId);
 diff --git a/services/core/java/com/android/server/pm/SaferIntentUtils.java b/services/core/java/com/android/server/pm/SaferIntentUtils.java
-index b1872fa83..3cde24fe7 100644
+index b1872fa836e442469975fa6b744b3c708c002803..3cde24fe72b3d331a920d1336043936f035e59cf 100644
 --- a/services/core/java/com/android/server/pm/SaferIntentUtils.java
 +++ b/services/core/java/com/android/server/pm/SaferIntentUtils.java
 @@ -134,16 +134,19 @@ public class SaferIntentUtils {
@@ -201,7 +203,7 @@ index b1872fa83..3cde24fe7 100644
                  .triggerUnsafeIntentStrictMode(callingPid, event, intent);
      }
 diff --git a/services/core/java/com/android/server/pm/permission/OneTimePermissionUserManager.java b/services/core/java/com/android/server/pm/permission/OneTimePermissionUserManager.java
-index d726ed8a4..dbb4f5793 100644
+index d726ed8a4d3c0e8e1749b41524a690dcb6fd64ff..dbb4f5793dcdbf214474562eeae988e4f81c6aaf 100644
 --- a/services/core/java/com/android/server/pm/permission/OneTimePermissionUserManager.java
 +++ b/services/core/java/com/android/server/pm/permission/OneTimePermissionUserManager.java
 @@ -50,6 +50,7 @@ import com.android.internal.util.FrameworkStatsLog;
@@ -223,6 +225,3 @@ index d726ed8a4..dbb4f5793 100644
          long durationMillis = SystemClock.elapsedRealtime() - listener.mSessionStartMillis;
          FrameworkStatsLog.write(FrameworkStatsLog.PERMISSION_ONE_TIME_SESSION_EVENT_REPORTED,
                  listener.mUid, listener.mPermissions.toArray(new String[0]), durationMillis);
--- 
-2.47.3
-

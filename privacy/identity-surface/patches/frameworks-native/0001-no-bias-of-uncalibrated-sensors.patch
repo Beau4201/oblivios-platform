@@ -1,4 +1,4 @@
-From 3f2f317440ff9ba58980a470ca119eaf8287c9a7 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Wed, 14 Oct 2026 16:28:33 +0200
 Subject: [PATCH] sensorservice: do not deliver the bias of uncalibrated
@@ -9,15 +9,16 @@ that reports a bias estimate, stable per device. An app that reads it without
 any permission can recognise the device. For every app uid the bias is folded
 into the readings (calibrated = uncalibrated - bias) and reported as zero.
 Native daemons and platform uids keep the unchanged event.
+
+Patch-File: privacy/identity-surface/0001-no-bias-of-uncalibrated-sensors
 ---
  services/sensorservice/SensorBiasFold.h       | 60 +++++++++++++++++++
  .../sensorservice/SensorEventConnection.cpp   | 25 +++++++-
  2 files changed, 82 insertions(+), 3 deletions(-)
- create mode 100644 services/sensorservice/SensorBiasFold.h
 
 diff --git a/services/sensorservice/SensorBiasFold.h b/services/sensorservice/SensorBiasFold.h
 new file mode 100644
-index 0000000..b0474df
+index 0000000000000000000000000000000000000000..03af4891f150ab7e72769c43ac2f7bda744deb21
 --- /dev/null
 +++ b/services/sensorservice/SensorBiasFold.h
 @@ -0,0 +1,60 @@
@@ -82,7 +83,7 @@ index 0000000..b0474df
 +
 +#endif  // ANDROID_SENSOR_BIAS_FOLD_H
 diff --git a/services/sensorservice/SensorEventConnection.cpp b/services/sensorservice/SensorEventConnection.cpp
-index 05790a0..451ac60 100644
+index 05790a04e8f6da4d7344a5a6a354bf0f42cd1f6a..6a398c3b5a763d464805cb13011a1f77e3424d12 100644
 --- a/services/sensorservice/SensorEventConnection.cpp
 +++ b/services/sensorservice/SensorEventConnection.cpp
 @@ -14,6 +14,8 @@
@@ -145,6 +146,3 @@ index 05790a0..451ac60 100644
          } else {
              sanitizedBuffer.reset(new sensors_event_t[numEvents]);
              scratch = sanitizedBuffer.get();
--- 
-2.56.0
-

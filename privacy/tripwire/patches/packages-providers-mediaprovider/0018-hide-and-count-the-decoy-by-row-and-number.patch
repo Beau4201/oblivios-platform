@@ -1,4 +1,4 @@
-From ebe0d1dceeca6924ba9585a4f5cc2d12b27689d5 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 22:12:16 +0100
 Subject: [PATCH] tripwire: hide and count the decoy photo by row and file
@@ -31,51 +31,54 @@ threads; it means nothing while there is no path.
 Failures: a file that cannot be examined is not counted as the picture, and the
 path comparison still counts it at its known path.
 Tests: none, no host harness for MediaProvider code.
+
+Patch-File: privacy/tripwire/0018-hide-and-count-the-decoy-by-row-and-number
 ---
- .../providers/media/MediaProvider.java        | 22 ++++-
+ .../providers/media/MediaProvider.java        | 23 ++++-
  .../android/providers/media/TripwireBait.java | 95 ++++++++++++++++---
  .../photopicker/data/ExternalDbFacade.java    |  2 +
- 3 files changed, 104 insertions(+), 15 deletions(-)
+ 3 files changed, 105 insertions(+), 15 deletions(-)
 
 diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
-index 921dbae..562a84d 100644
+index b49f3d8463d3176938d1a2e311fa6fdaa693bfc0..196b88009cb2ea80cc8c4787a7770e09f1e16afc 100644
 --- a/src/com/android/providers/media/MediaProvider.java
 +++ b/src/com/android/providers/media/MediaProvider.java
-@@ -1153,6 +1153,10 @@ public class MediaProvider extends ContentProvider {
+@@ -1158,6 +1158,11 @@ public class MediaProvider extends ContentProvider {
              }
  
              handleInsertedRowForFuse(helper, insertedRow);
 +            // ObliviOS (ADR-520): a new row may be the decoy photo under another name
 +            if (mTripwireBait != null && VOLUME_EXTERNAL_PRIMARY.equals(insertedRow.getVolumeName())) {
-+                mTripwireBait.rowInserted(insertedRow.getPath());
++                // after the commit: a transaction changes the database before the file is at its new name
++                helper.postBackground(() -> mTripwireBait.rowInserted(insertedRow.getPath()));
 +            }
              acceptWithExpansion(helper::notifyInsert, insertedRow.getVolumeName(),
                      insertedRow.getId(), insertedRow.getMediaType(), insertedRow.isDownload());
  
-@@ -1199,6 +1203,10 @@ public class MediaProvider extends ContentProvider {
+@@ -1204,6 +1209,10 @@ public class MediaProvider extends ContentProvider {
              handleUpdatedRowForFuse(helper, oldRow, newRow);
              handleOwnerPackageNameChange(oldRow.getPath(), oldRow.getOwnerPackageName(),
                      newRow.getOwnerPackageName());
 +            // ObliviOS (ADR-520): a rename or a move of the decoy photo is followed
 +            if (mTripwireBait != null && VOLUME_EXTERNAL_PRIMARY.equals(oldRow.getVolumeName())) {
-+                mTripwireBait.rowChanged(oldRow.getId());
++                helper.postBackground(() -> mTripwireBait.rowChanged(oldRow.getId()));
 +            }
              acceptWithExpansion(helper::notifyUpdate, oldRow.getVolumeName(), oldRow.getId(),
                      oldRow.getMediaType(), isDownload);
  
-@@ -1271,6 +1279,10 @@ public class MediaProvider extends ContentProvider {
+@@ -1276,6 +1285,10 @@ public class MediaProvider extends ContentProvider {
  
              handleDeletedRowForFuse(deletedRow.getPath(), deletedRow.getOwnerPackageName(),
                      deletedRow.getId());
 +            // ObliviOS (ADR-520): the row also goes when a move is found by a scan
 +            if (mTripwireBait != null && VOLUME_EXTERNAL_PRIMARY.equals(deletedRow.getVolumeName())) {
-+                mTripwireBait.rowChanged(deletedRow.getId());
++                helper.postBackground(() -> mTripwireBait.rowChanged(deletedRow.getId()));
 +            }
              // Only add entry to the deleted_files table if it's not a folder
              // and the volume is currently attached.
              Optional<Long> generation = Optional.empty();
-@@ -7377,8 +7389,16 @@ public class MediaProvider extends ContentProvider {
-                 case IMAGES_MEDIA_ID:
+@@ -7451,8 +7464,16 @@ public class MediaProvider extends ContentProvider {
+                 case AUDIO_MEDIA_ID:
                  case FILES:
                  case FILES_ID:
 +                // a moved photo may lie in Download/
@@ -91,7 +94,7 @@ index 921dbae..562a84d 100644
                      }
                      break;
                  default:
-@@ -8206,7 +8226,7 @@ public class MediaProvider extends ContentProvider {
+@@ -8280,7 +8301,7 @@ public class MediaProvider extends ContentProvider {
                      return null;
                  }
                  final Bundle result = new Bundle();
@@ -101,7 +104,7 @@ index 921dbae..562a84d 100644
              }
              case MediaStore.RESOLVE_PLAYLIST_MEMBERS_CALL: {
 diff --git a/src/com/android/providers/media/TripwireBait.java b/src/com/android/providers/media/TripwireBait.java
-index 9993d58..7c9a53b 100644
+index cede010d3b2d740e27993e67e4aedf587316f22e..8534cb3e2f47e01ad5d284e074209568e90517cd 100644
 --- a/src/com/android/providers/media/TripwireBait.java
 +++ b/src/com/android/providers/media/TripwireBait.java
 @@ -31,6 +31,7 @@ import android.graphics.Paint;
@@ -112,7 +115,7 @@ index 9993d58..7c9a53b 100644
  import android.os.Environment;
  import android.os.Process;
  import android.os.SystemClock;
-@@ -90,6 +91,8 @@ public final class TripwireBait {
+@@ -85,6 +86,8 @@ public final class TripwireBait {
      static final String EXTRA_REMOVE = "remove";
      static final String EXTRA_HIDDEN = "hidden";
      static final String EXTRA_PATH = "path";
@@ -121,7 +124,7 @@ index 9993d58..7c9a53b 100644
  
      private static final String ACTION = "org.oblivios.action.TRIPWIRE_STORAGE_BAIT";
      private static final String EXTRA_UID = "org.oblivios.extra.TARGET_UID";
-@@ -106,6 +109,7 @@ public final class TripwireBait {
+@@ -101,6 +104,7 @@ public final class TripwireBait {
      private static final ThreadLocal<Boolean> sPlatformView = new ThreadLocal<>();
      @Nullable
      private static volatile String sPath;
@@ -129,7 +132,7 @@ index 9993d58..7c9a53b 100644
  
      private final Context mContext;
      private final Function<File, Uri> mScan;
-@@ -116,7 +120,6 @@ public final class TripwireBait {
+@@ -111,7 +115,6 @@ public final class TripwireBait {
      private final AtomicLong mWords = new AtomicLong();
      private final LongFunction<String> mRowPath;
      private final DecoyFile.Disk mDisk = new DeviceDisk();
@@ -137,7 +140,7 @@ index 9993d58..7c9a53b 100644
      @Nullable
      private volatile DecoyFile.Identity mIdentity;
      private volatile Set<String> mHidden;
-@@ -129,7 +132,7 @@ public final class TripwireBait {
+@@ -124,7 +127,7 @@ public final class TripwireBait {
          mPrefs = context.createDeviceProtectedStorageContext()
                  .getSharedPreferences(PREFS, Context.MODE_PRIVATE);
          sPath = mPrefs.getString(KEY_PATH, null);
@@ -146,7 +149,7 @@ index 9993d58..7c9a53b 100644
          mIdentity = storedIdentity();
          mHidden = new ArraySet<>(mPrefs.getStringSet(KEY_HIDDEN, Set.of()));
      }
-@@ -140,6 +143,11 @@ public final class TripwireBait {
+@@ -135,6 +138,11 @@ public final class TripwireBait {
          return sPath;
      }
  
@@ -158,7 +161,7 @@ index 9993d58..7c9a53b 100644
      /** While it is open, the queries of this thread are those of a platform screen, which never shows the picture. */
      static AutoScope platformView() {
          Boolean before = sPlatformView.get();
-@@ -263,6 +271,11 @@ public final class TripwireBait {
+@@ -258,6 +266,11 @@ public final class TripwireBait {
                  return true;
              }
              if (found == null) {
@@ -170,7 +173,7 @@ index 9993d58..7c9a53b 100644
                  plant();
                  return true;
              }
-@@ -275,7 +288,7 @@ public final class TripwireBait {
+@@ -270,7 +283,7 @@ public final class TripwireBait {
              if (mIdentity == null) {
                  record(new File(current));
              }
@@ -179,7 +182,7 @@ index 9993d58..7c9a53b 100644
                  scan(new File(current));
              }
          }
-@@ -308,7 +321,7 @@ public final class TripwireBait {
+@@ -303,7 +316,7 @@ public final class TripwireBait {
          if (hint != null) {
              hints.add(hint);
          }
@@ -188,7 +191,7 @@ index 9993d58..7c9a53b 100644
          if (row != null) {
              hints.add(row);
          }
-@@ -317,13 +330,16 @@ public final class TripwireBait {
+@@ -312,13 +325,16 @@ public final class TripwireBait {
  
      /** The photo is at another path than the stored one: that path is the decoy now, and gets its row. */
      private void moveTo(String found) {
@@ -207,7 +210,7 @@ index 9993d58..7c9a53b 100644
      }
  
      /** What is kept of the written file, so that it is found again under another name. */
-@@ -422,8 +438,8 @@ public final class TripwireBait {
+@@ -391,8 +407,8 @@ public final class TripwireBait {
      /** The picture gets its row, and the id of that row is kept. */
      private void scan(File file) {
          Uri uri = mScan.apply(file);
@@ -218,7 +221,7 @@ index 9993d58..7c9a53b 100644
      }
  
      /**
-@@ -456,7 +472,7 @@ public final class TripwireBait {
+@@ -425,7 +441,7 @@ public final class TripwireBait {
              mScan.apply(new File(stored));
          }
          sPath = null;
@@ -227,7 +230,7 @@ index 9993d58..7c9a53b 100644
          mIdentity = null;
          return mPrefs.edit().remove(KEY_PATH).remove(KEY_ID).remove(KEY_NUMBER).remove(KEY_SIZE).remove(KEY_SHA256)
                  .commit();
-@@ -477,7 +493,7 @@ public final class TripwireBait {
+@@ -446,7 +462,7 @@ public final class TripwireBait {
          // Known as the decoy before it exists, so that no hidden caller sees it in between. It is on disk before the file
          // is: a picture that this process cannot name after it dies would stay in the gallery as one of the owner's.
          sPath = file.getAbsolutePath();
@@ -236,7 +239,7 @@ index 9993d58..7c9a53b 100644
          mIdentity = null;
          if (!mPrefs.edit().putString(KEY_PATH, sPath).remove(KEY_ID)
                  .remove(KEY_NUMBER).remove(KEY_SIZE).remove(KEY_SHA256).commit()) {
-@@ -517,13 +533,64 @@ public final class TripwireBait {
+@@ -486,13 +502,64 @@ public final class TripwireBait {
          }
      }
  
@@ -303,7 +306,7 @@ index 9993d58..7c9a53b 100644
          }
      }
  
-@@ -532,10 +599,10 @@ public final class TripwireBait {
+@@ -501,10 +568,10 @@ public final class TripwireBait {
          if (sPath == null) {
              return;
          }
@@ -317,7 +320,7 @@ index 9993d58..7c9a53b 100644
          }
      }
 diff --git a/src/com/android/providers/media/photopicker/data/ExternalDbFacade.java b/src/com/android/providers/media/photopicker/data/ExternalDbFacade.java
-index ce8933b..e48c27e 100644
+index ce8933bab96f7fa1b9d4e4afdcedfa4aa8d1e26b..e48c27ec0b544431168026765d28b6b670a681c5 100644
 --- a/src/com/android/providers/media/photopicker/data/ExternalDbFacade.java
 +++ b/src/com/android/providers/media/photopicker/data/ExternalDbFacade.java
 @@ -848,6 +848,8 @@ public class ExternalDbFacade {
@@ -329,6 +332,3 @@ index ce8933b..e48c27e 100644
          }
      }
  
--- 
-2.47.3
-

@@ -1,10 +1,12 @@
-From 0904a5f97a389a4769d711fbcab253774888e9db Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Fri, 30 Oct 2026 17:39:39 +0100
 Subject: [PATCH] sensorservice: tell the invented streams what the phone is
  doing
 
 The sensor file may carry a line with the activity of the phone (still, walking or driving), which the system server derives from the speed of the real location fixes. The service passes it to the invented streams of an app in place of a fixed still phone (ADR-208).
+
+Patch-File: privacy/compartments-profiles/0004-invented-streams-know-phone-activity
 ---
  .../sensorservice/SensorEventConnection.cpp   |  5 ++--
  services/sensorservice/SensorModes.h          | 28 ++++++++++++++++---
@@ -12,7 +14,7 @@ The sensor file may carry a line with the activity of the phone (still, walking 
  3 files changed, 27 insertions(+), 7 deletions(-)
 
 diff --git a/services/sensorservice/SensorEventConnection.cpp b/services/sensorservice/SensorEventConnection.cpp
-index ae91795..d180ca5 100644
+index 646550a69e82a39efd8f45d077c121f33c09e89a..ea2e6803e9b48656a2e4102882c063e68a53280a 100644
 --- a/services/sensorservice/SensorEventConnection.cpp
 +++ b/services/sensorservice/SensorEventConnection.cpp
 @@ -336,6 +336,7 @@ status_t SensorService::SensorEventConnection::sendEvents(
@@ -42,7 +44,7 @@ index ae91795..d180ca5 100644
                  scratch = const_cast<sensors_event_t *>(buffer);
                  count = numEvents;
 diff --git a/services/sensorservice/SensorModes.h b/services/sensorservice/SensorModes.h
-index 9c0fb1d..0a87b27 100644
+index 7f095abcbad24b2911938f8ae040c752703449ea..79f1468cc8c2bf8108353f65419704e4aee28bcf 100644
 --- a/services/sensorservice/SensorModes.h
 +++ b/services/sensorservice/SensorModes.h
 @@ -7,8 +7,8 @@
@@ -130,7 +132,7 @@ index 9c0fb1d..0a87b27 100644
  };
  
 diff --git a/services/sensorservice/SubstituteStream.h b/services/sensorservice/SubstituteStream.h
-index 8ec37cb..4a50db6 100644
+index 38682eaf25841373b5b1b713f23f51123af3e3c1..ca7e88fd4921e7beec63856cfc8f7a3f1c174e98 100644
 --- a/services/sensorservice/SubstituteStream.h
 +++ b/services/sensorservice/SubstituteStream.h
 @@ -20,7 +20,6 @@ namespace android {
@@ -141,6 +143,3 @@ index 8ec37cb..4a50db6 100644
  
  namespace substitute_detail {
  
--- 
-2.56.0
-

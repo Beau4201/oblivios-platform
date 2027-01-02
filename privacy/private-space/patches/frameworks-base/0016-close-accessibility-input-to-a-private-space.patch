@@ -1,8 +1,9 @@
-From 19021e737eee6412f72a168c80876ca1c678990a Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: oblivios <dev@invalid>
 Date: Thu, 17 Dec 2026 04:45:21 +0100
-Subject: [PATCH 16/17] close accessibility input to a private space
+Subject: [PATCH] close accessibility input to a private space
 
+Patch-File: privacy/private-space/0016-close-accessibility-input-to-a-private-space
 ---
  ...bstractAccessibilityServiceConnection.java |  5 ++
  .../AccessibilityInputFilter.java             | 10 ++++
@@ -15,10 +16,9 @@ Subject: [PATCH 16/17] close accessibility input to a private space
  .../server/wm/WindowManagerInternal.java      |  7 +++
  .../server/wm/WindowManagerService.java       | 24 ++++++---
  10 files changed, 186 insertions(+), 16 deletions(-)
- create mode 100644 services/accessibility/java/com/android/server/accessibility/PrivateSpaceMotionGate.java
 
 diff --git a/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java b/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
-index 0e3ae28e4..fa5ec23e7 100644
+index 0e3ae28e4b687dcd99767722bf4a393be9109d35..fa5ec23e7fd4bafce44cab116253b2b995a77770 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
 @@ -1066,6 +1066,11 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
@@ -34,7 +34,7 @@ index 0e3ae28e4..fa5ec23e7 100644
          } finally {
              Binder.restoreCallingIdentity(identity);
 diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilityInputFilter.java b/services/accessibility/java/com/android/server/accessibility/AccessibilityInputFilter.java
-index 9f1f8b8a2..dbbb76138 100644
+index 9f1f8b8a29d4f7140668c230b674b61f2e4d3dd6..dbbb76138816dfb2e8924e65336cc2c93de702b4 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AccessibilityInputFilter.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AccessibilityInputFilter.java
 @@ -855,6 +855,9 @@ public class AccessibilityInputFilter extends InputFilter implements EventStream
@@ -62,7 +62,7 @@ index 9f1f8b8a2..dbbb76138 100644
              final MagnificationGestureHandler magnificationGestureHandler =
                      createMagnificationGestureHandler(displayId, displayContext);
 diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java b/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
-index b47d736a1..5dd70f688 100644
+index b47d736a16f4d31debfa41da32fac62331cac472..5dd70f6881fbbd34e7deb0cad0f778b804d87625 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
 @@ -2700,16 +2700,37 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
@@ -104,7 +104,7 @@ index b47d736a1..5dd70f688 100644
       * Called by the MagnificationController when the state of display
       * magnification changes.
 diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilityServiceConnection.java b/services/accessibility/java/com/android/server/accessibility/AccessibilityServiceConnection.java
-index d33223b7f..a3d70627e 100644
+index d33223b7f0384168f510b722063e842f33e00685..a3d70627e6306bc6fc88f744d81664119a8ee003 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AccessibilityServiceConnection.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AccessibilityServiceConnection.java
 @@ -712,6 +712,15 @@ class AccessibilityServiceConnection extends AbstractAccessibilityServiceConnect
@@ -133,7 +133,7 @@ index d33223b7f..a3d70627e 100644
                          motionEventInjector.injectEvents(
                                  gestureSteps.getList(), mClient, sequence, displayId,
 diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilitySystemSupport.java b/services/accessibility/java/com/android/server/accessibility/AccessibilitySystemSupport.java
-index bb30adc59..c57904067 100644
+index bb30adc59a4efd77a12ab27e4f1002e6da264e0f..c579040674ca1ada3c99d503e41ac8a68ce429bb 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AccessibilitySystemSupport.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AccessibilitySystemSupport.java
 @@ -55,6 +55,12 @@ public interface AccessibilitySystemSupport {
@@ -150,7 +150,7 @@ index bb30adc59..c57904067 100644
       * @return The current dispatcher for fingerprint gestures, if one exists
       */
 diff --git a/services/accessibility/java/com/android/server/accessibility/KeyEventDispatcher.java b/services/accessibility/java/com/android/server/accessibility/KeyEventDispatcher.java
-index 49adef2bb..9cd85fb98 100644
+index 49adef2bbfae2c451b4e309b5cd9708ba6b0d2fe..9cd85fb98599de418b607ad9ed02e3475425abd4 100644
 --- a/services/accessibility/java/com/android/server/accessibility/KeyEventDispatcher.java
 +++ b/services/accessibility/java/com/android/server/accessibility/KeyEventDispatcher.java
 @@ -153,6 +153,27 @@ public class KeyEventDispatcher implements Handler.Callback {
@@ -198,7 +198,7 @@ index 49adef2bb..9cd85fb98 100644
              pendingEvent.event.recycle();
          }
 diff --git a/services/accessibility/java/com/android/server/accessibility/PrivateSpaceA11yGate.java b/services/accessibility/java/com/android/server/accessibility/PrivateSpaceA11yGate.java
-index 9a81fa0ae..f142e3f47 100644
+index 9a81fa0ae8457f27aa2c3a6b25b432edbb05794a..f142e3f47f9a599ab90c737213181703c8154f42 100644
 --- a/services/accessibility/java/com/android/server/accessibility/PrivateSpaceA11yGate.java
 +++ b/services/accessibility/java/com/android/server/accessibility/PrivateSpaceA11yGate.java
 @@ -5,6 +5,8 @@
@@ -254,7 +254,7 @@ index 9a81fa0ae..f142e3f47 100644
  }
 diff --git a/services/accessibility/java/com/android/server/accessibility/PrivateSpaceMotionGate.java b/services/accessibility/java/com/android/server/accessibility/PrivateSpaceMotionGate.java
 new file mode 100644
-index 000000000..89b1b4fe2
+index 0000000000000000000000000000000000000000..89b1b4fe26cd56e6f1fd0225acb828886e9417dd
 --- /dev/null
 +++ b/services/accessibility/java/com/android/server/accessibility/PrivateSpaceMotionGate.java
 @@ -0,0 +1,49 @@
@@ -308,7 +308,7 @@ index 000000000..89b1b4fe2
 +    }
 +}
 diff --git a/services/core/java/com/android/server/wm/WindowManagerInternal.java b/services/core/java/com/android/server/wm/WindowManagerInternal.java
-index 4b52d9e63..0567e43ee 100644
+index 4b52d9e630ce305d88069576fa179513707cbf82..0567e43ee0daec4d03c2527e01c1a0dac309bd8d 100644
 --- a/services/core/java/com/android/server/wm/WindowManagerInternal.java
 +++ b/services/core/java/com/android/server/wm/WindowManagerInternal.java
 @@ -1219,6 +1219,13 @@ public abstract class WindowManagerInternal {
@@ -326,7 +326,7 @@ index 4b52d9e63..0567e43ee 100644
       * Device has a software navigation bar (separate from the status bar) on specific display.
       *
 diff --git a/services/core/java/com/android/server/wm/WindowManagerService.java b/services/core/java/com/android/server/wm/WindowManagerService.java
-index 38d75828c..355e8998c 100644
+index 38d75828cc813570eea1b36a00732bf1add490f0..355e8998c7bc1641c4415680f1cb9ece1e964b5f 100644
 --- a/services/core/java/com/android/server/wm/WindowManagerService.java
 +++ b/services/core/java/com/android/server/wm/WindowManagerService.java
 @@ -9866,13 +9866,7 @@ public class WindowManagerService extends IWindowManager.Stub
@@ -367,6 +367,3 @@ index 38d75828c..355e8998c 100644
          @Override
          public boolean hasNavigationBar(int displayId) {
              return WindowManagerService.this.hasNavigationBar(displayId);
--- 
-2.47.3
-

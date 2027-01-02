@@ -1,4 +1,4 @@
-From 8a886b31933dc09934c0acba711bb1ff346ea9fd Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: oblivios <dev@oblivios.invalid>
 Date: Mon, 30 Nov 2026 22:03:36 +0100
 Subject: [PATCH] compartments: hemisphere lines, per-MCC MNC width, and 75 km
@@ -8,6 +8,8 @@ Emits persona hemisphere lines (h <uid> S) in sensor_modes after applyPersona
 updates mPersona (M3), pads 3-digit MNCs per AOSP MccTable in CellSubset (M4),
 and raises the small-country automatic place distance floor to 75 km with
 farthest-only fallback (M5).
+
+Patch-File: privacy/compartments-profiles/0038-hemisphere-mnc-width-place-floor
 ---
  .../server/compartments/CellSubset.java       | 39 ++++++++++++++++++-
  .../CompartmentsPolicyService.java            | 12 +++---
@@ -16,7 +18,7 @@ farthest-only fallback (M5).
  4 files changed, 89 insertions(+), 23 deletions(-)
 
 diff --git a/services/core/java/com/android/server/compartments/CellSubset.java b/services/core/java/com/android/server/compartments/CellSubset.java
-index 6b4af7a..9e2107a 100644
+index 6b4af7a80a7bea65013aca20c7b8cef261cc0ef9..9e2107a51e83b06acd722c5f023575861d3f43b9 100644
 --- a/services/core/java/com/android/server/compartments/CellSubset.java
 +++ b/services/core/java/com/android/server/compartments/CellSubset.java
 @@ -26,6 +26,39 @@ final class CellSubset {
@@ -80,7 +82,7 @@ index 6b4af7a..9e2107a 100644
          }
          return new CellSubset(out);
 diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
-index 10dfab3..4436c31 100644
+index 10dfab3b7455be529bd76e2e238eb93b5b0991e0..4436c31813052206b0b8a55637464ed4d1827f58 100644
 --- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 +++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 @@ -524,23 +524,23 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
@@ -114,7 +116,7 @@ index 10dfab3..4436c31 100644
      }
  
 diff --git a/services/core/java/com/android/server/compartments/MirrorPlan.java b/services/core/java/com/android/server/compartments/MirrorPlan.java
-index 8ca4f21..bf7031d 100644
+index 8ca4f21628940fd68fc2bfd7684ccebbf59eb90e..bf7031d1bdf2c11786f5f40f0ba66d279774d43b 100644
 --- a/services/core/java/com/android/server/compartments/MirrorPlan.java
 +++ b/services/core/java/com/android/server/compartments/MirrorPlan.java
 @@ -157,6 +157,15 @@ final class MirrorPlan {
@@ -166,7 +168,7 @@ index 8ca4f21..bf7031d 100644
      }
  
 diff --git a/services/core/java/com/android/server/compartments/Places.java b/services/core/java/com/android/server/compartments/Places.java
-index fb4d0fa..19ab96b 100644
+index fb4d0fa03c2be571e0961557902e1151506de522..19ab96ba130066b99c4d560f5e6aa03446019094 100644
 --- a/services/core/java/com/android/server/compartments/Places.java
 +++ b/services/core/java/com/android/server/compartments/Places.java
 @@ -22,6 +22,8 @@ import java.util.Set;
@@ -226,5 +228,3 @@ index fb4d0fa..19ab96b 100644
                  }
              }
          }
--- 
-2.47.3

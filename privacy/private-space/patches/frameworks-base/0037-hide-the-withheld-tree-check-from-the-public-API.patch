@@ -1,19 +1,21 @@
-From b461165c4fa20c45318f7f7c5373373d2c9a8bda Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 17 Dec 2026 22:23:00 +0100
 Subject: [PATCH] hide the withheld-tree check from the public API
 
 A block tag after other text on the same line is not read, so the method
 became public API and check_current_api failed the module build.
+
+Patch-File: privacy/private-space/0037-hide-the-withheld-tree-check-from-the-public-API
 ---
  core/java/android/view/View.java | 6 +++++-
  1 file changed, 5 insertions(+), 1 deletion(-)
 
 diff --git a/core/java/android/view/View.java b/core/java/android/view/View.java
-index 6b135c2..1ad0acf 100644
+index 8a9fdb4bfda492f1bfd5399031ba4cb7e124f124..57a3c3f79d3e42f847c5fc2b093f30317de8f0c2 100644
 --- a/core/java/android/view/View.java
 +++ b/core/java/android/view/View.java
-@@ -16134,7 +16134,11 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
+@@ -16539,7 +16539,11 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
          return mWithheldFromAccessibility;
      }
  
@@ -26,6 +28,3 @@ index 6b135c2..1ad0acf 100644
      public boolean isWithheldFromAccessibilityTree() {
          View current = this;
          do {
--- 
-2.47.3
-

@@ -1,4 +1,4 @@
-From 94888c3160c3639a5f71ccb068077c4bfbc4bb42 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sat, 26 Dec 2026 15:46:06 +0100
 Subject: [PATCH] fix: AP-AUD-78 name the admin beside a hidden one
@@ -26,15 +26,17 @@ the space: closed without a name; of two shown users: several, as before;
 space open: as upstream.
 Failures: a profile that is removed meanwhile counts as hidden.
 Test: adminBesideAHiddenOneIsNamed, for every set of profiles and admins.
+
+Patch-File: privacy/app-profiles/0083-name-the-admin-beside-a-hidden-one
 ---
  .../settingslib/RestrictedLockUtilsInternal.java    | 13 ++++++++-----
  1 file changed, 8 insertions(+), 5 deletions(-)
 
 diff --git a/packages/SettingsLib/src/com/android/settingslib/RestrictedLockUtilsInternal.java b/packages/SettingsLib/src/com/android/settingslib/RestrictedLockUtilsInternal.java
-index c444254..a82944f 100644
+index cbf745816640e59e3116b1b708a11aa9587ac900..098944c07350143e475eef24394363a7c39307b0 100644
 --- a/packages/SettingsLib/src/com/android/settingslib/RestrictedLockUtilsInternal.java
 +++ b/packages/SettingsLib/src/com/android/settingslib/RestrictedLockUtilsInternal.java
-@@ -866,6 +866,9 @@ public class RestrictedLockUtilsInternal extends RestrictedLockUtils {
+@@ -870,6 +870,9 @@ public class RestrictedLockUtilsInternal extends RestrictedLockUtils {
          }
          final LockPatternUtils lockPatternUtils = new LockPatternUtils(context);
          EnforcedAdmin enforcedAdmin = null;
@@ -44,7 +46,7 @@ index c444254..a82944f 100644
          // Return all admins for this user and the profiles that are visible from this
          // user that do not use a separate work challenge.
          for (UserInfo userInfo : UserManager.get(context).getProfiles(userId)) {
-@@ -879,10 +882,9 @@ public class RestrictedLockUtilsInternal extends RestrictedLockUtils {
+@@ -883,10 +886,9 @@ public class RestrictedLockUtilsInternal extends RestrictedLockUtils {
              for (ComponentName admin : admins) {
                  if (!isSeparateProfileChallengeEnabled) {
                      if (check.isEnforcing(dpm, admin, userInfo.id)) {
@@ -58,7 +60,7 @@ index c444254..a82944f 100644
                              enforcedAdmin = new EnforcedAdmin(admin, user);
                          } else {
                              return EnforcedAdmin.MULTIPLE_ENFORCED_ADMIN;
-@@ -908,7 +910,8 @@ public class RestrictedLockUtilsInternal extends RestrictedLockUtils {
+@@ -912,7 +914,8 @@ public class RestrictedLockUtilsInternal extends RestrictedLockUtils {
                  }
              }
          }

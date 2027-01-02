@@ -1,4 +1,4 @@
-From dd98d4b18188d4b186cc8e6e608653a3b77255ab Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 24 Dec 2026 19:30:43 +0100
 Subject: [PATCH] fix: give no clipboard decoy to an accessibility paste
@@ -25,6 +25,8 @@ per uid.
 Failures: no clipboard service or no target connection leaves the old
 behaviour and grants nothing.
 Not run: the tree has no clipboard unit test and no build was asked for.
+
+Patch-File: privacy/tripwire/0034-hold-the-decoy-for-an-accessibility-paste
 ---
  .../SecurePasteAccessibility.java             | 22 +++++++++----------
  .../server/clipboard/ClipboardAccess.java     |  2 +-
@@ -33,7 +35,7 @@ Not run: the tree has no clipboard unit test and no build was asked for.
  4 files changed, 36 insertions(+), 14 deletions(-)
 
 diff --git a/services/accessibility/java/com/android/server/accessibility/SecurePasteAccessibility.java b/services/accessibility/java/com/android/server/accessibility/SecurePasteAccessibility.java
-index c725065df..19c30a9b5 100644
+index c725065df4b3910db9c6ac689ff9c350a56ecdeb..19c30a9b55289f27f1a2cb416cce56cf7733528f 100644
 --- a/services/accessibility/java/com/android/server/accessibility/SecurePasteAccessibility.java
 +++ b/services/accessibility/java/com/android/server/accessibility/SecurePasteAccessibility.java
 @@ -20,6 +20,16 @@ final class SecurePasteAccessibility {
@@ -80,7 +82,7 @@ index c725065df..19c30a9b5 100644
      }
  }
 diff --git a/services/core/java/com/android/server/clipboard/ClipboardAccess.java b/services/core/java/com/android/server/clipboard/ClipboardAccess.java
-index d2967eb63..054bd4bf4 100644
+index d2967eb6359caf2fe06326173b35726095d78001..054bd4bf49eea8bdd3450eaee7a2604d71825889 100644
 --- a/services/core/java/com/android/server/clipboard/ClipboardAccess.java
 +++ b/services/core/java/com/android/server/clipboard/ClipboardAccess.java
 @@ -41,7 +41,7 @@ final class ClipboardAccess {
@@ -93,7 +95,7 @@ index d2967eb63..054bd4bf4 100644
      // Clipboard clients such as Chromium-based browsers may read several representations. The
      // first payload read starts this fixed window; later reads must not renew it.
 diff --git a/services/core/java/com/android/server/clipboard/ClipboardManagerInternal.java b/services/core/java/com/android/server/clipboard/ClipboardManagerInternal.java
-index b4ea2518a..fef387c77 100644
+index b4ea2518aa57ea892eb7c5651750ed1692f7041e..fef387c773bc08c38656eda9e0c2fd9dfbf2871a 100644
 --- a/services/core/java/com/android/server/clipboard/ClipboardManagerInternal.java
 +++ b/services/core/java/com/android/server/clipboard/ClipboardManagerInternal.java
 @@ -116,4 +116,10 @@ public interface ClipboardManagerInternal {
@@ -108,7 +110,7 @@ index b4ea2518a..fef387c77 100644
 +    void holdDecoyForPaste(int uid);
  }
 diff --git a/services/core/java/com/android/server/clipboard/ClipboardService.java b/services/core/java/com/android/server/clipboard/ClipboardService.java
-index b9c1df370..b29d8a0be 100644
+index 5db2ade38a25c824044ecbb207c3f90bf21a4a85..0a156c13398645595125804688108135ba52539a 100644
 --- a/services/core/java/com/android/server/clipboard/ClipboardService.java
 +++ b/services/core/java/com/android/server/clipboard/ClipboardService.java
 @@ -215,6 +215,10 @@ public class ClipboardService extends SystemService {
@@ -159,6 +161,3 @@ index b9c1df370..b29d8a0be 100644
          final String text =
                  tw.getDecoyMode(uid, com.android.server.tripwire.SurfaceCatalog.SURFACE_SECRETS)
                  == com.android.server.tripwire.DecoyPolicy.DECOY_SUBSTITUTE ? tw.decoyClipText(uid) : null;
--- 
-2.47.3
-

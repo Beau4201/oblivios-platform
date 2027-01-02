@@ -1,4 +1,4 @@
-From 529a41ffded6263f89c3f84f2f7a0b7a4819c74f Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Sat, 19 Dec 2026 05:42:27 +0100
 Subject: [PATCH] app-profiles: look up a slot's autofill service as the system
@@ -14,12 +14,14 @@ identity around updateServiceInfoLocked and restores it in a finally.
 The rest of addClientLocked and startSessionLocked keeps the caller's
 identity. No host test reaches the service: checked by type-check and
 by the row PRF-020 on the emulator.
+
+Patch-File: privacy/app-profiles/0026-slot-autofill-lookup-runs-as-system
 ---
  .../autofill/AutofillManagerServiceImpl.java    | 17 +++++++++++++++--
  1 file changed, 15 insertions(+), 2 deletions(-)
 
 diff --git a/services/autofill/java/com/android/server/autofill/AutofillManagerServiceImpl.java b/services/autofill/java/com/android/server/autofill/AutofillManagerServiceImpl.java
-index 0a482c8..af23138 100644
+index 4c6fa977f5951d083c403105d77269369cb834f7..8e72d2c7ec1d84296439d6b6e5cceb1d7c61039c 100644
 --- a/services/autofill/java/com/android/server/autofill/AutofillManagerServiceImpl.java
 +++ b/services/autofill/java/com/android/server/autofill/AutofillManagerServiceImpl.java
 @@ -377,6 +377,19 @@ final class AutofillManagerServiceImpl
@@ -60,6 +62,3 @@ index 0a482c8..af23138 100644
          }
          if (!isEnabledLocked() && !forAugmentedAutofillOnly) {
              return 0;
--- 
-2.47.3
-

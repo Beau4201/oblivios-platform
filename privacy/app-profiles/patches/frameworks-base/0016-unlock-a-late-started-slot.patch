@@ -1,18 +1,19 @@
-From 09f1766b9b99977a44c965a53fb530ed37bf802f Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Thu, 17 Dec 2026 04:31:31 +0100
 Subject: [PATCH] app-profiles: unlock an app slot that starts after the owner
  was verified (PRF-016)
 
+Patch-File: privacy/app-profiles/0016-unlock-a-late-started-slot
 ---
  .../locksettings/LockSettingsService.java       | 17 +++++++++++++++++
  1 file changed, 17 insertions(+)
 
 diff --git a/services/core/java/com/android/server/locksettings/LockSettingsService.java b/services/core/java/com/android/server/locksettings/LockSettingsService.java
-index b35a6b1..06c9e34 100644
+index 9d930ed683393bfba36cb9df1a24d9af40ad93e8..964cd7d20f7c6dc563167490dbf94f50a2a0ee94 100644
 --- a/services/core/java/com/android/server/locksettings/LockSettingsService.java
 +++ b/services/core/java/com/android/server/locksettings/LockSettingsService.java
-@@ -193,6 +193,7 @@ import java.util.NoSuchElementException;
+@@ -200,6 +200,7 @@ import java.util.NoSuchElementException;
  import java.util.Objects;
  import java.util.Set;
  import java.util.StringJoiner;
@@ -20,7 +21,7 @@ index b35a6b1..06c9e34 100644
  import java.util.concurrent.CopyOnWriteArrayList;
  import java.util.concurrent.CountDownLatch;
  import java.util.concurrent.TimeUnit;
-@@ -944,8 +945,21 @@ public class LockSettingsService extends ILockSettings.Stub {
+@@ -953,8 +954,21 @@ public class LockSettingsService extends ILockSettings.Stub {
  
      private void onUserStarting(final int userId) {
          maybeShowEncryptionNotificationForUser(userId, "user started");
@@ -42,7 +43,7 @@ index b35a6b1..06c9e34 100644
      /**
       * Removes the LSS state for the given userId if the userId was reused without its LSS state
       * being fully removed.
-@@ -1915,6 +1929,9 @@ public class LockSettingsService extends ILockSettings.Stub {
+@@ -1874,6 +1888,9 @@ public class LockSettingsService extends ILockSettings.Stub {
                      } catch (GeneralSecurityException | IOException e) {
                          Slog.d(TAG, "Cache unified profile password failed", e);
                      }
@@ -52,6 +53,3 @@ index b35a6b1..06c9e34 100644
                  }
              }
              // Now we have unlocked the parent user and attempted to unlock the profile we should
--- 
-2.47.3
-
