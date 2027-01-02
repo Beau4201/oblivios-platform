@@ -1304,6 +1304,23 @@ package and does not compile against a tree of an older tag; it was not run.
 constants of that file; the API check of ART refused the javadoc tag. Landed as `836195d863`; the `lynx` image
 build `2027010101` of the same day passed with it. Not run on a device.
 
+## `0159`: no space app in the battery statistics (2027-01-02, `PSP-006`)
+
+On `lynx` `2027010101` the name of an app of a removed space stayed in `batterystats-daily.xml` (7 times) and in the
+battery history (10 times). `BroadcastController` records every package added or removed by name, for every user, and
+the history takes the events of each uid with the package name. `0159` records no package of a Private Space
+(`PackageMetrics.mayTellOfPrivateSpace`, ADR-481) and marks the space in `BatteryStatsHistory` as the decoy is marked
+(`UserController.startUserInternal`). The same mark keeps the space out of the wakeup and graphics statistics.
+
+Price: Settings attributes the battery use of a space app less exactly, because the history leaves out its sensor and
+process events. Not read: whether an event of a uid of user 0 carries a package name of a space, and process
+statistics (`ProcessStatsService`, `/data/system/procstats`), which have no gate and which a search for the plain name
+does not find.
+
+Checks: `test/run-package-history.sh <frameworks/base>` and the battery history check of
+`credential/duress-unlock-decoy/test/run-decoy-world.sh` failed without the patch and pass with it. Not landed, not
+run on a device.
+
 ## Folded patches
 
 Folded by the conversion to git branches on 2026122600 (ADR-575); `-`: a later patch took all of it back, so neither

@@ -1,0 +1,106 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 2 Jan 2027 05:53:02 +0100
+Subject: [PATCH] fix: leave a Private Space out of the battery statistics
+ (PSP-006)
+
+The history and the daily file are on disk and named an app of a removed
+space: every package added or removed was recorded by name for every user,
+and the history took the events of the space's uids.
+
+Consumers: startUserInternal is called by UserController.startUserNoChecks,
+ActivityManagerService.systemReady and the tests (FakeUserInfoHelper startUser,
+setCurrentUserIds; UserControllerTest startForegroundUserAssertions): none
+reads the mark. The mark is read by BatteryStatsHistory, CpuWakeupStats and
+GraphicsStatsService, which now leave a space out too; the per app battery
+use of a space app in Settings loses the attribution by these events.
+notePackageInstalled and notePackageUninstalled have this one caller.
+Same pattern: the other callers of mayTellOfPrivateSpace keep their gate.
+Process statistics (ProcessStatsService) have no gate and are not read here.
+Failures: a user that cannot be read counts as a space, so nothing is
+recorded; the RemoteException catch is the upstream one around the same call.
+Tests: run-package-history.sh and run-decoy-world.sh in oblivios-platform.
+
+Patch-File: privacy/private-space/0159-leave-a-space-out-of-battery-statistics
+---
+ .../internal/os/BatteryStatsHiddenUsers.java  |  1 +
+ .../server/am/BroadcastController.java        | 23 +++++++++++++------
+ .../com/android/server/am/UserController.java |  4 +++-
+ 3 files changed, 20 insertions(+), 8 deletions(-)
+
+diff --git a/core/java/com/android/internal/os/BatteryStatsHiddenUsers.java b/core/java/com/android/internal/os/BatteryStatsHiddenUsers.java
+index 78012120ea863a77f31df9db7785f54efae2b924..bd07d0e57f50e9b111678b0910c9a0bfd3bcadf9 100644
+--- a/core/java/com/android/internal/os/BatteryStatsHiddenUsers.java
++++ b/core/java/com/android/internal/os/BatteryStatsHiddenUsers.java
+@@ -22,6 +22,7 @@ import android.os.UserHandle;
+  * ObliviOS (DUR-105): the users whose uids the battery history leaves out. The history is stored
+  * on disk across reboots and its events carry the time at which an app of a user came to the
+  * front, held a wake lock or ran a job; for the Duress decoy that time is the time of a switch.
++ * A Private Space is marked too (ADR-481): its app names would outlive it in the history.
+  *
+  * <p>Reads are lock free because the history writes under its own lock on every event.
+  */
+diff --git a/services/core/java/com/android/server/am/BroadcastController.java b/services/core/java/com/android/server/am/BroadcastController.java
+index 96c1db4652e68c8c17de3f162c2e831519ed5a25..67fa113208c9dbe67e8f11a8c75b17a1ddbb858f 100644
+--- a/services/core/java/com/android/server/am/BroadcastController.java
++++ b/services/core/java/com/android/server/am/BroadcastController.java
+@@ -117,6 +117,7 @@ import com.android.server.LocalManagerRegistry;
+ import com.android.server.LocalServices;
+ import com.android.server.SystemConfig;
+ import com.android.server.pm.Computer;
++import com.android.server.pm.PackageMetrics;
+ import com.android.server.pm.SaferIntentUtils;
+ import com.android.server.pm.UserManagerInternal;
+ import com.android.server.pm.snapshot.PackageDataSnapshot;
+@@ -1327,7 +1328,12 @@ class BroadcastController {
+ 
+                                         mService.mServices.forceStopPackageLocked(ssp, userId);
+                                         mService.mAtmInternal.onPackageUninstalled(ssp, userId);
+-                                        mService.mBatteryStatsService.notePackageUninstalled(ssp);
++                                        // ObliviOS (ADR-481): the battery statistics are on
++                                        // disk and would name an app of a space that is gone.
++                                        if (!PackageMetrics.mayTellOfPrivateSpace(userId)) {
++                                            mService.mBatteryStatsService
++                                                    .notePackageUninstalled(ssp);
++                                        }
+                                     }
+                                 } else {
+                                     if (killProcess) {
+@@ -1420,12 +1426,15 @@ class BroadcastController {
+                                 intent.getBooleanExtra(Intent.EXTRA_REPLACING, false);
+                         mService.mAtmInternal.onPackageAdded(ssp, replacing);
+ 
+-                        try {
+-                            ApplicationInfo ai = AppGlobals.getPackageManager()
+-                                    .getApplicationInfo(ssp, STOCK_PM_FLAGS, 0);
+-                            mService.mBatteryStatsService.notePackageInstalled(ssp,
+-                                    ai != null ? ai.longVersionCode : 0);
+-                        } catch (RemoteException e) {
++                        // ObliviOS (ADR-481): as for the removal of a package.
++                        if (!PackageMetrics.mayTellOfPrivateSpace(userId)) {
++                            try {
++                                ApplicationInfo ai = AppGlobals.getPackageManager()
++                                        .getApplicationInfo(ssp, STOCK_PM_FLAGS, 0);
++                                mService.mBatteryStatsService.notePackageInstalled(ssp,
++                                        ai != null ? ai.longVersionCode : 0);
++                            } catch (RemoteException e) {
++                            }
+                         }
+                     }
+                     break;
+diff --git a/services/core/java/com/android/server/am/UserController.java b/services/core/java/com/android/server/am/UserController.java
+index fc6389eed444f56ac5bad2515ba2d1dcad113a2c..3b9267d5ebf8f0ca9e7a6d362ae3f71365d08f41 100644
+--- a/services/core/java/com/android/server/am/UserController.java
++++ b/services/core/java/com/android/server/am/UserController.java
+@@ -2430,8 +2430,10 @@ class UserController implements Handler.Callback {
+             // whose timing would show the sessions of the decoy. Set before the user's processes
+             // start; it also lifts the mark from a user that reuses a removed decoy's id.
+             // ObliviOS (ADR-571): nor of a profile of the decoy.
++            // ObliviOS (ADR-481): nor of a Private Space, whose app names would outlive it there.
+             BatteryStatsHistory.setUserHidden(userId,
+-                    DecoyWorld.holds(userInfo, this::getUserInfo));
++                    userInfo.isPrivateProfile()
++                            || DecoyWorld.holds(userInfo, this::getUserInfo));
+             // ObliviOS (DUR-099): a switch to or from the decoy opens the settle window of the
+             // process exit records (AppExitInfoTracker).
+             if (foreground && (isDecoyTypeUser(userId) || isDecoyTypeUser(oldCurrentUserId))) {

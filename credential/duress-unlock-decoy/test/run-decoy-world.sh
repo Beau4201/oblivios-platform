@@ -19,6 +19,7 @@ cut_method() {
         || { echo "no method $2 in $1" >&2; exit 1; }
 }
 
+stub android/annotation/Hide.java 'public @interface Hide {}'
 stub android/content/Context.java 'public class Context {
     public <T> T getSystemService(Class<T> type) { return type.cast(new android.os.UserManager()); } }'
 stub android/content/pm/UserInfo.java 'public class UserInfo {
@@ -149,7 +150,7 @@ public class T {
             check("left out by Tripwire", user, decoy, new Tripwire().isDecoyUser(user));
             check("no process record", user, decoy, new UserController().isDecoyTypeUser(user));
             if (!unknown) {
-                check("no battery history", user, decoy, new Start().hidesBatteryHistory(user));
+                check("no battery history", user, decoy || user == 11, new Start().hidesBatteryHistory(user));
             }
             if (!unknown) {
                 check("no login time", user, decoy || user == 11, new Users().keepsNoLoginTime(UserManager.USERS.get(user)));
